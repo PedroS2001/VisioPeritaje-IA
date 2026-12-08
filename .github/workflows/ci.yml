@@ -72,6 +72,7 @@ jobs:
         env:
           APP_ENV: test
           LLM_BACKEND: mock
+          STORAGE_BACKEND: local
           DATABASE_URL: postgresql+asyncpg://visio:visio_dev_password@127.0.0.1:5432/visioperitaje
           REDIS_URL: redis://127.0.0.1:6379/0
         run: pytest -v

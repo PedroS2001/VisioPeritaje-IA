@@ -185,7 +185,7 @@ VisioPeritaje-IA/
 
 ### Fase 2 · Ingesta Forense y Pre-procesamiento Determinístico (Costo USD 0)
 
-- [ ] **2.1 · Adaptador de Almacenamiento (`StorageAdapter`)**
+- [x] **2.1 · Adaptador de Almacenamiento (`StorageAdapter`)**
   - **Entregables:** `backend/app/services/storage.py` con soporte MinIO/S3 (`boto3`) y fallback a filesystem local para tests, separando `evidence-raw/` (original inmutable) y `evidence-webp/` (`1024x1024`).
   - **Verificación:** Test de escritura/lectura en MinIO y recuperación de bytes idénticos.
   - **Commit:** `feat(storage): adaptador S3/MinIO para evidencia inmutable y WebP`

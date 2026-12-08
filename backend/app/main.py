@@ -19,6 +19,7 @@ from app.api.v1.router import api_v1_router
 from app.core.config import Settings, get_settings
 from app.core.database import create_db_engine, create_session_factory
 from app.core.logging import configure_logging, get_request_id, request_id_ctx
+from app.services.storage import create_storage_adapter
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +100,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.db_engine = db_engine
     app.state.db_session_factory = db_session_factory
     app.state.redis_client = redis_client
+    app.state.storage_adapter = create_storage_adapter(settings)
 
     logger.info(
         "Backend VisioPeritaje IA inicializado",
