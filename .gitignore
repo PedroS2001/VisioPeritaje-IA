@@ -2,6 +2,9 @@
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+secrets/
 
 # Python
 __pycache__/
@@ -9,12 +12,26 @@ __pycache__/
 *.egg-info/
 .venv/
 venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# Local dev storage & ephemeral DBs
+storage_local/
+*.sqlite
+*.db
 
 # Node / Frontend
 node_modules/
 dist/
 build/
 .next/
+.vite/
+*.tsbuildinfo
+npm-debug.log*
 
 # Logs & OS
 *.log

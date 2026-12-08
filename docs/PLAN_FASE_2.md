@@ -138,7 +138,7 @@ VisioPeritaje-IA/
 
 ### Fase 0 · Esqueleto del Proyecto, Infraestructura Local y Skills Co-Work
 
-- [ ] **0.1 · Docker, Infraestructura Base y Skills Co-Work**
+- [x] **0.1 · Docker, Infraestructura Base y Skills Co-Work**
   - **Entregables:** *(Ya preparados)* `AGENTS.md`, `.agents/skills/` (6 skills de dominio), `.agents/subagents/` (2 perfiles), `docs/skills/README.md` y `docs/bitacora_cowork_fase2.md`; *(Pendiente)* `docker-compose.yml` (`pgvector/pgvector:pg16` con healthcheck, `redis:7-alpine`, `minio/minio` con buckets `evidence-raw` y `evidence-webp`, `backend` y `frontend`), `.env.example` y `.gitignore` auditado.
   - **Verificación:** `docker compose up -d postgres redis minio` con los 3 servicios en estado `healthy`.
   - **Commit:** `chore(infra): docker-compose con pgvector/redis/minio y env.example`

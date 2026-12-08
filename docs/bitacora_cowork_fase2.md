@@ -27,3 +27,13 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
   - 6 skills nativas en `.agents/skills/visio-*/SKILL.md` (`visio-domain-contracts`, `visio-forensics-antifraud`, `visio-vlm-local-ready`, `visio-owasp-security`, `visio-ux-nielsen`, `visio-cowork-delivery`).
   - 2 perfiles de subagentes enfocados en verificación (`red-team-auditor` y `edge-test-engineer`) en `.agents/subagents/`.
   - Índice de trazabilidad académica en `docs/skills/README.md`.
+
+### Iteración #2 · Infraestructura Docker Compose, Blindaje 12-Factor y Reemplazo de Imagen MinIO (2026-12-08)
+
+- **Contexto / Sub-tarea:** Sub-tarea `0.1` (`PLAN_FASE_2.md`).
+- **Propuesta inicial:** Levantar la infraestructura local con `pgvector/pgvector:pg16`, `redis:7-alpine`, `minio/minio:latest` y `minio/mc:latest` junto con `.env.example` y `.gitignore` auditado.
+- **Incidencia detectada y decisión humana/técnica:** Al ejecutar `docker compose up -d postgres redis minio`, Docker Hub devolvió `pull access denied for minio/minio` porque los repositorios oficiales `minio/minio` y `minio/mc` fueron retirados de Docker Hub y `quay.io/minio/*` exige autenticación (`401`). Se validó la disponibilidad de las imágenes drop-in mantenidas `pgsty/minio:latest` y `pgsty/mc:latest` en Docker Hub, preservando al 100% el contrato S3, puertos (`9000`/`9001`), healthcheck (`/minio/health/live`) e inicialización automática de buckets (`minio-init`).
+- **Resultado implementado y verificado:**
+  - `docker-compose.yml` con red `visio_net`, volúmenes persistentes, healthchecks en `postgres`, `redis` y `minio`, sidecar `minio-init` creando los buckets `evidence-raw` y `evidence-webp`, y servicios `backend`/`frontend` preparados con `env_file` opcional (`required: false`).
+  - `.env.example` completo bajo estándar 12-Factor (sin secretos reales) y `.gitignore` reforzado contra artefactos de Python, Vite, SQLite y claves.
+  - Verificación en vivo: `visio-postgres`, `visio-redis` y `visio-minio` en estado `healthy`, `visio-minio-init` exitoso (`exit 0`) con ambos buckets listados, y extensión `vector 1.0.0` confirmada en PostgreSQL 16.
