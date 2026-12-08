@@ -37,3 +37,16 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
   - `docker-compose.yml` con red `visio_net`, volúmenes persistentes, healthchecks en `postgres`, `redis` y `minio`, sidecar `minio-init` creando los buckets `evidence-raw` y `evidence-webp`, y servicios `backend`/`frontend` preparados con `env_file` opcional (`required: false`).
   - `.env.example` completo bajo estándar 12-Factor (sin secretos reales) y `.gitignore` reforzado contra artefactos de Python, Vite, SQLite y claves.
   - Verificación en vivo: `visio-postgres`, `visio-redis` y `visio-minio` en estado `healthy`, `visio-minio-init` exitoso (`exit 0`) con ambos buckets listados, y extensión `vector 1.0.0` confirmada en PostgreSQL 16.
+
+### Iteración #3 · Esqueleto FastAPI, Healthcheck `pgvector` Read-Only y Hardening OWASP Inicial (2026-12-08)
+
+- **Contexto / Sub-tarea:** Sub-tarea `0.2` (`PLAN_FASE_2.md`).
+- **Propuesta inicial:** Construir `backend/` sobre `python:3.12-slim` con configuración 12-Factor, logging JSON con `request_id`/`latency_ms`, endpoint `GET /v1/health` verificando Postgres+`pgvector` y Redis, Swagger `/docs` y pruebas iniciales.
+- **Decisiones técnicas e incidencias resueltas:**
+  - **Detección read-only de `pgvector` previa a migraciones:** en PostgreSQL 16 la extensión `vector` (`1.0.0`) figura disponible en `pg_available_extensions` antes de ejecutar `CREATE EXTENSION vector` en la migración `0001_initial_schema.py` (sub-tarea `1.1`). Para mantener `GET /v1/health` libre de efectos DDL, consulta en solo lectura tanto `pg_extension` como `pg_available_extensions`.
+  - **Entorno Docker Python 3.12 vs. host Windows Python 3.14:** el host carece de `ruff`/`pytest` y corre Python 3.14, mientras que la imagen oficial `python:3.12-slim` falló inicialmente en BuildKit por un error TLS transitorio al pedir token anónimo a `auth.docker.io`. Se descargó la imagen con `docker pull python:3.12-slim` y se ejecutó toda la suite (`ruff`, `pytest` y `uvicorn`) dentro de `visio-backend`.
+  - **Parseo 12-Factor de `CORS_ORIGINS` y cabeceras OWASP compatibles con Swagger:** `cors_origins` se declaró como `str` con propiedad `cors_origins_list` para soportar CSV de `.env` sin errores de decodificación JSON en `pydantic-settings`, y la cabecera `Content-Security-Policy` diferencia rutas de documentación (`/docs`, `/redoc`, `/openapi.json`) de los endpoints JSON (`default-src 'none'`), aplicando también cabeceras OWASP y `request_id` en el handler global `500` sin exponer stack traces.
+  - **Privacidad Ley 25.326 en logs:** `JsonFormatter` enmascara emails, CUIT/CUIL, CBU, DNI y teléfonos `+54` antes de serializar cada línea JSON.
+- **Resultado implementado y verificado:**
+  - `backend/pyproject.toml`, `backend/Dockerfile`, `backend/.dockerignore`, `backend/app/main.py`, `backend/app/core/config.py`, `backend/app/core/logging.py`, `backend/app/api/v1/health.py`, `backend/app/api/v1/router.py` y `backend/tests/test_health.py`.
+  - Verificación en vivo: `GET /v1/health` → `HTTP 200` (`postgres_pgvector: true`, `redis: true`), `GET /docs` → `200`, logs JSON con `request_id` y `latency_ms`, `ruff check app tests` sin errores y `pytest -v` con `7 passed`.

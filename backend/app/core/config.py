@@ -1,0 +1,128 @@
+"""Configuración 12-Factor basada en Pydantic Settings."""
+
+import json
+from decimal import Decimal
+from functools import lru_cache
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_WEAK_SECRET_MARKERS = (
+    "change_me",
+    "dev-insecure",
+    "dev_insecure",
+    "placeholder",
+    "secret_here",
+)
+
+
+class Settings(BaseSettings):
+    """Configuración tipada del backend cargada desde variables de entorno."""
+
+    model_config = SettingsConfigDict(
+        env_file=("../.env", ".env"),
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    # --- App / Runtime ---
+    app_name: str = "VisioPeritaje IA"
+    app_version: str = "0.1.0"
+    app_env: str = "development"
+    debug: bool = True
+    log_level: str = "INFO"
+    backend_port: int = 8000
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    healthcheck_timeout_seconds: float = Field(default=2.5, gt=0.0)
+
+    # --- Seguridad OWASP & JWT ---
+    jwt_secret_key: str = "CHANGE_ME_GENERATE_WITH_OPENSSL_RAND_HEX_32"
+    jwt_algorithm: str = "HS256"
+    jwt_access_token_expire_minutes: int = 60
+    rate_limit_claims_per_hour: int = 20
+    rate_limit_analyze_per_minute: int = 10
+
+    # --- PostgreSQL 16 + pgvector ---
+    database_url: str = "postgresql+asyncpg://visio:visio_dev_password@localhost:5432/visioperitaje"
+
+    # --- Redis 7 ---
+    redis_url: str = "redis://localhost:6379/0"
+
+    # --- Storage S3 / MinIO / Local ---
+    storage_backend: str = "s3"
+    s3_endpoint_url: str = "http://localhost:9000"
+    s3_region: str = "us-east-1"
+    s3_access_key: str = "visioadmin"
+    s3_secret_key: str = "visioadmin123"
+    s3_bucket_raw: str = "evidence-raw"
+    s3_bucket_webp: str = "evidence-webp"
+    local_storage_path: str = "./storage_local"
+
+    # --- Pipeline Forense CPU & Antifraude pgvector ---
+    max_upload_size_mb: int = 15
+    forensics_laplacian_threshold: float = 100.0
+    forensics_brightness_threshold: float = 30.0
+    embedding_provider: str = "perceptual_768"
+    fraud_cosine_threshold: float = 0.88
+
+    # --- VLM Local-Ready & FinOps ---
+    llm_backend: str = "mock"
+    gemini_api_key: str = ""
+    gemini_model_tier1: str = "gemini-2.5-flash"
+    gemini_model_tier2: str = "gemini-2.5-pro"
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "qwen2.5vl:7b"
+    vlm_connect_timeout_ms: int = 2000
+    vlm_read_timeout_ms: int = 6000
+    vlm_max_cost_per_claim_usd: Decimal = Decimal("0.025")
+    vlm_daily_budget_usd: Decimal = Decimal("5.00")
+    vlm_circuit_breaker_failures: int = 5
+    vlm_circuit_breaker_window_seconds: int = 30
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self) -> "Settings":
+        """Exige secreto JWT robusto cuando APP_ENV=production."""
+        if self.app_env.strip().lower() == "production":
+            secret = self.jwt_secret_key.strip()
+            lowered = secret.lower()
+            if (
+                not secret
+                or len(secret) < 32
+                or any(marker in lowered for marker in _WEAK_SECRET_MARKERS)
+            ):
+                raise ValueError(
+                    "JWT_SECRET_KEY debe tener al menos 32 caracteres seguros en produccion."
+                )
+        return self
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        """Parsea CORS_ORIGINS desde CSV o lista JSON sin romper pydantic-settings."""
+        raw = self.cors_origins.strip()
+        if not raw:
+            return []
+        if raw.startswith("["):
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    return [str(item).strip() for item in parsed if str(item).strip()]
+            except json.JSONDecodeError:
+                pass
+        return [origin.strip() for origin in raw.split(",") if origin.strip()]
+
+    @property
+    def async_database_url(self) -> str:
+        """Normaliza esquemas postgres:// y postgresql:// hacia postgresql+asyncpg://."""
+        url = self.database_url.strip()
+        if url.startswith("postgres://"):
+            return "postgresql+asyncpg://" + url[len("postgres://") :]
+        if url.startswith("postgresql://"):
+            return "postgresql+asyncpg://" + url[len("postgresql://") :]
+        return url
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Devuelve la instancia cacheada de Settings."""
+    return Settings()

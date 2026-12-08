@@ -143,7 +143,7 @@ VisioPeritaje-IA/
   - **Verificación:** `docker compose up -d postgres redis minio` con los 3 servicios en estado `healthy`.
   - **Commit:** `chore(infra): docker-compose con pgvector/redis/minio y env.example`
 
-- [ ] **0.2 · Esqueleto Backend (FastAPI)**
+- [x] **0.2 · Esqueleto Backend (FastAPI)**
   - **Entregables:** `backend/pyproject.toml`, `backend/Dockerfile` (`python:3.12-slim`), `backend/app/main.py`, `core/config.py` (Pydantic Settings 12-Factor), `core/logging.py` (logs JSON con `request_id` y `latency_ms`), `GET /v1/health` chequeando conectividad real a Postgres+`pgvector` y Redis, Swagger `/docs` y test inicial.
   - **Verificación:** `GET /v1/health` → `HTTP 200` (`postgres_pgvector: true`, `redis: true`) y `pytest` verde.
   - **Commit:** `feat(backend): esqueleto FastAPI con config 12-factor, logs JSON y healthcheck`
