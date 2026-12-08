@@ -1,0 +1,29 @@
+<div class="box py-3 boxaligncenter full_assignfeedback_comments_406146" style="" id="yui_3_18_1_1_1796738223056_220"><a class="expandsummaryicon contract_assignfeedback_comments_406146" aria-label="Vea el resumen" role="button" aria-expanded="true" href=""><i class="icon fa fa fa-minus fa-fw " title="Vea el resumen" role="img" aria-label="Vea el resumen"></i></a><h2 id="yui_3_18_1_1_1796738223056_235"><strong id="yui_3_18_1_1_1796738223056_234">5. Pedro Seneriz</strong></h2>
+<ul>
+<li><strong>Proyecto:</strong> <code class="whitespace-pre-wrap" dir="ltr">VisioPeritaje IA (AutoClaim Vision AR)</code> — Sistema Híbrido de Peritaje por Visión Artificial sobre Fotografías de Chapistería, Detección de Preexistencias y Liquidación Determinística por Baremo Oficial.</li>
+<li><strong>Modalidad:</strong> Individual.</li>
+<li><strong>Archivos evaluados:</strong> <code class="whitespace-pre-wrap" dir="ltr">VisioPeritaje_IA_Expediente_Tecnico_Entrega_1_Pedro Seneriz.pdf</code> (41 páginas).</li>
+</ul>
+<h3><strong>De qué se trata la propuesta</strong></h3>
+<p>VisioPeritaje IA es una solución enterprise para el sector InsurTech/LegalTech destinada a gerencias de siniestros de compañías aseguradoras. Su objetivo es transformar el peritaje vehicular tradicional (lento, costoso y propenso a fraudes o sobreprecios) en un proceso ágil y auditado. El sistema procesa fotografías de daños en chapa y pintura mediante modelos de visión artificial, identifica piezas afectadas y clasifica la severidad del daño. Su pilar metodológico más fuerte es el desacople estricto entre la inferencia visual y la liquidación económica: la IA detecta componentes y niveles de deformación, pero la cotización en pesos se calcula mediante un motor determinístico conectado a las tablas de baremos oficiales de tiempo y repuestos homologados por la superintendencia, impidiendo cualquier alucinación financiera.</p>
+<h3><strong>Qué cumple según la rúbrica</strong></h3>
+<ul>
+<li><strong>Problema, usuarios y alcance (10/10):</strong> Delimitación corporativa excepcional, orientada a carteras de 100.000 vehículos y 3.000 siniestros mensuales, con roles claros (perito de campo, liquidador senior, auditor de fraude).</li>
+<li><strong>Requisitos, lógica y reglas (15/15):</strong> Excepcional. Cumplimiento absoluto del principio de no delegación de cálculos aritméticos al LLM/IA. Los criterios de baremo son 100% matemáticos y auditables.</li>
+<li><strong>Arquitectura y componentes (15/15):</strong> Arquitectura híbrida moderna: microservicio de ingesta fotográfica, cola de procesamiento asíncrono, motor de inferencia de visión y backend transaccional.</li>
+<li><strong>Datos y persistencia (15/15):</strong> Esquema de persistencia híbrida combinando PostgreSQL para el registro ACID de pólizas y peritajes con <code class="whitespace-pre-wrap" dir="ltr">pgvector</code> para la detección de fraudes por similitud de imágenes previas (preexistencias).</li>
+<li><strong>Seguridad y riesgos (10/10):</strong> Trazabilidad forense de imágenes (hashes criptográficos SHA-256 para evitar alteración de evidencia), marcas de agua y cumplimiento normativo.</li>
+<li><strong>Experiencia e interfaz (9/10):</strong> Especificación minuciosa de la consola de peritaje y de la app de captura en calle con guías de alineación óptica.</li>
+<li><strong>Evidencia de Co-Work (19/20):</strong> Diálogo crítico de alto vuelo técnico con la IA, exigiendo justificaciones de arquitectura desacoplada y rechazando atajos generativos en la cotización.</li>
+<li><strong>Coherencia y reflexión final (5/5):</strong> Documento de nivel consultoría internacional.</li>
+</ul>
+<h3><strong>Qué falta o puede mejorarse</strong></h3>
+<ul>
+<li>Para el procesamiento en producción de ráfagas fotográficas de alta resolución, convendría detallar la infraestructura de pre-escalado y compresión en el cliente móvil antes de la subida, evitando saturación de ancho de banda y latencias en la inferencia de visión.</li>
+</ul>
+<h3><strong>Diagrama Específico del Proyecto: Arquitectura Híbrida Desacoplada</strong></h3>
+<div class="mermaid-wrapper relative my-4 w-fit max-w-full cursor-pointer rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><img class="rounded-lg img-fluid" src="https://cursos.utnba.centrodeelearning.com/pluginfile.php/1276191/assignfeedback_comments/feedback/406146/blobid4.svg" alt="Mermaid diagram"></div>
+<h3 id="yui_3_18_1_1_1796738223056_236"><strong>Consejo informal de Ariel el profe</strong></h3>
+<blockquote class="relative my-2 ps-4 before:absolute before:inset-y-0 before:start-0 before:w-1 before:rounded-full before:bg-border">
+<p><em>"Pedro, tu trabajo es una lección de ingeniería de software aplicada a la inteligencia artificial. Entendiste como pocos el principio de la cátedra: la IA se usa para lo que es buena (reconocer patrones visuales en una foto de un guardabarro abollado) y jamás para liquidar la plata del cheque, que tiene que salir de una fórmula matemática dura y auditable contra el baremo oficial. El uso de pgvector para detectar fraudes de fotos viejas recicladas es una joya. ¡Felicitaciones absolutas por este proyectazo!"</em></p>
+</blockquote></div>
