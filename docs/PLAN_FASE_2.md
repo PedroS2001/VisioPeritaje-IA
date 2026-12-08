@@ -1,0 +1,309 @@
+# Plan Maestro de Implementación — Fase 2: VisioPeritaje IA (`AutoClaim Vision AR`)
+
+Documento de referencia y seguimiento para la construcción, verificación y despliegue en producción de **VisioPeritaje IA**, basado en la especificación de la Entrega 1 (`docs/Expediente_Completo_VisioPeritaje_IA.md`), la devolución docente (`docs/devolucion_profesor.txt`) y la rúbrica de la Entrega 2 (`docs/Entrega_2_N2.docx`).
+
+---
+
+## 1. Decisiones Técnicas Confirmadas
+
+| Componente | Tecnología / Decisión Confirmada | Justificación y Alcance |
+| :--- | :--- | :--- |
+| **Frontend SPA / PWA** | **React 19 + TypeScript + Vite + Tailwind CSS** | Despliegue en **Vercel** (tier gratuito). Permite implementar Canvas API en cliente, silueta guía SVG y Bounding Boxes SVG interactivos. |
+| **Backend API** | **Python 3.12 (`python:3.12-slim`) + FastAPI + Pydantic v2 + SQLAlchemy 2 Async + Alembic** | Despliegue reproducible con **Docker Compose** en local y **Render** en producción. Rendimiento asíncrono y tipado estricto de contratos. |
+| **Base de Datos Híbrida** | **PostgreSQL 16 + extensión `pgvector` (HNSW)** | Local en Docker Compose (`pgvector/pgvector:pg16`); producción en **Supabase** o **Neon**. Transacciones ACID + búsqueda por similitud de cosenos en el mismo motor. |
+| **Cola / Rate Limit / Resiliencia** | **Redis 7** | Local en Docker Compose (`redis:7-alpine`); producción en **Upstash Redis** (con fallback seguro en memoria para tests). |
+| **Storage de Evidencia** | `StorageAdapter` (**MinIO / S3 / Supabase Storage / Local**) | Separa `evidence-raw/` (original inmutable con `SHA-256`) y `evidence-webp/` (`1024x1024`). |
+| **VLM Principal ("Local-Ready")** | **Google Gemini 2.5 Flash (Tier 1) / Pro (Tier 2)** + **Ollama Local** (`LLM_BACKEND=local_ollama`) + **Mock** (CI) | Patrón Strategy (`VLMProviderInterface`) intercambiable por variable de entorno sin modificar el motor determinístico. |
+| **Embeddings Visuales (768d)** | `EmbeddingProviderInterface` (`perceptual_768` cloud-safe + opción `siglip_local`) | Vectores normalizados de 768 dimensiones en `pgvector` HNSW. Evita OOM en contenedores free-tier de 512 MB RAM manteniendo detección real de duplicados/recortes. |
+| **Pre-procesamiento Cliente** | **Pre-escalado y compresión WebP `1024x1024` en navegador** (Canvas API) | Incorporación directa de la devolución docente de Entrega 1 para evitar saturación de ancho de banda y reducir latencias de subida. |
+
+---
+
+## 2. Principios Innegociables de Arquitectura
+
+1. **Frontera quirúrgica IA vs. Determinismo:** El VLM únicamente percibe y devuelve un JSON Pydantic cerrado (`VisionDamageAssessmentResponse`: pieza, severidad física, acción técnica, bounding box y preexistencia). **Tiene estrictamente prohibido manejar dinero, precios o sumas.** El 100% de horas de chapa, paños de pintura (Baremo CESVI), repuestos por VIN, franquicias y cláusula de Destrucción Total (80%) se calcula en Python con `Decimal` y PostgreSQL ACID.
+2. **Barrera Forense a Costo USD 0:** El backend valida nitidez (`OpenCV` Laplaciano > 100), iluminación (> 30), MIME/tamaño, `SHA-256`, metadatos EXIF y ELA antes de consumir un solo token de IA. Las fotos inválidas retornan `HTTP 422`.
+3. **Arquitectura "Local-Ready" real:** El adaptador de inferencia permite conmutar entre nube (`gemini`) y ejecución local (`local_ollama`) para validar el análisis de SLMs (20% de la rúbrica).
+4. **Commits progresivos reales:** Construcción incremental en **8 fases y 26 sub-tareas atómicas (0.1 → 7.3)** con commits pequeños y descriptivos en `PedroS2001/VisioPeritaje-IA` (requisito eliminatorio contra el "commit único").
+
+---
+
+## 3. Arquitectura Técnica de Ejecución
+
+```mermaid
+flowchart TD
+    subgraph FRONT["Frontend SPA / PWA (React + Vite + TS + Tailwind)"]
+        M1["Asistente Guiado de Captura<br/>• Silueta SVG alineada<br/>• Pre-escalado WebP 1024x1024 en cliente<br/>• Validación Edge preliminar"]
+        M2["Consola del Perito Liquidador<br/>• Visor con Bounding Boxes SVG<br/>• Cotejo vs. Alta de Póliza<br/>• Auditoría CESVI vs. Taller<br/>• Sign-off Human-in-the-Loop"]
+        M3["Dashboard FinOps / Antifraude<br/>• Tokens, USD, Tier 1/2<br/>• Alertas pgvector y SLA Art. 56"]
+    end
+
+    subgraph API["Backend FastAPI (Python + Pydantic v2 + SQLAlchemy Async)"]
+        SEC["Seguridad OWASP<br/>• JWT + RBAC + RLS<br/>• Rate Limit (Redis)<br/>• Sanitizador Prompt Injection"]
+        ING["Pipeline Forense (Costo USD 0)<br/>• OpenCV Laplaciano > 100<br/>• ExifRead + SHA-256 + ELA<br/>• Normalización WebP 1024x1024"]
+        ORQ["Orquestador IA Local-Ready<br/>• Strategy VLMProviderInterface<br/>• Tenacity Backoff + Jitter<br/>• Circuit Breaker + DLQ"]
+        DET["Motor Determinístico ACID<br/>• Baremo CESVI (horas/paños)<br/>• Repuestos OEM por VIN<br/>• Franquicia + DT 80% + SLA 30d"]
+    end
+
+    subgraph AI["Proveedores IA Intercambiables"]
+        GEM["Gemini 2.5 Flash / Pro<br/>(Structured Outputs JSON)"]
+        OLL["Ollama Local (SLM/VLM)<br/>(Qwen2.5-VL / Gemma3 / Llama3.2)"]
+        EMB["Embedding Visual 768d<br/>(SigLIP / Adaptador Cloud-Safe)"]
+    end
+
+    subgraph DATA["Persistencia Híbrida y Storage"]
+        PG["PostgreSQL 16 + pgvector<br/>• Tablas ACID + RLS<br/>• Índice HNSW Coseno >= 0.88"]
+        RED["Redis 7<br/>• Jobs / Rate Limit / Circuit Breaker"]
+        OBJ["Object Storage (MinIO / S3 / Supabase)<br/>• Original inmutable + WebP 1024"]
+    end
+
+    M1 -->|"Upload comprimido WebP"| SEC
+    M2 <-->|"REST + JSON Tipado"| SEC
+    M3 --> SEC
+    SEC --> ING
+    ING -->|"HTTP 422 si borrosa"| M1
+    ING --> OBJ
+    ING --> RED
+    RED --> ORQ
+    ORQ --> GEM
+    ORQ -.->|"LLM_BACKEND=local_ollama"| OLL
+    ORQ --> EMB
+    EMB -->|"Similitud Coseno"| PG
+    ORQ -->|"JSON Físico sin montos"| DET
+    DET <-->|"Transacción ACID"| PG
+```
+
+---
+
+## 4. Estructura Objetivo del Monorepo
+
+```text
+VisioPeritaje-IA/
+├── .github/workflows/ci.yml              # Ruff + Pytest + Vite build en cada push
+├── .gitignore                            # Blindado contra .env, venv, node_modules, binarios
+├── .env.example                          # Plantilla completa sin credenciales reales
+├── docker-compose.yml                    # Postgres 16 (pgvector), Redis 7, MinIO, Backend, Frontend
+├── README.md                             # Arquitectura, arranque rápido, Swagger y URLs en vivo
+├── docs/
+│   ├── Expediente_Completo_VisioPeritaje_IA.md
+│   ├── devolucion_profesor.txt
+│   ├── PLAN_FASE_2.md
+│   ├── skills/                           # SKILL_arquitectura.md, SKILL_seguridad_owasp.md, SKILL_ia_local.md
+│   ├── bitacora_cowork_fase2.md          # Registro vivo de iteraciones y fallos corregidos
+│   └── evidencia_entrega_2/              # Logs HTTP 200, capturas, Nielsen, OWASP y Ollama
+├── backend/
+│   ├── Dockerfile
+│   ├── pyproject.toml
+│   ├── alembic.ini
+│   ├── alembic/versions/                 # Migraciones versionadas (pgvector HNSW + RLS)
+│   ├── app/
+│   │   ├── main.py                       # FastAPI, middlewares, headers OWASP, error handler
+│   │   ├── core/                         # config.py, database.py, security.py, rate_limit.py, logging.py
+│   │   ├── models/                       # ORM SQLAlchemy 2 (10+ tablas ACID + Vector(768))
+│   │   ├── schemas/                      # Contratos Pydantic v2 (VisionDamageAssessmentResponse, etc.)
+│   │   ├── services/
+│   │   │   ├── forensics.py              # OpenCV Laplaciano, EXIF, SHA-256, ELA, WebP 1024, blur PII
+│   │   │   ├── storage.py                # StorageAdapter (MinIO / S3 / Supabase / Local)
+│   │   │   ├── embeddings.py             # EmbeddingProviderInterface + query HNSW pgvector
+│   │   │   ├── settlement_engine.py      # Motor determinístico CESVI, VIN, Franquicia, DT 80%, SLA
+│   │   │   └── vlm/                      # base.py, gemini_provider.py, ollama_provider.py, mock_provider.py, sanitizer.py, orchestrator.py
+│   │   ├── api/v1/                       # router.py, auth.py, claims.py, settlement.py, analytics.py
+│   │   └── seeds/seed_data.py            # Baremo CESVI, repuestos VIN y 4 siniestros demo
+│   └── tests/                            # Forensics, Settlement, pgvector, Resilience, OWASP
+├── frontend/
+│   ├── Dockerfile
+│   ├── package.json
+│   ├── vite.config.ts
+│   ├── index.html
+│   └── src/
+│       ├── main.tsx
+│       ├── App.tsx
+│       ├── api/client.ts                 # Fetch tipado con AbortController (cancelación UX)
+│       ├── types/domain.ts               # Tipos TS espejados de Pydantic OpenAPI
+│       ├── utils/imageCompressor.ts      # Compresión WebP 1024x1024 + chequeo nitidez en cliente
+│       ├── components/                   # AppShell, GuidedCamera, DamageCanvas, OnboardingCompare, CesviAuditPanel, ErrorAlert
+│       └── pages/                        # LoginPage, ClaimsListPage, MobileCapturePage, AdjusterConsolePage, FinOpsDashboardPage
+└── scripts/
+    ├── benchmark_local_ollama.py         # Benchmark comparativo Ollama local vs. Gemini Cloud
+    └── security_audit_check.py           # Verificación automatizada de controles OWASP
+```
+
+---
+
+## 5. Hoja de Ruta Detallada (8 Fases · 26 Sub-tareas)
+
+### Fase 0 · Esqueleto del Proyecto, Infraestructura Local y Skills Co-Work
+
+- [ ] **0.1 · Docker, Infraestructura Base y Skills Co-Work**
+  - **Entregables:** `docker-compose.yml` (`pgvector/pgvector:pg16` con healthcheck, `redis:7-alpine`, `minio/minio` con buckets `evidence-raw` y `evidence-webp`, `backend` y `frontend`), `.env.example`, `.gitignore` auditado, `docs/skills/SKILL_arquitectura.md`, `docs/skills/SKILL_seguridad_owasp.md`, `docs/skills/SKILL_ia_local.md` y `docs/bitacora_cowork_fase2.md`.
+  - **Verificación:** `docker compose up -d postgres redis minio` con los 3 servicios en estado `healthy`.
+  - **Commit:** `chore(infra): docker-compose con pgvector/redis/minio, env.example y skills co-work`
+
+- [ ] **0.2 · Esqueleto Backend (FastAPI)**
+  - **Entregables:** `backend/pyproject.toml`, `backend/Dockerfile` (`python:3.12-slim`), `backend/app/main.py`, `core/config.py` (Pydantic Settings 12-Factor), `core/logging.py` (logs JSON con `request_id` y `latency_ms`), `GET /v1/health` chequeando conectividad real a Postgres+`pgvector` y Redis, Swagger `/docs` y test inicial.
+  - **Verificación:** `GET /v1/health` → `HTTP 200` (`postgres_pgvector: true`, `redis: true`) y `pytest` verde.
+  - **Commit:** `feat(backend): esqueleto FastAPI con config 12-factor, logs JSON y healthcheck`
+
+- [ ] **0.3 · Esqueleto Frontend (React + Vite) y CI**
+  - **Entregables:** `frontend/` (React + TypeScript + Vite + Tailwind CSS) con shell enterprise dark fiel a los wireframes (`#0b1120`, `#111827`), `src/api/client.ts` consultando `/v1/health` en vivo, y `.github/workflows/ci.yml` (`ruff`, `pytest`, `npm run build`).
+  - **Verificación:** `npm run build` sin errores y badge verde de conexión al API en pantalla.
+  - **Commit:** `feat(frontend): esqueleto React+Vite+Tailwind conectado a API y pipeline CI`
+
+---
+
+### Fase 1 · Persistencia Híbrida ACID + `pgvector`, Auth y Dataset Seed
+
+- [ ] **1.1 · Modelos ORM, Migración `pgvector` HNSW y RLS**
+  - **Entregables:** `core/database.py` (SQLAlchemy 2 async + inyección `SET LOCAL app.tenant_id`), modelos ORM (`Tenant`, `User`, `Poliza`, `Vehiculo`, `FotoInspeccionPrevia`, `Siniestro`, `FotoSiniestro` con `Vector(768)`, `PresupuestoTaller`, `ItemPresupuestoTaller`, `DictamenPericialIA`, `DeteccionPiezaIA`, `BaremoCesvi`, `CatalogoRepuestosVin`, `LiquidacionOficial`, `AuditLog`) usando `NUMERIC(14,2)` para todo importe, y migración `backend/alembic/versions/0001_initial_schema.py` creando extensión `vector`, índice HNSW (`vector_cosine_ops`, `m=16, ef_construction=64`) y políticas RLS por `tenant_id`.
+  - **Verificación:** `alembic upgrade head` limpio e inspección del índice HNSW en PostgreSQL.
+  - **Commit:** `feat(db): modelos ACID SQLAlchemy 2, migracion Alembic con pgvector HNSW y RLS`
+
+- [ ] **1.2 · Autenticación JWT y RBAC Multi-Tenant**
+  - **Entregables:** `core/security.py` y `api/v1/auth.py` (`POST /v1/auth/login`, `GET /v1/auth/me`) con hashing seguro y roles (`TALLER`, `PERITO_AUDITOR`, `GERENTE_ANTIFRAUDE`), más dependencias de autorización e inyección automática de `tenant_id` en sesión SQL.
+  - **Verificación:** Login devuelve JWT válido; rutas protegidas rechazan con `401/403` según rol.
+  - **Commit:** `feat(auth): autenticacion JWT, RBAC por rol y contexto multi-tenant RLS`
+
+- [ ] **1.3 · Dataset Seed Realista (CESVI, VIN y 4 Casos Demo)**
+  - **Entregables:** `backend/app/seeds/seed_data.py` idempotente: 3 usuarios demo (`perito@visioperitaje.ar`, `taller@redhomologada.ar`, `fraude@visioperitaje.ar`), 48 reglas de **Baremo CESVI** (12 piezas × 4 severidades), catálogo OEM por VIN (Peugeot 208 Feline 2023, Toyota Hilux SRX 2024, VW Cronos Precision 2022) y **4 siniestros precargados**:
+    1. `#2026-088412` — Peugeot 208 (`AF-324-KP`): réplica del Wireframe 2 (Presupuesto `\$1.420.000` vs. CESVI `\$340.000`, franquicia `\$120.000`, neto `\$220.000`).
+    2. `#2026-088415` — VW Cronos (`AG-112-TR`): caso de Destrucción Total ≥ 80% (`EXC-07`).
+    3. `#2026-088419` — Toyota Hilux (`AF-901-MM`): caso con daño preexistente en fotos de alta de póliza.
+    4. `#2026-088422` — Peugeot 208 (`AE-550-ZX`): caso con alerta de fraude `pgvector` (`>= 0.88`, `EXC-03`).
+  - **Verificación:** Ejecutar el seed 2 veces sin duplicados y listar los 4 casos por API.
+  - **Commit:** `feat(seed): baremo CESVI, catalogo repuestos VIN y 4 escenarios demo`
+
+---
+
+### Fase 2 · Ingesta Forense y Pre-procesamiento Determinístico (Costo USD 0)
+
+- [ ] **2.1 · Adaptador de Almacenamiento (`StorageAdapter`)**
+  - **Entregables:** `backend/app/services/storage.py` con soporte MinIO/S3 (`boto3`) y fallback a filesystem local para tests, separando `evidence-raw/` (original inmutable) y `evidence-webp/` (`1024x1024`).
+  - **Verificación:** Test de escritura/lectura en MinIO y recuperación de bytes idénticos.
+  - **Commit:** `feat(storage): adaptador S3/MinIO para evidencia inmutable y WebP`
+
+- [ ] **2.2 · Pipeline Forense CPU (`forensics.py`)**
+  - **Entregables:** `backend/app/services/forensics.py`: validación MIME/magic bytes y límite 15 MB, hash `SHA-256` + timestamp UTC servidor, filtro Laplaciano OpenCV (`> 100`), brillo medio (`> 30`), extracción EXIF fecha/GPS (`EXC-02` → `alerta_exif`), análisis **ELA** (*Error Level Analysis*), difuminado de rostros (Haar Cascade OpenCV, Ley 25.326) y normalización `1024x1024` WebP (calidad 85, letterbox).
+  - **Verificación:** `pytest tests/test_forensics.py` (foto borrosa/oscura falla a costo USD 0; foto 4K nítida normaliza a WebP `< 450 KB`).
+  - **Commit:** `feat(forensics): filtro Laplaciano OpenCV, EXIF, ELA, SHA-256 y WebP 1024x1024`
+
+- [ ] **2.3 · Endpoints de Siniestros e Ingesta (`upload-pack`)**
+  - **Entregables:** `backend/app/api/v1/claims.py`: `GET/POST /v1/claims`, `GET /v1/claims/{claim_id}`, `POST /v1/claims/{claim_id}/evidence/upload-pack` (`HTTP 422` si borrosa / `HTTP 202` si válida) y `GET /v1/claims/{claim_id}/evidence/{foto_id}/image`.
+  - **Verificación:** Prueba en Swagger/pytest subiendo foto borrosa (`422` en `< 50 ms`) y foto válida (`202`).
+  - **Commit:** `feat(api): endpoints de siniestros e ingesta forense upload-pack`
+
+---
+
+### Fase 3 · Plano de IA "Local-Ready" y Antifraude `pgvector`
+
+- [ ] **3.1 · Contrato Pydantic Estricto y Sanitizador LLM01**
+  - **Entregables:** `backend/app/schemas/vision.py` (`VisionDamageAssessmentResponse` con enums cerrados `PieceCode`, `PhysicalSeverity`, `TechnicalAction`, bounding box normalizado y **cero campos monetarios**) + `backend/app/services/vlm/sanitizer.py` encapsulando texto no confiable en `<untrusted_document_text>`.
+  - **Verificación:** Tests unitarios validando rechazo de campos inválidos y neutralización de intentos de prompt injection.
+  - **Commit:** `feat(ai): contrato Pydantic sin montos y sanitizador OWASP LLM01`
+
+- [ ] **3.2 · Adaptadores VLM (`Strategy` Cloud / Local / Mock)**
+  - **Entregables:** `backend/app/services/vlm/base.py` (`VLMProviderInterface`), `gemini_provider.py` (`gemini-2.5-flash` Tier 1 / `gemini-2.5-pro` Tier 2 con Structured Outputs + conteo de tokens/USD), `ollama_provider.py` (`LLM_BACKEND=local_ollama` vía `httpx` contra `/api/chat`) y `mock_provider.py` para CI/tests.
+  - **Verificación:** Conmutación de proveedor vía `LLM_BACKEND` sin tocar lógica de negocio.
+  - **Commit:** `feat(ai): proveedores VLM intercambiables Gemini, Ollama local y Mock`
+
+- [ ] **3.3 · Embeddings 768d y Detección de Fraude `pgvector`**
+  - **Entregables:** `backend/app/services/embeddings.py` (`perceptual_768` cloud-safe + opción `siglip_local`) y consulta SQL HNSW en `pgvector` detectando fotos recicladas/recortadas (`cosine_similarity >= 0.88` → `flag_sospecha_fraude = True`, `EXC-03` + `twin_claim_id`).
+  - **Verificación:** `pytest tests/test_pgvector_fraud.py` detectando foto recortada un 5% con brillo alterado (`>= 0.88`).
+  - **Commit:** `feat(antifraud): embeddings visuales 768d y busqueda HNSW en pgvector`
+
+- [ ] **3.4 · Orquestador Resiliente (`analyze-damage`) y Circuit Breaker**
+  - **Entregables:** `backend/app/services/vlm/orchestrator.py` (ruteo Tier 1/2, tope `USD 0.025`/siniestro y techo diario en Redis, `tenacity` Exponential Backoff + Full Jitter, Circuit Breaker en Redis con 5 fallos → DLQ `dlq:vlm_failed` + derivación manual), endpoint `POST /v1/claims/{claim_id}/analyze-damage` y `tests/test_vlm_resilience.py`.
+  - **Verificación:** Tests simulando `HTTP 429`, 5 fallos consecutivos (Circuit Breaker abierto → DLQ) y log real `HTTP 200` con latencia y tokens.
+  - **Commit:** `feat(ai): orquestador VLM con backoff, circuit breaker Redis y endpoint analyze-damage`
+
+---
+
+### Fase 4 · Motor Determinístico de Liquidación (Baremo CESVI, VIN, Franquicia y DT 80%)
+
+- [ ] **4.1 · Motor Determinístico CESVI, VIN, Franquicia y DT 80%**
+  - **Entregables:** `backend/app/services/settlement_engine.py` puro con `Decimal` (cero `float`): cruce contra `baremo_cesvi` y `catalogo_repuestos_vin`, exclusión de preexistencias/piezas intactas, comparador ítem por ítem vs. presupuesto del taller (`OBJECION_AUTOMATICA_BAREMO`, `AJUSTADO_PANOS`, `RECHAZADO_PIEZA_INTACTA`, `EXCLUIDO_PREEXISTENCIA`), franquicia fija/porcentual con piso `0.00`, regla Destrucción Total `>= 80%` (`EXC-07`), bloqueo por fraude `pgvector` y semáforo SLA Art. 56 Ley 17.418 (30 días).
+  - **Verificación:** Ejecución sobre el caso Peugeot 208 (`#2026-088412`) devolviendo exactamente `\$340.000` baremo y `\$220.000` neto.
+  - **Commit:** `feat(settlement): motor deterministico CESVI/VIN, franquicia, DT 80% y SLA Art 56`
+
+- [ ] **4.2 · Endpoints de Liquidación, Sign-off Humano y FinOps**
+  - **Entregables:** `backend/app/api/v1/settlement.py` (`POST /v1/claims/{id}/settlement/calculate`, `PATCH /v1/claims/{id}/settlement/adjust` auditado en `audit_logs`, `POST /v1/claims/{id}/sign-off` con payload ERP) y `backend/app/api/v1/analytics.py` (`GET /v1/analytics/finops`).
+  - **Verificación:** Flujo completo en Swagger: calcular → ajustar horas manualmente → aprobar → verificar registro en `AuditLog`.
+  - **Commit:** `feat(api): endpoints de liquidacion, sign-off humano y metricas FinOps`
+
+- [ ] **4.3 · Suite de Tests Financieros al Centavo**
+  - **Entregables:** `backend/tests/test_settlement_engine.py` cubriendo caso Wireframe 2 exacto, borde `79.99%` vs. `80.00%`, franquicia mayor al daño (`$0.00`), exclusión por preexistencia y bloqueo por fraude `pgvector`.
+  - **Verificación:** `pytest tests/test_settlement_engine.py` 100% verde.
+  - **Commit:** `test(settlement): cobertura exhaustiva de reglas CESVI, franquicia y destruccion total`
+
+---
+
+### Fase 5 · Frontend Web y Asistente Móvil (Wireframes 1 y 2 + Heurísticas de Nielsen)
+
+- [ ] **5.1 · Login JWT y Bandeja de Siniestros**
+  - **Entregables:** `LoginPage` (JWT real + accesos rápidos 1-clic de demo por rol), `ClaimsListPage` con filtros, semáforo SLA Art. 56, badges de fraude/DT y componente `ErrorAlert` amigable sin tracebacks (Nielsen #2 y #9).
+  - **Verificación:** Login por rol, listado real desde API y manejo limpio de errores HTTP.
+  - **Commit:** `feat(ui): login JWT con roles demo y bandeja de siniestros con semaforo SLA`
+
+- [ ] **5.2 · Asistente Móvil + Compresión WebP Cliente (Wireframe 1)**
+  - **Entregables:** `frontend/src/utils/imageCompressor.ts` (pre-escalado `1024x1024` WebP en Canvas API + ahorro de peso y chequeo de nitidez preliminar Nielsen #5), `MobileCapturePage` + `GuidedCamera` con silueta SVG en 5 pasos, formulario de presupuesto, progreso por etapas (Nielsen #1) y botón cancelar con `AbortController` (Nielsen #3).
+  - **Verificación:** Subida de foto 4K comprimida en navegador (`MB → KB`), rechazo claro de foto borrosa (`422`) y cancelación funcional.
+  - **Commit:** `feat(ui): asistente movil Wireframe 1 con compresion WebP en cliente y validacion edge`
+
+- [ ] **5.3 · Consola del Perito Liquidador (Wireframe 2)**
+  - **Entregables:** `AdjusterConsolePage`, `DamageCanvas` (Bounding Boxes SVG interactivos sobre WebP `1024x1024`), `OnboardingCompare` (Alta de Póliza vs. Siniestro + badge `pgvector`), `CesviAuditPanel` (3 KPIs de sobreprecio, desglose pieza × pieza, liquidación final homologada, barra DT 80%, modal de ajuste manual y botones aprobar/rechazar).
+  - **Verificación:** Recorrido completo del caso `#2026-088412` coincidiendo 1:1 con el Wireframe 2.
+  - **Commit:** `feat(ui): consola de perito Wireframe 2 con bounding boxes, cotejo pgvector y auditoria CESVI`
+
+- [ ] **5.4 · Dashboard FinOps, Antifraude y Estado IA**
+  - **Entregables:** `FinOpsDashboardPage` con tokens/USD consumidos, ahorro en sobreprecios, alertas `pgvector`, estado del Circuit Breaker e indicador de proveedor activo (`Gemini Cloud` vs. `Ollama Local`).
+  - **Verificación:** `npm run build` limpio y verificación visual en desktop y viewport móvil (`390x844`).
+  - **Commit:** `feat(ui): dashboard FinOps, antifraude y telemetria de proveedor IA`
+
+---
+
+### Fase 6 · Blindaje OWASP y Prueba de IA Local (`SLMs`)
+
+- [ ] **6.1 · Rate Limiting Redis, Headers HTTP y Privacidad PII**
+  - **Entregables:** `backend/app/core/rate_limit.py` (OWASP API4 por IP y usuario autenticado), headers de seguridad HTTP (`nosniff`, `DENY`, `Referrer-Policy`, CSP) y error handler global sin fuga de stack traces en `main.py` (OWASP API3), más redacción de PII en logs y prompts (Ley 25.326).
+  - **Verificación:** Prueba disparando `HTTP 429` al superar cuota y verificación de headers HTTP.
+  - **Commit:** `feat(security): rate limiting Redis OWASP API4, headers HTTP y mascara PII`
+
+- [ ] **6.2 · Tests Automatizados y Script de Auditoría OWASP**
+  - **Entregables:** `backend/tests/test_security_owasp.py` y `scripts/security_audit_check.py` validando los 4 vectores obligatorios (`LLM01`, `API3`, `Privacidad`, `API4`) y chequeo de cero secretos en el repositorio.
+  - **Verificación:** `pytest tests/test_security_owasp.py` 100% verde.
+  - **Commit:** `test(security): suite OWASP LLM01/API3/API4 y auditoria de privacidad`
+
+- [ ] **6.3 · Benchmark Empírico con Ollama Local (`SLMs`)**
+  - **Entregables:** `scripts/benchmark_local_ollama.py` ejecutando un caso real con `LLM_BACKEND=local_ollama`, registrando latencia (ms), validez JSON Pydantic y trade-offs de VRAM/calidad frente a Gemini Cloud.
+  - **Verificación:** Salida reproducible en terminal lista para documentar la Sección 7 del informe.
+  - **Commit:** `feat(local-ai): script de benchmark Ollama local vs Gemini cloud`
+
+---
+
+### Fase 7 · Despliegue en Producción y Evidencia de Entrega 2
+
+- [ ] **7.1 · Deploy Backend + Persistencia Cloud**
+  - **Entregables:** `render.yaml`, provisión de PostgreSQL + `pgvector` (Supabase/Neon) y Redis (Upstash), deploy de FastAPI en Render, ejecución de migraciones y seed en producción.
+  - **Verificación:** `GET https://<backend>/v1/health` → `200 OK` y Swagger `/docs` accesible en vivo.
+  - **Commit:** `chore(deploy): configuracion Render, Postgres pgvector cloud y Redis`
+
+- [ ] **7.2 · Deploy Frontend en Vercel y Verificación E2E en Vivo**
+  - **Entregables:** `frontend/vercel.json`, deploy en Vercel apuntando al backend en vivo y validación E2E completa sobre las URLs públicas (login, compresión WebP cliente, `422`, análisis IA, baremo CESVI y sign-off persistido).
+  - **Verificación:** URL pública viva 100% operativa sin errores de consola ni CORS.
+  - **Commit:** `chore(deploy): configuracion Vercel y validacion E2E en produccion`
+
+- [ ] **7.3 · README Final y Paquete de Evidencias de Silicio**
+  - **Entregables:** Actualización de `README.md` con enlaces en vivo, arquitectura y credenciales demo + carpeta `docs/evidencia_entrega_2/` (logs reales `HTTP 200` con ms/tokens, tabla de 5+ heurísticas de Nielsen, log OWASP y bitácora Co-Work lista para el informe PDF de 15–20 páginas).
+  - **Verificación:** Checklist completo de Entrega 2 y `git log --oneline` con historial progresivo limpio.
+  - **Commit:** `docs(entrega2): README final y evidencias de silicio para informe PDF`
+
+---
+
+## 6. Matriz de Alineación con la Rúbrica de Entrega 2
+
+| Criterio Evaluado | Peso | Evidencia Verificable en este Plan |
+| :--- | :---: | :--- |
+| **App Funcionando y Enlaces Verificables** | 30% | URLs en vivo (Vercel + Render + Postgres `pgvector`), Swagger `/docs` y ≥ 26 commits progresivos en GitHub. |
+| **Arquitectura y Stack Técnico Justificado** | 20% | Separación quirúrgica IA vs. Baremo CESVI ACID, patrón Strategy Local-Ready, compresión WebP en cliente + filtro Laplaciano backend. |
+| **Evaluación UX/UI (Nielsen + Usuarios)** | 20% | Wireframes 1 y 2 implementados con las 5 heurísticas verificables (#1, #2, #3, #5, #9) y prueba real. |
+| **Reflexión Crítica IA Local (SLMs)** | 20% | `OllamaLocalVLMProvider` funcional + benchmark empírico comparativo contra Gemini Cloud. |
+| **Ciberseguridad y Riesgos OWASP** | 10% | Mitigaciones implementadas y testeadas en código para `LLM01`, `API3`, Privacidad (Ley 25.326) y `API4`. |
