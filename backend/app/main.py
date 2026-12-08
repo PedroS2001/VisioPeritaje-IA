@@ -13,11 +13,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from redis.asyncio import Redis
-from sqlalchemy.ext.asyncio import create_async_engine
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.v1.router import api_v1_router
 from app.core.config import Settings, get_settings
+from app.core.database import create_db_engine, create_session_factory
 from app.core.logging import configure_logging, get_request_id, request_id_ctx
 
 logger = logging.getLogger(__name__)
@@ -81,7 +81,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = getattr(app.state, "settings", None) or get_settings()
     configure_logging(settings.log_level)
 
-    db_engine = create_async_engine(settings.async_database_url, pool_pre_ping=True)
+    db_engine = create_db_engine(settings)
+    db_session_factory = create_session_factory(db_engine)
     redis_client = Redis.from_url(
         settings.redis_url,
         decode_responses=True,
@@ -91,6 +92,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     app.state.settings = settings
     app.state.db_engine = db_engine
+    app.state.db_session_factory = db_session_factory
     app.state.redis_client = redis_client
 
     logger.info(

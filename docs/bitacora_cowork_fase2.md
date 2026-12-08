@@ -62,3 +62,14 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
 - **Resultado implementado y verificado:**
   - `frontend/` (`package.json`, `package-lock.json`, `tsconfig*.json`, `vite.config.ts`, `index.html`, `Dockerfile`, `.dockerignore`, `src/index.css`, `src/types/domain.ts`, `src/api/client.ts`, `src/components/AppShell.tsx`, `src/App.tsx`, `src/main.tsx`) y `.github/workflows/ci.yml`.
   - Verificación en vivo: `npm run build` (`tsc -b && vite build`) exitoso sin errores, `ruff` + `pytest` (`7 passed`) en `visio-backend`, y visualización en `http://localhost:5173` confirmando el badge verde `API Conectada · HTTP 200` conectado a PostgreSQL+`pgvector` y Redis.
+
+### Iteración #5 · Desdoblamiento de Sub-tarea 1.1 (`1.1a`/`1.1b`), Modelos ACID y Contexto RLS con `asyncpg` (2026-12-08)
+
+- **Contexto / Sub-tarea:** Sub-tarea `1.1a` (`PLAN_FASE_2.md`).
+- **Decisión humana / ajuste de alcance:** El equipo decidió desdoblar la sub-tarea `1.1` en **`1.1a` (Engine async multi-tenant + 15 modelos ORM ACID)** y **`1.1b` (Migración Alembic + índice `pgvector` HNSW + políticas RLS)** para mantener commits atómicos más pequeños, separar riesgos de modelado de dominio vs. DDL PostgreSQL y preservar la numeración posterior (`1.2 -> 7.3`).
+- **Decisiones técnicas e incidencias resueltas:**
+  - **Compatibilidad `asyncpg` para `SET LOCAL app.tenant_id`:** En PostgreSQL, la sentencia `SET LOCAL app.tenant_id = :val` no admite parámetros bind (`$1`) en el protocolo extendido de `asyncpg`. Se implementó `set_tenant_context` validando estrictamente el UUID (`UUID(...)`) y ejecutando `SELECT set_config('app.tenant_id', :tenant_id, true)`, equivalente transaccional exacto sin interpolación de strings (prevención de SQL injection) y sin contaminación entre sesiones del pool.
+  - **Frontera quirúrgica IA vs. Determinismo en el esquema relacional:** Se modelaron las 15 entidades ACID con `Numeric(14, 2)` para todo importe/baremo/franquicia, `DateTime(timezone=True)` en todos los timestamps, índices en todas las FKs y `Vector(768)` en `FotoSiniestro`, dejando `DeteccionPiezaIA` y `DictamenPericialIA` libres de montos de siniestro o baremo (solo telemetría FinOps `telemetry_estimated_cost_usd`).
+- **Resultado implementado y verificado:**
+  - `backend/pyproject.toml` (`pgvector`, `alembic`), `backend/app/core/database.py`, `backend/app/main.py`, paquete `backend/app/models/` (`__init__.py`, `enums.py`, `identity.py`, `policy.py`, `claim.py`, `ai_assessment.py`, `catalog.py`, `settlement.py`) y `backend/tests/test_models.py`.
+  - Verificación en vivo en `visio-backend`: `ruff check app tests` limpio, `pytest -v` con `14 passed` (incluyendo verificación de GUC `app.tenant_id` contra PostgreSQL 16 real) y `GET /v1/health` → `HTTP 200`.

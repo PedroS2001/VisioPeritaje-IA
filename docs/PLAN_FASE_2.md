@@ -24,7 +24,7 @@ Documento de referencia y seguimiento para la construcción, verificación y des
 1. **Frontera quirúrgica IA vs. Determinismo:** El VLM únicamente percibe y devuelve un JSON Pydantic cerrado (`VisionDamageAssessmentResponse`: pieza, severidad física, acción técnica, bounding box y preexistencia). **Tiene estrictamente prohibido manejar dinero, precios o sumas.** El 100% de horas de chapa, paños de pintura (Baremo CESVI), repuestos por VIN, franquicias y cláusula de Destrucción Total (80%) se calcula en Python con `Decimal` y PostgreSQL ACID.
 2. **Barrera Forense a Costo USD 0:** El backend valida nitidez (`OpenCV` Laplaciano > 100), iluminación (> 30), MIME/tamaño, `SHA-256`, metadatos EXIF y ELA antes de consumir un solo token de IA. Las fotos inválidas retornan `HTTP 422`.
 3. **Arquitectura "Local-Ready" real:** El adaptador de inferencia permite conmutar entre nube (`gemini`) y ejecución local (`local_ollama`) para validar el análisis de SLMs (20% de la rúbrica).
-4. **Commits progresivos reales:** Construcción incremental en **8 fases y 26 sub-tareas atómicas (0.1 → 7.3)** con commits pequeños y descriptivos en `PedroS2001/VisioPeritaje-IA` (requisito eliminatorio contra el "commit único").
+4. **Commits progresivos reales:** Construcción incremental en **8 fases y 27 sub-tareas atómicas (0.1 → 7.3, desdoblando 1.1 en 1.1a y 1.1b)** con commits pequeños y descriptivos en `PedroS2001/VisioPeritaje-IA` (requisito eliminatorio contra el "commit único").
 
 ---
 
@@ -134,7 +134,7 @@ VisioPeritaje-IA/
 
 ---
 
-## 5. Hoja de Ruta Detallada (8 Fases · 26 Sub-tareas)
+## 5. Hoja de Ruta Detallada (8 Fases · 27 Sub-tareas)
 
 ### Fase 0 · Esqueleto del Proyecto, Infraestructura Local y Skills Co-Work
 
@@ -157,10 +157,15 @@ VisioPeritaje-IA/
 
 ### Fase 1 · Persistencia Híbrida ACID + `pgvector`, Auth y Dataset Seed
 
-- [ ] **1.1 · Modelos ORM, Migración `pgvector` HNSW y RLS**
-  - **Entregables:** `core/database.py` (SQLAlchemy 2 async + inyección `SET LOCAL app.tenant_id`), modelos ORM (`Tenant`, `User`, `Poliza`, `Vehiculo`, `FotoInspeccionPrevia`, `Siniestro`, `FotoSiniestro` con `Vector(768)`, `PresupuestoTaller`, `ItemPresupuestoTaller`, `DictamenPericialIA`, `DeteccionPiezaIA`, `BaremoCesvi`, `CatalogoRepuestosVin`, `LiquidacionOficial`, `AuditLog`) usando `NUMERIC(14,2)` para todo importe, y migración `backend/alembic/versions/0001_initial_schema.py` creando extensión `vector`, índice HNSW (`vector_cosine_ops`, `m=16, ef_construction=64`) y políticas RLS por `tenant_id`.
-  - **Verificación:** `alembic upgrade head` limpio e inspección del índice HNSW en PostgreSQL.
-  - **Commit:** `feat(db): modelos ACID SQLAlchemy 2, migracion Alembic con pgvector HNSW y RLS`
+- [x] **1.1a · Base Async Multi-Tenant y Modelos ORM ACID (`SQLAlchemy 2` + `pgvector`)**
+  - **Entregables:** `backend/pyproject.toml` (`pgvector`, `alembic`), `core/database.py` (engine/sesión async, `Base` con naming convention y `set_tenant_context`/`tenant_session` vía `set_config('app.tenant_id', ..., true)`) y paquete `app/models/` con las 15 entidades ACID (`Tenant`, `User`, `Poliza`, `Vehiculo`, `FotoInspeccionPrevia`, `Siniestro`, `FotoSiniestro` con `Vector(768)`, `PresupuestoTaller`, `ItemPresupuestoTaller`, `DictamenPericialIA`, `DeteccionPiezaIA`, `BaremoCesvi`, `CatalogoRepuestosVin`, `LiquidacionOficial`, `AuditLog`) usando `NUMERIC(14,2)` para todo importe y cero campos monetarios en tablas de dictamen IA.
+  - **Verificación:** `ruff check app tests` limpio y `pytest -v` (`14 passed`) validando contrato ORM, frontera IA/determinismo y aislamiento de GUC `app.tenant_id` en PostgreSQL 16 real.
+  - **Commit:** `feat(db): engine async multi-tenant y modelos ORM ACID SQLAlchemy 2`
+
+- [ ] **1.1b · Migración Alembic (`0001_initial_schema`), `pgvector` HNSW y Políticas RLS**
+  - **Entregables:** `backend/alembic.ini`, `backend/alembic/env.py` en modo async y migración `backend/alembic/versions/0001_initial_schema.py` creando extensión `vector`, las 15 tablas ACID, índice HNSW sobre `fotos_siniestro.embedding_siglip_768` (`vector_cosine_ops`, `m=16, ef_construction=64`) y políticas RLS (`ENABLE` + `FORCE ROW LEVEL SECURITY`) por `tenant_id` con verificación en rol no-superuser.
+  - **Verificación:** `alembic upgrade head`, `alembic downgrade base` + `alembic upgrade head`, inspección del índice HNSW en `pg_indexes` y test de aislamiento RLS real entre 2 tenants.
+  - **Commit:** `feat(db): migracion Alembic inicial con pgvector HNSW y politicas RLS`
 
 - [ ] **1.2 · Autenticación JWT y RBAC Multi-Tenant**
   - **Entregables:** `core/security.py` y `api/v1/auth.py` (`POST /v1/auth/login`, `GET /v1/auth/me`) con hashing seguro y roles (`TALLER`, `PERITO_AUDITOR`, `GERENTE_ANTIFRAUDE`), más dependencias de autorización e inyección automática de `tenant_id` en sesión SQL.
