@@ -95,3 +95,14 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
 - **Resultado implementado y verificado:**
   - `backend/pyproject.toml`, `backend/app/core/database.py`, `backend/app/core/security.py`, `backend/app/main.py`, `backend/app/schemas/` (`__init__.py`, `auth.py`), `backend/app/api/v1/auth.py`, `backend/app/api/v1/router.py` y `backend/tests/test_auth.py`.
   - Verificación en vivo en `visio-backend`: `ruff check app tests alembic` sin errores, `pytest -v` con `24 passed` (incluyendo prueba real bajo rol `NOSUPERUSER NOBYPASSRLS` validando `/v1/auth/login` + aislamiento Tenant A vs. Tenant B), `GET /v1/health` → `200`, `GET /v1/auth/me` sin token → `401` con `WWW-Authenticate: Bearer` y rutas expuestas en `/openapi.json`.
+
+### Iteración #8 · Dataset Seed Idempotente, Baremo CESVI, Catálogo VIN y `GET /v1/claims` (2026-12-08)
+
+- **Contexto / Sub-tarea:** Sub-tarea `1.3` (`PLAN_FASE_2.md`).
+- **Decisiones técnicas e incidencias resueltas:**
+  - **Idempotencia compatible con RLS desde la primera línea:** `seed_demo_data` fija UUIDv5 determinísticos y ejecuta `await set_tenant_context(session, DEMO_TENANT_ID)` al abrir la transacción antes de leer o insertar en `tenants` y sus 14 tablas dependientes, garantizando funcionamiento tanto en Docker local como en roles `NOSUPERUSER` de producción.
+  - **Paridad matemática al centavo con Wireframe 2 y casos borde:** Se poblaron las 48 reglas de `BaremoCesvi` (`12` piezas × `4` severidades, tarifa chapa `\$40.000/h`, pintura `\$90.000/paño`), `36` ítems OEM de `CatalogoRepuestosVin` (`8AD2C5F2` Peugeot 208 2023, `8AP359A2` VW Cronos 2022, `8AJBA3CD` Toyota Hilux 2024) y los 4 siniestros demo (`#2026-088412` con `\$1.420.000` vs. `\$340.000` y `\$220.000` neto; `#2026-088415` con Destrucción Total `89.85%`; `#2026-088419` con preexistencia en `PIEZA_PARAGOLPES_TRAS`; `#2026-088422` con embeddings unitarios 768d cuya similitud coseno real en `pgvector` es `0.9600 >= 0.88`).
+  - **Endpoint inicial `GET /v1/claims` con aislamiento RBAC:** Se implementó el listado protegido por JWT y RLS filtrando automáticamente a los siniestros propios (`creado_por_user_id == current_user.id`) cuando el rol es `TALLER`, y exponiendo los 4 casos del tenant para `PERITO_AUDITOR` y `GERENTE_ANTIFRAUDE`.
+- **Resultado implementado y verificado:**
+  - `backend/app/seeds/` (`__init__.py`, `seed_data.py`), `backend/app/schemas/claim.py`, `backend/app/schemas/__init__.py`, `backend/app/api/v1/claims.py`, `backend/app/api/v1/router.py` y `backend/tests/test_seed.py`.
+  - Verificación en vivo: doble ejecución consecutiva de `python -m app.seeds.seed_data` devolviendo conteos idénticos (`tenants: 1, users: 3, baremo_cesvi: 48, catalogo_repuestos_vin: 36, siniestros: 4`), `ruff check app tests alembic` limpio, `pytest -v` con `27 passed` y consulta `GET /v1/claims` autenticada devolviendo los 4 escenarios demo.

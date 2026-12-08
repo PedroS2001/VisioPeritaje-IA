@@ -172,7 +172,7 @@ VisioPeritaje-IA/
   - **Verificación:** Login devuelve JWT válido; rutas protegidas rechazan con `401/403` según rol.
   - **Commit:** `feat(auth): autenticacion JWT, RBAC por rol y contexto multi-tenant RLS`
 
-- [ ] **1.3 · Dataset Seed Realista (CESVI, VIN y 4 Casos Demo)**
+- [x] **1.3 · Dataset Seed Realista (CESVI, VIN y 4 Casos Demo)**
   - **Entregables:** `backend/app/seeds/seed_data.py` idempotente: 3 usuarios demo (`perito@visioperitaje.ar`, `taller@redhomologada.ar`, `fraude@visioperitaje.ar`), 48 reglas de **Baremo CESVI** (12 piezas × 4 severidades), catálogo OEM por VIN (Peugeot 208 Feline 2023, Toyota Hilux SRX 2024, VW Cronos Precision 2022) y **4 siniestros precargados**:
     1. `#2026-088412` — Peugeot 208 (`AF-324-KP`): réplica del Wireframe 2 (Presupuesto `\$1.420.000` vs. CESVI `\$340.000`, franquicia `\$120.000`, neto `\$220.000`).
     2. `#2026-088415` — VW Cronos (`AG-112-TR`): caso de Destrucción Total ≥ 80% (`EXC-07`).
