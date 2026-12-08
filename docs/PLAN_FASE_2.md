@@ -214,7 +214,7 @@ VisioPeritaje-IA/
   - **Verificación:** Conmutación de proveedor vía `LLM_BACKEND` sin tocar lógica de negocio.
   - **Commit:** `feat(ai): proveedores VLM intercambiables Gemini, Ollama local y Mock`
 
-- [ ] **3.3 · Embeddings 768d y Detección de Fraude `pgvector`**
+- [x] **3.3 · Embeddings 768d y Detección de Fraude `pgvector`**
   - **Entregables:** `backend/app/services/embeddings.py` (`perceptual_768` cloud-safe + opción `siglip_local`) y consulta SQL HNSW en `pgvector` detectando fotos recicladas/recortadas (`cosine_similarity >= 0.88` → `flag_sospecha_fraude = True`, `EXC-03` + `twin_claim_id`).
   - **Verificación:** `pytest tests/test_pgvector_fraud.py` detectando foto recortada un 5% con brillo alterado (`>= 0.88`).
   - **Commit:** `feat(antifraud): embeddings visuales 768d y busqueda HNSW en pgvector`
