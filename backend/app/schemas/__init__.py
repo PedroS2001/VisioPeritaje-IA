@@ -19,6 +19,17 @@ from app.schemas.claim import (
     EvidenceUploadPackResponse,
     OnboardingPhotoResponse,
 )
+from app.schemas.settlement import (
+    SettlementAdjustRequest,
+    SettlementAuditLineItem,
+    SettlementCalculateRequest,
+    SettlementItemAdjustmentInput,
+    SettlementResponse,
+    SettlementSignOffRequest,
+    SignOffDecision,
+    SlaArt56StatusResponse,
+    SlaSemaphoreStatus,
+)
 from app.schemas.vision import (
     PIECE_DISPLAY_NAMES,
     AiExecutionTelemetry,
@@ -56,6 +67,15 @@ __all__ = [
     "OnboardingPhotoResponse",
     "PIECE_DISPLAY_NAMES",
     "PreexistenceCheck",
+    "SettlementAdjustRequest",
+    "SettlementAuditLineItem",
+    "SettlementCalculateRequest",
+    "SettlementItemAdjustmentInput",
+    "SettlementResponse",
+    "SettlementSignOffRequest",
+    "SignOffDecision",
+    "SlaArt56StatusResponse",
+    "SlaSemaphoreStatus",
     "TokenResponse",
     "TokensUsage",
     "VisionDamageAssessmentResponse",
