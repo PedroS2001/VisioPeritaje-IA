@@ -73,3 +73,14 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
 - **Resultado implementado y verificado:**
   - `backend/pyproject.toml` (`pgvector`, `alembic`), `backend/app/core/database.py`, `backend/app/main.py`, paquete `backend/app/models/` (`__init__.py`, `enums.py`, `identity.py`, `policy.py`, `claim.py`, `ai_assessment.py`, `catalog.py`, `settlement.py`) y `backend/tests/test_models.py`.
   - Verificación en vivo en `visio-backend`: `ruff check app tests` limpio, `pytest -v` con `14 passed` (incluyendo verificación de GUC `app.tenant_id` contra PostgreSQL 16 real) y `GET /v1/health` → `HTTP 200`.
+
+### Iteración #6 · Migración Alembic `0001_initial_schema`, Índice HNSW y RLS Verificado sin Superuser (2026-12-08)
+
+- **Contexto / Sub-tarea:** Sub-tarea `1.1b` (`PLAN_FASE_2.md`).
+- **Decisiones técnicas e incidencias resueltas:**
+  - **Límite de 63 caracteres en identificadores PostgreSQL:** Durante la primera ejecución de `alembic upgrade head`, SQLAlchemy detectó que 3 nombres explícitos (`ck_dictamenes_periciales_ia_dictamen_completion_tokens_no_negativos` y dos FKs en `liquidaciones_oficiales`) superaban el máximo de 63 bytes de PostgreSQL (`IdentifierError`). Se acortaron explícitamente por debajo de 45 caracteres manteniendo claridad semántica y se revalidó el roundtrip completo `upgrade head` → `downgrade base` → `upgrade head`.
+  - **Políticas RLS optimizadas con InitPlan + rama pre-auth acotada para login cloud:** Todas las 15 tablas activan `ENABLE` + `FORCE ROW LEVEL SECURITY` evaluando `(SELECT NULLIF(current_setting('app.tenant_id', true), '')::uuid)` una sola vez por consulta (InitPlan). En `users` se añadió una rama de lectura acotada por `app.auth_lookup_email` cuando `app.tenant_id` es nulo para permitir `POST /v1/auth/login` en bases cloud no-superuser sin abrir lecturas cruzadas ni escrituras fuera del tenant.
+  - **Prueba real con rol `NOSUPERUSER NOBYPASSRLS`:** En PostgreSQL los superusuarios omiten RLS, por lo que `test_migrations_rls.py` crea temporalmente un rol `visio_rls_test_role` con `SET LOCAL ROLE` y verifica fail-closed sin contexto (`0` filas), lookup acotado por email, aislamiento Tenant A vs. Tenant B y bloqueo de escritura cruzada (`WITH CHECK`).
+- **Resultado implementado y verificado:**
+  - `backend/alembic.ini`, `backend/alembic/env.py`, `backend/alembic/script.py.mako`, `backend/alembic/versions/0001_initial_schema.py`, actualización de `backend/Dockerfile`, `.github/workflows/ci.yml` y `backend/tests/test_migrations_rls.py`.
+  - Verificación en vivo: `alembic upgrade head` → `downgrade base` → `upgrade head` limpio, `pg_extension` (`vector 1.0.0`), `pg_indexes` confirmando `ix_fotos_siniestro_embedding_siglip_768_hnsw` (`USING hnsw`, `vector_cosine_ops`, `m='16'`, `ef_construction='64'`), `ruff check app tests alembic` sin errores, `pytest -v` con `19 passed` y `GET /v1/health` con `pgvector_extension_installed: true`.

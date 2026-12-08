@@ -12,7 +12,8 @@ WORKDIR /app
 
 ARG INSTALL_DEV=true
 
-COPY pyproject.toml ./
+COPY pyproject.toml alembic.ini ./
+COPY alembic ./alembic
 COPY app ./app
 COPY tests ./tests
 

@@ -162,7 +162,7 @@ VisioPeritaje-IA/
   - **Verificación:** `ruff check app tests` limpio y `pytest -v` (`14 passed`) validando contrato ORM, frontera IA/determinismo y aislamiento de GUC `app.tenant_id` en PostgreSQL 16 real.
   - **Commit:** `feat(db): engine async multi-tenant y modelos ORM ACID SQLAlchemy 2`
 
-- [ ] **1.1b · Migración Alembic (`0001_initial_schema`), `pgvector` HNSW y Políticas RLS**
+- [x] **1.1b · Migración Alembic (`0001_initial_schema`), `pgvector` HNSW y Políticas RLS**
   - **Entregables:** `backend/alembic.ini`, `backend/alembic/env.py` en modo async y migración `backend/alembic/versions/0001_initial_schema.py` creando extensión `vector`, las 15 tablas ACID, índice HNSW sobre `fotos_siniestro.embedding_siglip_768` (`vector_cosine_ops`, `m=16, ef_construction=64`) y políticas RLS (`ENABLE` + `FORCE ROW LEVEL SECURITY`) por `tenant_id` con verificación en rol no-superuser.
   - **Verificación:** `alembic upgrade head`, `alembic downgrade base` + `alembic upgrade head`, inspección del índice HNSW en `pg_indexes` y test de aislamiento RLS real entre 2 tenants.
   - **Commit:** `feat(db): migracion Alembic inicial con pgvector HNSW y politicas RLS`
