@@ -19,8 +19,21 @@ from app.schemas.claim import (
     EvidenceUploadPackResponse,
     OnboardingPhotoResponse,
 )
+from app.schemas.vision import (
+    PIECE_DISPLAY_NAMES,
+    AiExecutionTelemetry,
+    AnalyzeDamageRequest,
+    DetectedDamageItem,
+    FraudAndDuplicateScreening,
+    PreexistenceCheck,
+    TokensUsage,
+    VisionDamageAssessmentResponse,
+    VlmPerceptionOutput,
+)
 
 __all__ = [
+    "AiExecutionTelemetry",
+    "AnalyzeDamageRequest",
     "AuthenticatedUserResponse",
     "BudgetItemCreateRequest",
     "ClaimAiAssessmentSummaryResponse",
@@ -36,8 +49,15 @@ __all__ = [
     "ClaimSettlementSummaryResponse",
     "ClaimSummaryResponse",
     "ClaimVehicleResponse",
+    "DetectedDamageItem",
     "EvidenceUploadPackResponse",
+    "FraudAndDuplicateScreening",
     "LoginRequest",
     "OnboardingPhotoResponse",
+    "PIECE_DISPLAY_NAMES",
+    "PreexistenceCheck",
     "TokenResponse",
+    "TokensUsage",
+    "VisionDamageAssessmentResponse",
+    "VlmPerceptionOutput",
 ]

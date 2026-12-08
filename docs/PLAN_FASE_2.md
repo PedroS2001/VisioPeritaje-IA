@@ -204,7 +204,7 @@ VisioPeritaje-IA/
 
 ### Fase 3 · Plano de IA "Local-Ready" y Antifraude `pgvector`
 
-- [ ] **3.1 · Contrato Pydantic Estricto y Sanitizador LLM01**
+- [x] **3.1 · Contrato Pydantic Estricto y Sanitizador LLM01**
   - **Entregables:** `backend/app/schemas/vision.py` (`VisionDamageAssessmentResponse` con enums cerrados `PieceCode`, `PhysicalSeverity`, `TechnicalAction`, bounding box normalizado y **cero campos monetarios**) + `backend/app/services/vlm/sanitizer.py` encapsulando texto no confiable en `<untrusted_document_text>`.
   - **Verificación:** Tests unitarios validando rechazo de campos inválidos y neutralización de intentos de prompt injection.
   - **Commit:** `feat(ai): contrato Pydantic sin montos y sanitizador OWASP LLM01`

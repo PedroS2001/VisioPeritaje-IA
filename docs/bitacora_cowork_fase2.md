@@ -139,3 +139,13 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
 - **Resultado implementado y verificado:**
   - `backend/pyproject.toml`, `backend/app/main.py`, `backend/app/schemas/claim.py`, `backend/app/schemas/__init__.py`, `backend/app/api/v1/claims.py` y `backend/tests/test_claims.py`.
   - Verificación en vivo en `visio-backend`: `ruff check app tests alembic` limpio, `pytest -v` completo con `47 passed` (incluyendo los 5 casos de `test_claims.py` e integración real contra MinIO y Redis), `GET /v1/health` → `HTTP 200` y rutas `/v1/claims*` expuestas en `/openapi.json`.
+
+### Iteración #12 · Contrato Pydantic Cerrado sin Montos y Sanitizador OWASP LLM01 (2026-12-08)
+
+- **Contexto / Sub-tarea:** Sub-tarea `3.1` (`PLAN_FASE_2.md`).
+- **Decisiones técnicas e incidencias resueltas:**
+  - **Frontera quirúrgica IA vs. Determinismo reforzada en Pydantic v2:** Se definieron `VlmPerceptionOutput`, `DetectedDamageItem`, `PreexistenceCheck`, `TokensUsage`, `AiExecutionTelemetry`, `FraudAndDuplicateScreening`, `VisionDamageAssessmentResponse` y `AnalyzeDamageRequest` con `ConfigDict(extra="forbid")` en todos los niveles y cero campos monetarios de siniestro. Se validaron coordenadas normalizadas finitas `[ymin, xmin, ymax, xmax]` en `[0.0, 1.0]` (rechazando booleanos, `NaN`/`inf` y cajas invertidas), consistencia entre `TechnicalAction.REEMPLAZAR`/`SIN_DANO_NO_INTERVENIR` y `requires_piece_replacement`, y cuantización `Decimal` (`ROUND_HALF_UP`).
+  - **Defensa en profundidad OWASP LLM01 + Ley 25.326:** `sanitize_untrusted_text` y `build_sanitized_vlm_prompt` normalizan Unicode (`NFKC`) para neutralizar variantes *fullwidth* (`＜/untrusted_document_text＞`), eliminan caracteres de control y bidireccionales/zero-width, aplican `mask_pii` sobre DNI, CUIT/CUIL, CBU, emails y teléfonos, reemplazan delimitadores/tokens de rol (`</untrusted_document_text>`, `<|im_start|>`, `[INST]`, `<<SYS>>`, `### System:`) por `[NEUTRALIZED_TOKEN]`, registran patrones semánticos de inyección y encapsulan todo texto externo en `<untrusted_document_text source="...">...</untrusted_document_text>` garantizando que el cuerpo truncado jamás cierre la etiqueta.
+- **Resultado implementado y verificado:**
+  - `backend/app/schemas/vision.py`, `backend/app/schemas/__init__.py`, `backend/app/services/vlm/__init__.py`, `backend/app/services/vlm/sanitizer.py` y `backend/tests/test_vision_contract.py`.
+  - Verificación en vivo en `visio-backend`: `ruff check app tests alembic` sin errores, `pytest tests/test_vision_contract.py -v` (`32 passed`) y suite completa `pytest -v` (`79 passed`).
