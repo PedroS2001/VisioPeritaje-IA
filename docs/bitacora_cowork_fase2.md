@@ -149,3 +149,14 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
 - **Resultado implementado y verificado:**
   - `backend/app/schemas/vision.py`, `backend/app/schemas/__init__.py`, `backend/app/services/vlm/__init__.py`, `backend/app/services/vlm/sanitizer.py` y `backend/tests/test_vision_contract.py`.
   - Verificación en vivo en `visio-backend`: `ruff check app tests alembic` sin errores, `pytest tests/test_vision_contract.py -v` (`32 passed`) y suite completa `pytest -v` (`79 passed`).
+
+### Iteración #13 · Proveedores VLM Intercambiables bajo Patrón Strategy (`gemini` / `local_ollama` / `mock`) (2026-12-08)
+
+- **Contexto / Sub-tarea:** Sub-tarea `3.2` (`PLAN_FASE_2.md`).
+- **Decisiones técnicas e incidencias resueltas:**
+  - **Interfaz común + transporte HTTP asíncrono compartido:** Se incorporaron `httpx` y `tenacity` en `[project].dependencies` (`backend/pyproject.toml`) y se implementó `VLMProviderInterface` en `base.py` con jerarquía tipada de excepciones (`VLMTransientError` vs. `VLMPermanentError`), helper compartido `post_vlm_json` con timeouts explícitos (`2.000 ms` conexión / `6.000 ms` lectura) y parser tolerante a bloques Markdown JSON (`extract_json_object` + `parse_vlm_perception` validado contra `VlmPerceptionOutput` con `extra="forbid"`).
+  - **Gemini Cloud sin fuga de credenciales en URL y schema compatible v1beta:** `GeminiVLMProvider` envía `x-goog-api-key` por cabecera HTTP (nunca en *query string*), conmuta entre `gemini-2.5-flash` (Tier 1) y `gemini-2.5-pro` (Tier 2), declara un `responseSchema` compatible con Gemini REST v1beta sin `$defs` ni `additionalProperties`, y calcula `estimated_cost_usd` en `Decimal` (`ROUND_HALF_UP`).
+  - **Paridad Local-Ready real (`local_ollama`) y determinismo CI (`mock`):** `OllamaLocalVLMProvider` opera contra `/api/chat` con `format: "json"`, imágenes base64 y costo `USD 0.000000` (`VlmModelTier.LOCAL_OLLAMA`), mientras `MockVLMProvider` soporta piezas sugeridas, preexistencias y señal mecánica interna `EXC-06` sin tráfico externo; `create_vlm_provider` conmuta exclusivamente vía `LLM_BACKEND`.
+- **Resultado implementado y verificado:**
+  - `backend/pyproject.toml`, `backend/app/services/vlm/__init__.py`, `backend/app/services/vlm/base.py`, `backend/app/services/vlm/gemini_provider.py`, `backend/app/services/vlm/ollama_provider.py`, `backend/app/services/vlm/mock_provider.py` y `backend/tests/test_vlm_providers.py`.
+  - Verificación en vivo en `visio-backend`: `ruff check app tests alembic` limpio, `pytest tests/test_vlm_providers.py -v` (`18 passed`) y suite completa `pytest -v` (`97 passed`).

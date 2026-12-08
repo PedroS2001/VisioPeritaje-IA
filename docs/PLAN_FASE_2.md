@@ -209,7 +209,7 @@ VisioPeritaje-IA/
   - **Verificación:** Tests unitarios validando rechazo de campos inválidos y neutralización de intentos de prompt injection.
   - **Commit:** `feat(ai): contrato Pydantic sin montos y sanitizador OWASP LLM01`
 
-- [ ] **3.2 · Adaptadores VLM (`Strategy` Cloud / Local / Mock)**
+- [x] **3.2 · Adaptadores VLM (`Strategy` Cloud / Local / Mock)**
   - **Entregables:** `backend/app/services/vlm/base.py` (`VLMProviderInterface`), `gemini_provider.py` (`gemini-2.5-flash` Tier 1 / `gemini-2.5-pro` Tier 2 con Structured Outputs + conteo de tokens/USD), `ollama_provider.py` (`LLM_BACKEND=local_ollama` vía `httpx` contra `/api/chat`) y `mock_provider.py` para CI/tests.
   - **Verificación:** Conmutación de proveedor vía `LLM_BACKEND` sin tocar lógica de negocio.
   - **Commit:** `feat(ai): proveedores VLM intercambiables Gemini, Ollama local y Mock`
