@@ -50,3 +50,15 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
 - **Resultado implementado y verificado:**
   - `backend/pyproject.toml`, `backend/Dockerfile`, `backend/.dockerignore`, `backend/app/main.py`, `backend/app/core/config.py`, `backend/app/core/logging.py`, `backend/app/api/v1/health.py`, `backend/app/api/v1/router.py` y `backend/tests/test_health.py`.
   - Verificación en vivo: `GET /v1/health` → `HTTP 200` (`postgres_pgvector: true`, `redis: true`), `GET /docs` → `200`, logs JSON con `request_id` y `latency_ms`, `ruff check app tests` sin errores y `pytest -v` con `7 passed`.
+
+### Iteración #4 · Esqueleto Frontend React 19 + Vite 6 + Tailwind v4, Docker y Pipeline CI (2026-12-08)
+
+- **Contexto / Sub-tarea:** Sub-tarea `0.3` (`PLAN_FASE_2.md`).
+- **Propuesta inicial:** Implementar el esqueleto SPA en `frontend/` con estética Enterprise Dark (`#0b1120` y `#111827`), cliente HTTP tipado consultando `/v1/health`, `frontend/Dockerfile` y workflow `.github/workflows/ci.yml`.
+- **Decisiones técnicas e incidencias resueltas:**
+  - **Estética Enterprise Dark y accesibilidad base (Nielsen #1, #2, #3 y #9):** Se adoptó Tailwind CSS v4 (`@tailwindcss/vite`) con tokens `#0b1120` / `#111827`, `<meta name="color-scheme" content="dark">` para evitar destellos blancos iniciales, landmarks semánticos (`skip-link`, `<header>`, `<nav>`, `<main>`, `<footer>`), badge en vivo `role="status" aria-live="polite"` y cliente `src/api/client.ts` con `AbortController` combinado (timeout de 5 s + cancelación explícita en curso) y mensajes claros sin tracebacks.
+  - **BuildKit TLS en descarga de `node:22-alpine`:** Al igual que en la sub-tarea `0.2`, `docker compose up -d --build frontend` falló inicialmente por certificado TLS al solicitar metadata anónima a `auth.docker.io`. Se descargó la imagen base con `docker pull node:22-alpine` y luego el contenedor `visio-frontend` compiló y levantó correctamente en `:5173`.
+  - **Pipeline CI realista con servicios híbridos:** El test de integración `test_health_live_integration` requiere conexiones reales, por lo que `.github/workflows/ci.yml` levanta servicios `pgvector/pgvector:pg16` y `redis:7-alpine` con healthchecks para ejecutar `ruff check app tests` y `pytest -v`, en paralelo con el job `frontend` (`npm ci` + `npm run build`).
+- **Resultado implementado y verificado:**
+  - `frontend/` (`package.json`, `package-lock.json`, `tsconfig*.json`, `vite.config.ts`, `index.html`, `Dockerfile`, `.dockerignore`, `src/index.css`, `src/types/domain.ts`, `src/api/client.ts`, `src/components/AppShell.tsx`, `src/App.tsx`, `src/main.tsx`) y `.github/workflows/ci.yml`.
+  - Verificación en vivo: `npm run build` (`tsc -b && vite build`) exitoso sin errores, `ruff` + `pytest` (`7 passed`) en `visio-backend`, y visualización en `http://localhost:5173` confirmando el badge verde `API Conectada · HTTP 200` conectado a PostgreSQL+`pgvector` y Redis.

@@ -148,7 +148,7 @@ VisioPeritaje-IA/
   - **Verificación:** `GET /v1/health` → `HTTP 200` (`postgres_pgvector: true`, `redis: true`) y `pytest` verde.
   - **Commit:** `feat(backend): esqueleto FastAPI con config 12-factor, logs JSON y healthcheck`
 
-- [ ] **0.3 · Esqueleto Frontend (React + Vite) y CI**
+- [x] **0.3 · Esqueleto Frontend (React + Vite) y CI**
   - **Entregables:** `frontend/` (React + TypeScript + Vite + Tailwind CSS) con shell enterprise dark fiel a los wireframes (`#0b1120`, `#111827`), `src/api/client.ts` consultando `/v1/health` en vivo, y `.github/workflows/ci.yml` (`ruff`, `pytest`, `npm run build`).
   - **Verificación:** `npm run build` sin errores y badge verde de conexión al API en pantalla.
   - **Commit:** `feat(frontend): esqueleto React+Vite+Tailwind conectado a API y pipeline CI`
