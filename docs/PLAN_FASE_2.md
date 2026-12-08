@@ -195,7 +195,7 @@ VisioPeritaje-IA/
   - **Verificación:** `pytest tests/test_forensics.py` (foto borrosa/oscura falla a costo USD 0; foto 4K nítida normaliza a WebP `< 450 KB`).
   - **Commit:** `feat(forensics): filtro Laplaciano OpenCV, EXIF, ELA, SHA-256 y WebP 1024x1024`
 
-- [ ] **2.3 · Endpoints de Siniestros e Ingesta (`upload-pack`)**
+- [x] **2.3 · Endpoints de Siniestros e Ingesta (`upload-pack`)**
   - **Entregables:** `backend/app/api/v1/claims.py`: `GET/POST /v1/claims`, `GET /v1/claims/{claim_id}`, `POST /v1/claims/{claim_id}/evidence/upload-pack` (`HTTP 422` si borrosa / `HTTP 202` si válida) y `GET /v1/claims/{claim_id}/evidence/{foto_id}/image`.
   - **Verificación:** Prueba en Swagger/pytest subiendo foto borrosa (`422` en `< 50 ms`) y foto válida (`202`).
   - **Commit:** `feat(api): endpoints de siniestros e ingesta forense upload-pack`

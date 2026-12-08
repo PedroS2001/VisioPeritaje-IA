@@ -128,3 +128,14 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
 - **Resultado implementado y verificado:**
   - `backend/pyproject.toml` (`opencv-python-headless`, `Pillow`, `ExifRead`, `numpy`), `backend/app/core/config.py`, `backend/app/services/forensics.py`, `backend/app/services/__init__.py`, `backend/app/main.py` (`lifespan`) y `backend/tests/test_forensics.py`.
   - Verificación en vivo en `visio-backend`: `ruff check app tests alembic` sin errores, `pytest tests/test_forensics.py -v` (`8 passed`), `pytest -v` completo (`42 passed`) y `GET /v1/health` → `HTTP 200`.
+
+### Iteración #11 · Endpoints de Siniestros, Ingesta Forense `upload-pack` y Entrega de Evidencia (2026-12-08)
+
+- **Contexto / Sub-tarea:** Sub-tarea `2.3` (`PLAN_FASE_2.md`).
+- **Decisiones técnicas e incidencias resueltas:**
+  - **Validación atómica en 4 pasadas antes de encolar en Redis:** En `POST /v1/claims/{claim_id}/evidence/upload-pack`, toda la batería de imágenes se valida primero en CPU (`ForensicsPipeline.process_image_async`), rechazando fotos borrosas/oscuras (`EXC-01` → `HTTP 422` en `< 50 ms`, medido en `~28 ms` en contenedor) sin escribir ni una sola foto válida de un lote mixto en Object Storage ni en PostgreSQL. Tras superar el filtro forense, se persiste `evidence-raw/` (WORM) y `evidence-webp/` (`1024x1024` anonimizado), se ejecuta `await db.commit()` antes de encolar en `queue:evidence_analysis` (eliminando *race conditions* de lectura del worker y respetando `set_config(..., true)` de RLS), con degradación controlada a `DEGRADED_INLINE` si Redis no responde.
+  - **Protección de privacidad Ley 25.326 y control IDOR en imágenes:** `GET /v1/claims/{claim_id}/evidence/{foto_id}/image` exige aislamiento por `tenant_id` y propiedad del siniestro para `TALLER`, entregando por defecto la copia WebP anonimizada (`X-Evidence-SHA256` y `ETag`) y restringiendo `?variant=raw` exclusivamente a `PERITO_AUDITOR` y `GERENTE_ANTIFRAUDE` (`HTTP 403` para talleres).
+  - **Dependencia `python-multipart` y formato `httpx` multipart:** Se incorporó `python-multipart` en `backend/pyproject.toml` y el handler global `ForensicsError` en `main.py`. Durante el desarrollo de `test_claims.py`, el lote mixto con lista de tuplas en `data=` disparó un error de *stream* síncrono en `httpx.AsyncClient`; se corrigió enviando `data={"angulos": [...]}` como diccionario multipart estándar.
+- **Resultado implementado y verificado:**
+  - `backend/pyproject.toml`, `backend/app/main.py`, `backend/app/schemas/claim.py`, `backend/app/schemas/__init__.py`, `backend/app/api/v1/claims.py` y `backend/tests/test_claims.py`.
+  - Verificación en vivo en `visio-backend`: `ruff check app tests alembic` limpio, `pytest -v` completo con `47 passed` (incluyendo los 5 casos de `test_claims.py` e integración real contra MinIO y Redis), `GET /v1/health` → `HTTP 200` y rutas `/v1/claims*` expuestas en `/openapi.json`.

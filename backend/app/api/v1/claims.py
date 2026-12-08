@@ -1,22 +1,391 @@
-"""Endpoints de consulta y listado de siniestros protegidos por JWT, RBAC y RLS."""
+"""Endpoints de siniestros, alta de expedientes e ingesta forense upload-pack."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import json
+import logging
+import re
+from datetime import UTC, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Literal
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.security import get_current_user, get_tenant_db_session
-from app.models.claim import Siniestro
-from app.models.enums import SiniestroEstado, UserRole
+from app.core.security import get_current_user, get_tenant_db_session, require_roles
+from app.models.ai_assessment import DictamenPericialIA
+from app.models.claim import (
+    FotoSiniestro,
+    ItemPresupuestoTaller,
+    PresupuestoTaller,
+    Siniestro,
+)
+from app.models.enums import (
+    AnguloFoto,
+    LiquidacionEstado,
+    PhysicalSeverity,
+    PieceCode,
+    PolizaEstado,
+    SiniestroEstado,
+    TechnicalAction,
+    UserRole,
+    VlmModelTier,
+)
 from app.models.identity import User
 from app.models.policy import Vehiculo
-from app.schemas.claim import ClaimListResponse, ClaimSummaryResponse
+from app.schemas.claim import (
+    ClaimAiAssessmentSummaryResponse,
+    ClaimAiDetectionResponse,
+    ClaimBudgetItemResponse,
+    ClaimBudgetResponse,
+    ClaimCreateRequest,
+    ClaimDetailResponse,
+    ClaimListResponse,
+    ClaimPhotoResponse,
+    ClaimPolicyResponse,
+    ClaimSettlementSummaryResponse,
+    ClaimSummaryResponse,
+    ClaimVehicleResponse,
+    EvidenceUploadPackResponse,
+    OnboardingPhotoResponse,
+)
+from app.services.forensics import (
+    ForensicAnalysisResult,
+    ForensicsError,
+    ForensicsPipeline,
+    PayloadTooLargeError,
+    get_forensics_pipeline,
+)
+from app.services.storage import (
+    StorageAdapter,
+    StorageError,
+    StorageObjectNotFoundError,
+    build_raw_object_key,
+    build_webp_object_key,
+    get_storage_adapter,
+)
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/claims", tags=["claims"])
+
+_MAX_FILES_PER_PACK = 10
+_JOB_TTL_SECONDS = 3600
+_QUANT_2 = Decimal("0.01")
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+def _sanitize_filename(raw_name: str | None, fallback_index: int) -> str:
+    """Extrae basename seguro sin rutas ni caracteres de control (máx. 120 chars)."""
+    candidate = (raw_name or "").replace("\\", "/").split("/")[-1]
+    cleaned = _CONTROL_CHARS_RE.sub("", candidate).strip()
+    if not cleaned:
+        return f"archivo_{fallback_index}"
+    return cleaned[:120]
+
+
+def _parse_angles(raw_angles: list[str] | None, file_count: int) -> list[AnguloFoto]:
+    """Normaliza ángulos enviados como campos repetidos, CSV o JSON array."""
+    if not raw_angles:
+        return [AnguloFoto.OTRO] * file_count
+
+    tokens: list[str] = []
+    for entry in raw_angles:
+        stripped = entry.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("[") and stripped.endswith("]"):
+            try:
+                parsed = json.loads(stripped)
+            except json.JSONDecodeError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Formato inválido en el campo 'angulos'.",
+                ) from exc
+            if not isinstance(parsed, list):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="El campo 'angulos' debe ser una lista de valores válidos.",
+                )
+            for item in parsed:
+                item_str = str(item).strip()
+                if item_str:
+                    tokens.append(item_str)
+            continue
+
+        for part in stripped.split(","):
+            cleaned_part = part.strip()
+            if cleaned_part:
+                tokens.append(cleaned_part)
+
+    if not tokens:
+        return [AnguloFoto.OTRO] * file_count
+
+    if len(tokens) != file_count:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"La cantidad de ángulos ({len(tokens)}) debe coincidir con "
+                f"la cantidad de archivos ({file_count})."
+            ),
+        )
+
+    valid_values = ", ".join(member.value for member in AnguloFoto)
+    resolved: list[AnguloFoto] = []
+    for token in tokens:
+        try:
+            resolved.append(AnguloFoto(token.upper()))
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Ángulo de fotografía inválido: '{token}'. Permitidos: {valid_values}.",
+            ) from exc
+    return resolved
+
+
+def _photo_to_response(foto: FotoSiniestro) -> ClaimPhotoResponse:
+    """Serializa una entidad FotoSiniestro a su esquema público."""
+    return ClaimPhotoResponse(
+        id=foto.id,
+        angulo=AnguloFoto(foto.angulo),
+        image_url=f"/v1/claims/{foto.siniestro_id}/evidence/{foto.id}/image",
+        mime_type=foto.mime_type,
+        tamano_bytes_raw=foto.tamano_bytes_raw,
+        tamano_bytes_webp=foto.tamano_bytes_webp,
+        sha256_raw=foto.sha256_raw,
+        server_timestamp_utc=foto.server_timestamp_utc,
+        varianza_laplaciano=foto.varianza_laplaciano,
+        brillo_medio=foto.brillo_medio,
+        ela_score=foto.ela_score,
+        validacion_forense_ok=foto.validacion_forense_ok,
+        alerta_exif=foto.alerta_exif,
+        alerta_ela=foto.alerta_ela,
+        exif_fecha_captura=foto.exif_fecha_captura,
+        exif_lat=foto.exif_lat,
+        exif_lon=foto.exif_lon,
+        exif_metadata_json=dict(foto.exif_metadata_json or {}),
+        pii_rostros_difuminados=foto.pii_rostros_difuminados,
+        has_embedding=foto.embedding_siglip_768 is not None,
+    )
+
+
+def _claim_to_detail_response(siniestro: Siniestro, now: datetime) -> ClaimDetailResponse:
+    """Construye la respuesta integral de detalle a partir de un Siniestro ya cargado."""
+    vehiculo = siniestro.vehiculo
+    poliza = vehiculo.poliza
+
+    fotos_previas = sorted(
+        vehiculo.fotos_inspeccion_previa,
+        key=lambda item: item.tomada_en,
+    )
+    fotos_siniestro = sorted(
+        siniestro.fotos,
+        key=lambda item: item.server_timestamp_utc,
+    )
+    presupuestos = sorted(
+        siniestro.presupuestos,
+        key=lambda item: item.created_at,
+        reverse=True,
+    )
+    dictamenes = sorted(
+        siniestro.dictamenes_ia,
+        key=lambda item: item.created_at,
+        reverse=True,
+    )
+    liq = siniestro.liquidacion_oficial
+
+    return ClaimDetailResponse(
+        id=siniestro.id,
+        numero_siniestro=siniestro.numero_siniestro,
+        estado=SiniestroEstado(siniestro.estado),
+        creado_por_user_id=siniestro.creado_por_user_id,
+        fecha_ocurrencia=siniestro.fecha_ocurrencia,
+        fecha_denuncia=siniestro.fecha_denuncia,
+        sla_vencimiento_art56=siniestro.sla_vencimiento_art56,
+        sla_dias_restantes=(siniestro.sla_vencimiento_art56 - now).days,
+        relato_denuncia=siniestro.relato_denuncia,
+        ubicacion_lat=siniestro.ubicacion_lat,
+        ubicacion_lon=siniestro.ubicacion_lon,
+        reserva_economica_acid=siniestro.reserva_economica_acid,
+        flag_sospecha_fraude=siniestro.flag_sospecha_fraude,
+        flag_destruccion_total=siniestro.flag_destruccion_total,
+        flag_alerta_exif=siniestro.flag_alerta_exif,
+        flag_requiere_fosa_mecanica=siniestro.flag_requiere_fosa_mecanica,
+        twin_claim_id=siniestro.twin_claim_id,
+        vehiculo=ClaimVehicleResponse(
+            id=vehiculo.id,
+            vin=vehiculo.vin,
+            patente=vehiculo.patente,
+            marca=vehiculo.marca,
+            modelo=vehiculo.modelo,
+            version=vehiculo.version,
+            anio=vehiculo.anio,
+            color=vehiculo.color,
+        ),
+        poliza=ClaimPolicyResponse(
+            id=poliza.id,
+            numero_poliza=poliza.numero_poliza,
+            asegurado_nombre=poliza.asegurado_nombre,
+            estado=PolizaEstado(poliza.estado),
+            cobertura_tipo=poliza.cobertura_tipo,
+            suma_asegurada=poliza.suma_asegurada,
+            tipo_franquicia=poliza.tipo_franquicia,
+            valor_franquicia=poliza.valor_franquicia,
+            vigencia_desde=poliza.vigencia_desde,
+            vigencia_hasta=poliza.vigencia_hasta,
+        ),
+        fotos_inspeccion_previa=[
+            OnboardingPhotoResponse(
+                id=foto.id,
+                angulo=AnguloFoto(foto.angulo),
+                storage_key_webp=foto.storage_key_webp,
+                sha256_hash=foto.sha256_hash,
+                observaciones_alta=foto.observaciones_alta,
+                danos_preexistentes_json=list(foto.danos_preexistentes_json or []),
+                tomada_en=foto.tomada_en,
+            )
+            for foto in fotos_previas
+        ],
+        fotos=[_photo_to_response(foto) for foto in fotos_siniestro],
+        presupuestos=[
+            ClaimBudgetResponse(
+                id=presup.id,
+                taller_nombre=presup.taller_nombre,
+                taller_cuit=presup.taller_cuit,
+                numero_presupuesto=presup.numero_presupuesto,
+                moneda=presup.moneda,
+                total_presupuestado=presup.total_presupuestado,
+                observaciones_taller=presup.observaciones_taller,
+                created_at=presup.created_at,
+                items=[
+                    ClaimBudgetItemResponse(
+                        id=item.id,
+                        codigo_pieza=PieceCode(item.codigo_pieza),
+                        descripcion_taller=item.descripcion_taller,
+                        accion_cotizada=TechnicalAction(item.accion_cotizada),
+                        horas_chapa_cotizadas=item.horas_chapa_cotizadas,
+                        panos_pintura_cotizados=item.panos_pintura_cotizados,
+                        costo_repuesto_cotizado=item.costo_repuesto_cotizado,
+                        costo_mano_obra_cotizado=item.costo_mano_obra_cotizado,
+                        subtotal_item_cotizado=item.subtotal_item_cotizado,
+                    )
+                    for item in presup.items
+                ],
+            )
+            for presup in presupuestos
+        ],
+        dictamenes_ia=[
+            ClaimAiAssessmentSummaryResponse(
+                id=dictamen.id,
+                vlm_backend=dictamen.vlm_backend,
+                vlm_model_tier=VlmModelTier(dictamen.vlm_model_tier),
+                vlm_model_name=dictamen.vlm_model_name,
+                latency_ms=dictamen.latency_ms,
+                prompt_tokens=dictamen.prompt_tokens,
+                completion_tokens=dictamen.completion_tokens,
+                total_tokens=dictamen.total_tokens,
+                telemetry_estimated_cost_usd=dictamen.telemetry_estimated_cost_usd,
+                max_cosine_similarity=dictamen.max_cosine_similarity,
+                duplicate_detected=dictamen.duplicate_detected,
+                twin_claim_id=dictamen.twin_claim_id,
+                created_at=dictamen.created_at,
+                detecciones=[
+                    ClaimAiDetectionResponse(
+                        id=det.id,
+                        foto_siniestro_id=det.foto_siniestro_id,
+                        codigo_pieza=PieceCode(det.codigo_pieza),
+                        display_name=det.display_name,
+                        severidad_fisica=PhysicalSeverity(det.severidad_fisica),
+                        accion_tecnica_prescrita=TechnicalAction(det.accion_tecnica_prescrita),
+                        requiere_reemplazo=det.requiere_reemplazo,
+                        bounding_box_normalized=list(det.bounding_box_normalized or []),
+                        presente_en_inspeccion_previa=det.presente_en_inspeccion_previa,
+                        confianza_perceptual=det.confianza_perceptual,
+                        notas_fisicas=det.notas_fisicas,
+                    )
+                    for det in dictamen.detecciones
+                ],
+            )
+            for dictamen in dictamenes
+        ],
+        liquidacion_oficial=(
+            ClaimSettlementSummaryResponse(
+                id=liq.id,
+                dictamen_ia_id=liq.dictamen_ia_id,
+                presupuesto_taller_id=liq.presupuesto_taller_id,
+                estado=LiquidacionEstado(liq.estado),
+                total_presupuesto_taller=liq.total_presupuesto_taller,
+                total_baremo_cesvi=liq.total_baremo_cesvi,
+                ahorro_sobreprecio_detectado=liq.ahorro_sobreprecio_detectado,
+                monto_franquicia_aplicada=liq.monto_franquicia_aplicada,
+                monto_a_indemnizar_neto=liq.monto_a_indemnizar_neto,
+                suma_asegurada_referencia=liq.suma_asegurada_referencia,
+                ratio_destruccion_total_pct=liq.ratio_destruccion_total_pct,
+                es_destruccion_total=liq.es_destruccion_total,
+                bloqueada_por_fraude=liq.bloqueada_por_fraude,
+                desglose_auditoria_json=list(liq.desglose_auditoria_json or []),
+                aprobado_por_user_id=liq.aprobado_por_user_id,
+                aprobado_en=liq.aprobado_en,
+            )
+            if liq is not None
+            else None
+        ),
+    )
+
+
+async def _get_authorized_claim(
+    db: AsyncSession,
+    claim_id: UUID,
+    current_user: User,
+    *,
+    load_details: bool = False,
+) -> Siniestro:
+    """Obtiene el siniestro dentro del tenant y aplica control de propiedad para TALLER."""
+    stmt = select(Siniestro).where(
+        Siniestro.id == claim_id,
+        Siniestro.tenant_id == current_user.tenant_id,
+    )
+    if load_details:
+        stmt = stmt.options(
+            selectinload(Siniestro.vehiculo).selectinload(Vehiculo.poliza),
+            selectinload(Siniestro.vehiculo).selectinload(Vehiculo.fotos_inspeccion_previa),
+            selectinload(Siniestro.fotos),
+            selectinload(Siniestro.presupuestos).selectinload(PresupuestoTaller.items),
+            selectinload(Siniestro.dictamenes_ia).selectinload(DictamenPericialIA.detecciones),
+            selectinload(Siniestro.liquidacion_oficial),
+        )
+
+    siniestro = (await db.execute(stmt)).scalar_one_or_none()
+    if siniestro is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Siniestro no encontrado.",
+        )
+
+    if (
+        current_user.rol == UserRole.TALLER.value
+        and siniestro.creado_por_user_id != current_user.id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No tiene permisos para acceder a este siniestro.",
+        )
+    return siniestro
 
 
 @router.get("", response_model=ClaimListResponse)
@@ -89,3 +458,413 @@ async def list_claims(
         )
 
     return ClaimListResponse(items=items, total=len(items))
+
+
+@router.post("", response_model=ClaimDetailResponse, status_code=status.HTTP_201_CREATED)
+async def create_claim(
+    payload: ClaimCreateRequest,
+    current_user: User = Depends(require_roles(UserRole.TALLER, UserRole.PERITO_AUDITOR)),
+    db: AsyncSession = Depends(get_tenant_db_session),
+) -> ClaimDetailResponse:
+    """Crea un expediente de siniestro calculando el vencimiento SLA Art. 56 (30 días)."""
+    vehiculo_stmt = (
+        select(Vehiculo)
+        .options(selectinload(Vehiculo.poliza))
+        .where(Vehiculo.tenant_id == current_user.tenant_id)
+    )
+    if payload.vehiculo_id is not None:
+        vehiculo_stmt = vehiculo_stmt.where(Vehiculo.id == payload.vehiculo_id)
+    else:
+        vehiculo_stmt = vehiculo_stmt.where(func.upper(Vehiculo.patente) == payload.patente)
+
+    vehiculo = (await db.execute(vehiculo_stmt)).scalar_one_or_none()
+    if vehiculo is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Vehículo no encontrado para el tenant autenticado.",
+        )
+    if (
+        payload.vehiculo_id is not None
+        and payload.patente is not None
+        and vehiculo.patente.upper() != payload.patente
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="La patente indicada no coincide con el vehículo seleccionado.",
+        )
+
+    if vehiculo.poliza.estado != PolizaEstado.VIGENTE.value:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"La póliza {vehiculo.poliza.numero_poliza} no está vigente "
+                f"(estado actual: {vehiculo.poliza.estado})."
+            ),
+        )
+
+    now = datetime.now(UTC)
+    fecha_denuncia = payload.fecha_denuncia or now
+    if payload.fecha_ocurrencia > fecha_denuncia:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="'fecha_ocurrencia' no puede ser posterior a 'fecha_denuncia'.",
+        )
+
+    sla_vencimiento = fecha_denuncia + timedelta(days=30)
+    numero_siniestro = (
+        payload.numero_siniestro
+        if payload.numero_siniestro is not None
+        else f"#{fecha_denuncia.year}-{uuid4().hex[:6].upper()}"
+    )
+
+    existing_claim = (
+        await db.execute(
+            select(Siniestro.id).where(
+                Siniestro.tenant_id == current_user.tenant_id,
+                Siniestro.numero_siniestro == numero_siniestro,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing_claim is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Ya existe un siniestro registrado con número '{numero_siniestro}'.",
+        )
+
+    siniestro = Siniestro(
+        tenant_id=current_user.tenant_id,
+        vehiculo_id=vehiculo.id,
+        creado_por_user_id=current_user.id,
+        numero_siniestro=numero_siniestro,
+        estado=SiniestroEstado.BORRADOR.value,
+        fecha_ocurrencia=payload.fecha_ocurrencia,
+        fecha_denuncia=fecha_denuncia,
+        sla_vencimiento_art56=sla_vencimiento,
+        relato_denuncia=payload.relato_denuncia,
+        ubicacion_lat=payload.ubicacion_lat,
+        ubicacion_lon=payload.ubicacion_lon,
+        reserva_economica_acid=payload.reserva_economica_acid,
+    )
+    db.add(siniestro)
+    await db.flush()
+
+    if payload.presupuesto_taller is not None:
+        budget_in = payload.presupuesto_taller
+        total_presup = sum(
+            (item.subtotal_item_cotizado for item in budget_in.items),
+            Decimal("0.00"),
+        ).quantize(_QUANT_2, rounding=ROUND_HALF_UP)
+        presupuesto = PresupuestoTaller(
+            tenant_id=current_user.tenant_id,
+            siniestro_id=siniestro.id,
+            taller_nombre=budget_in.taller_nombre,
+            taller_cuit=budget_in.taller_cuit,
+            numero_presupuesto=budget_in.numero_presupuesto,
+            moneda=budget_in.moneda,
+            total_presupuestado=total_presup,
+            observaciones_taller=budget_in.observaciones_taller,
+        )
+        db.add(presupuesto)
+        await db.flush()
+
+        for item_in in budget_in.items:
+            db.add(
+                ItemPresupuestoTaller(
+                    tenant_id=current_user.tenant_id,
+                    presupuesto_id=presupuesto.id,
+                    codigo_pieza=item_in.codigo_pieza.value,
+                    descripcion_taller=item_in.descripcion_taller,
+                    accion_cotizada=item_in.accion_cotizada.value,
+                    horas_chapa_cotizadas=item_in.horas_chapa_cotizadas,
+                    panos_pintura_cotizados=item_in.panos_pintura_cotizados,
+                    costo_repuesto_cotizado=item_in.costo_repuesto_cotizado,
+                    costo_mano_obra_cotizado=item_in.costo_mano_obra_cotizado,
+                    subtotal_item_cotizado=item_in.subtotal_item_cotizado,
+                )
+            )
+
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Conflicto de integridad al registrar el siniestro.",
+        ) from exc
+
+    loaded = await _get_authorized_claim(db, siniestro.id, current_user, load_details=True)
+    return _claim_to_detail_response(loaded, now)
+
+
+@router.get("/{claim_id}", response_model=ClaimDetailResponse)
+async def get_claim_detail(
+    claim_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db_session),
+) -> ClaimDetailResponse:
+    """Devuelve el expediente integral del siniestro con fotos, presupuestos, IA y liquidación."""
+    siniestro = await _get_authorized_claim(db, claim_id, current_user, load_details=True)
+    return _claim_to_detail_response(siniestro, datetime.now(UTC))
+
+
+@router.post(
+    "/{claim_id}/evidence/upload-pack",
+    response_model=EvidenceUploadPackResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def upload_evidence_pack(
+    request: Request,
+    claim_id: UUID,
+    files: list[UploadFile] = File(...),
+    angulos: list[str] | None = Form(default=None),
+    current_user: User = Depends(require_roles(UserRole.TALLER, UserRole.PERITO_AUDITOR)),
+    db: AsyncSession = Depends(get_tenant_db_session),
+    storage: StorageAdapter = Depends(get_storage_adapter),
+    forensics: ForensicsPipeline = Depends(get_forensics_pipeline),
+) -> EvidenceUploadPackResponse:
+    """Valida fotos en CPU a costo USD 0, persiste evidencia inmutable/WebP y encola análisis."""
+    siniestro = await _get_authorized_claim(db, claim_id, current_user)
+
+    if not files or len(files) > _MAX_FILES_PER_PACK:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Debe enviar entre 1 y {_MAX_FILES_PER_PACK} archivos por lote.",
+        )
+
+    parsed_angulos = _parse_angles(angulos, len(files))
+
+    # Pasada 1: validación forense CPU previa a Storage o BD (fail-fast atómico)
+    analyzed_items: list[tuple[AnguloFoto, str, bytes, ForensicAnalysisResult]] = []
+    for idx, upload in enumerate(files):
+        safe_name = _sanitize_filename(upload.filename, idx)
+        angulo = parsed_angulos[idx]
+        try:
+            raw_bytes = await upload.read(forensics.max_upload_size_bytes + 1)
+        finally:
+            await upload.close()
+
+        if len(raw_bytes) > forensics.max_upload_size_bytes:
+            err = PayloadTooLargeError(len(raw_bytes), forensics.max_upload_size_bytes)
+            err.details.update({"file_index": idx, "filename": safe_name, "angulo": angulo.value})
+            raise err
+
+        try:
+            result = await forensics.process_image_async(
+                raw_bytes,
+                claim_report_date=siniestro.fecha_denuncia,
+                claim_occurrence_date=siniestro.fecha_ocurrencia,
+                declared_lat=siniestro.ubicacion_lat,
+                declared_lon=siniestro.ubicacion_lon,
+            )
+        except ForensicsError as exc:
+            exc.details.update({"file_index": idx, "filename": safe_name, "angulo": angulo.value})
+            raise
+
+        analyzed_items.append((angulo, safe_name, raw_bytes, result))
+
+    # Pasada 2: persistir evidencia original inmutable y copia WebP 1024x1024 en Object Storage
+    stored_records: list[tuple[UUID, AnguloFoto, ForensicAnalysisResult, str, str]] = []
+    uploaded_webp_keys: list[str] = []
+    try:
+        for angulo, safe_name, raw_bytes, result in analyzed_items:
+            foto_id = uuid4()
+            raw_obj_key = build_raw_object_key(
+                current_user.tenant_id,
+                siniestro.id,
+                result.sha256_raw,
+                result.raw_extension,
+            )
+            webp_obj_key = build_webp_object_key(
+                current_user.tenant_id,
+                siniestro.id,
+                foto_id,
+            )
+            common_meta = {
+                "claim_id": str(siniestro.id),
+                "foto_id": str(foto_id),
+                "angulo": angulo.value,
+                "filename": safe_name,
+            }
+            stored_raw = await storage.put_raw(
+                raw_obj_key,
+                raw_bytes,
+                content_type=result.mime_type,
+                metadata=common_meta,
+                server_timestamp_utc=result.server_timestamp_utc,
+            )
+            stored_webp = await storage.put_webp(
+                webp_obj_key,
+                result.webp_bytes,
+                content_type="image/webp",
+                metadata=common_meta,
+                server_timestamp_utc=result.server_timestamp_utc,
+            )
+            uploaded_webp_keys.append(webp_obj_key)
+            stored_records.append(
+                (foto_id, angulo, result, stored_raw.storage_key, stored_webp.storage_key)
+            )
+    except Exception:
+        for webp_key in uploaded_webp_keys:
+            try:
+                await storage.delete_webp(webp_key)
+            except Exception:
+                logger.warning(
+                    "No se pudo limpiar derivado WebP tras fallo de storage",
+                    extra={"event": "upload_pack_cleanup_failed"},
+                )
+        raise
+
+    # Pasada 3: transacción ACID en PostgreSQL antes de encolar el job asíncrono
+    created_photos: list[FotoSiniestro] = []
+    any_exif_alert = False
+    any_ela_alert = False
+
+    for foto_id, angulo, result, raw_storage_key, webp_storage_key in stored_records:
+        foto = FotoSiniestro(
+            id=foto_id,
+            tenant_id=current_user.tenant_id,
+            siniestro_id=siniestro.id,
+            angulo=angulo.value,
+            s3_key_raw=raw_storage_key,
+            s3_key_webp_1024=webp_storage_key,
+            mime_type="image/webp",
+            tamano_bytes_raw=result.tamano_bytes_raw,
+            tamano_bytes_webp=result.tamano_bytes_webp,
+            sha256_raw=result.sha256_raw,
+            server_timestamp_utc=result.server_timestamp_utc,
+            varianza_laplaciano=result.varianza_laplaciano,
+            brillo_medio=result.brillo_medio,
+            ela_score=result.ela_score,
+            validacion_forense_ok=result.validacion_forense_ok,
+            alerta_exif=result.alerta_exif,
+            alerta_ela=result.alerta_ela,
+            exif_fecha_captura=result.exif_fecha_captura,
+            exif_lat=result.exif_lat,
+            exif_lon=result.exif_lon,
+            exif_metadata_json=result.exif_metadata_json,
+            pii_rostros_difuminados=result.pii_rostros_difuminados,
+        )
+        db.add(foto)
+        created_photos.append(foto)
+        any_exif_alert = any_exif_alert or result.alerta_exif
+        any_ela_alert = any_ela_alert or result.alerta_ela
+
+    if any_exif_alert:
+        siniestro.flag_alerta_exif = True
+    if siniestro.estado == SiniestroEstado.BORRADOR.value:
+        siniestro.estado = SiniestroEstado.EVIDENCIA_CARGADA.value
+
+    await db.flush()
+    photo_responses = [_photo_to_response(foto) for foto in created_photos]
+    estado_final = SiniestroEstado(siniestro.estado)
+    await db.commit()
+
+    # Pasada 4: encolar job en Redis con degradación elegante si Redis no responde
+    job_id = str(uuid4())
+    queue_status: Literal["QUEUED", "DEGRADED_INLINE"] = "QUEUED"
+    redis_client = getattr(request.app.state, "redis_client", None)
+    if redis_client is None:
+        queue_status = "DEGRADED_INLINE"
+    else:
+        job_payload = json.dumps(
+            {
+                "job_id": job_id,
+                "tenant_id": str(current_user.tenant_id),
+                "claim_id": str(siniestro.id),
+                "foto_ids": [str(foto.id) for foto in created_photos],
+                "enqueued_at_utc": datetime.now(UTC).isoformat(),
+            }
+        )
+        try:
+            await redis_client.rpush("queue:evidence_analysis", job_payload)
+            await redis_client.set(
+                f"job:{job_id}",
+                json.dumps(
+                    {
+                        "status": "QUEUED",
+                        "claim_id": str(siniestro.id),
+                        "uploaded_count": len(created_photos),
+                    }
+                ),
+                ex=_JOB_TTL_SECONDS,
+            )
+        except Exception:
+            queue_status = "DEGRADED_INLINE"
+            logger.warning(
+                "Redis no disponible al encolar upload-pack; degradando a DEGRADED_INLINE",
+                extra={"event": "upload_pack_redis_degraded", "claim_id": str(siniestro.id)},
+            )
+
+    return EvidenceUploadPackResponse(
+        job_id=job_id,
+        claim_id=siniestro.id,
+        estado_siniestro=estado_final,
+        queue_status=queue_status,
+        uploaded_count=len(photo_responses),
+        alerta_exif_detectada=any_exif_alert,
+        alerta_ela_detectada=any_ela_alert,
+        fotos=photo_responses,
+    )
+
+
+@router.get("/{claim_id}/evidence/{foto_id}/image")
+async def get_evidence_image(
+    claim_id: UUID,
+    foto_id: UUID,
+    variant: Literal["webp", "raw"] = Query(default="webp"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db_session),
+    storage: StorageAdapter = Depends(get_storage_adapter),
+) -> Response:
+    """Sirve la evidencia WebP anonimizada (o RAW para perito/antifraude) con hash SHA-256."""
+    await _get_authorized_claim(db, claim_id, current_user)
+
+    if variant == "raw" and current_user.rol == UserRole.TALLER.value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "El acceso a evidencia original sin anonimizar está restringido "
+                "a peritos y gerencia antifraude."
+            ),
+        )
+
+    foto = (
+        await db.execute(
+            select(FotoSiniestro).where(
+                FotoSiniestro.id == foto_id,
+                FotoSiniestro.siniestro_id == claim_id,
+                FotoSiniestro.tenant_id == current_user.tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if foto is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Evidencia fotográfica no encontrada.",
+        )
+
+    storage_key = foto.s3_key_raw if variant == "raw" else foto.s3_key_webp_1024
+    expected_sha = foto.sha256_raw if variant == "raw" else None
+
+    try:
+        retrieved = await storage.get_by_storage_key(storage_key, expected_sha256=expected_sha)
+    except StorageObjectNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Archivo de evidencia no encontrado en el almacenamiento.",
+        ) from exc
+    except StorageError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Error al recuperar la evidencia desde el almacenamiento.",
+        ) from exc
+
+    return Response(
+        content=retrieved.data,
+        media_type=retrieved.content_type,
+        headers={
+            "Cache-Control": "private, max-age=300",
+            "ETag": f'"{retrieved.sha256}"',
+            "X-Evidence-SHA256": retrieved.sha256,
+        },
+    )

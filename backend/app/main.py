@@ -19,7 +19,7 @@ from app.api.v1.router import api_v1_router
 from app.core.config import Settings, get_settings
 from app.core.database import create_db_engine, create_session_factory
 from app.core.logging import configure_logging, get_request_id, request_id_ctx
-from app.services.forensics import create_forensics_pipeline
+from app.services.forensics import ForensicsError, create_forensics_pipeline
 from app.services.storage import create_storage_adapter
 
 logger = logging.getLogger(__name__)
@@ -141,7 +141,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Request-ID"],
+        expose_headers=["X-Request-ID", "X-Evidence-SHA256"],
     )
 
     @application.middleware("http")
@@ -182,6 +182,21 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             request_id=req_id,
             path=request.url.path,
             headers=exc.headers,
+        )
+
+    @application.exception_handler(ForensicsError)
+    async def forensics_exception_handler(
+        request: Request,
+        exc: ForensicsError,
+    ) -> JSONResponse:
+        req_id = getattr(request.state, "request_id", get_request_id())
+        return _build_error_response(
+            status_code=exc.http_status,
+            code=exc.code,
+            message=exc.message,
+            request_id=req_id,
+            path=request.url.path,
+            details=exc.details or None,
         )
 
     @application.exception_handler(RequestValidationError)
