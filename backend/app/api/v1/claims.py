@@ -64,6 +64,7 @@ from app.schemas.claim import (
     EvidenceUploadPackResponse,
     OnboardingPhotoResponse,
 )
+from app.schemas.vision import AnalyzeDamageRequest, VisionDamageAssessmentResponse
 from app.services.forensics import (
     ForensicAnalysisResult,
     ForensicsError,
@@ -79,6 +80,7 @@ from app.services.storage import (
     build_webp_object_key,
     get_storage_adapter,
 )
+from app.services.vlm import VLMOrchestrator, get_vlm_orchestrator
 
 logger = logging.getLogger(__name__)
 
@@ -868,3 +870,55 @@ async def get_evidence_image(
             "X-Evidence-SHA256": retrieved.sha256,
         },
     )
+
+
+@router.post(
+    "/{claim_id}/analyze-damage",
+    response_model=VisionDamageAssessmentResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def analyze_claim_damage(
+    request: Request,
+    claim_id: UUID,
+    payload: AnalyzeDamageRequest | None = None,
+    current_user: User = Depends(
+        require_roles(
+            UserRole.TALLER,
+            UserRole.PERITO_AUDITOR,
+            UserRole.GERENTE_ANTIFRAUDE,
+        )
+    ),
+    db: AsyncSession = Depends(get_tenant_db_session),
+    storage: StorageAdapter = Depends(get_storage_adapter),
+    orchestrator: VLMOrchestrator = Depends(get_vlm_orchestrator),
+) -> VisionDamageAssessmentResponse:
+    """Ejecuta el pipeline resiliente de análisis perceptual VLM y screening antifraude."""
+    siniestro = await _get_authorized_claim(db, claim_id, current_user, load_details=True)
+    effective_payload = payload or AnalyzeDamageRequest()
+    request_id = getattr(request.state, "request_id", "-")
+
+    result = await orchestrator.analyze_claim_damage(
+        db=db,
+        storage=storage,
+        siniestro=siniestro,
+        current_user=current_user,
+        payload=effective_payload,
+        request_id=request_id,
+    )
+
+    logger.info(
+        "Análisis perceptual de daños completado",
+        extra={
+            "event": "analyze_damage_completed",
+            "claim_id": str(siniestro.id),
+            "dictamen_id": str(result.dictamen_id) if result.dictamen_id else None,
+            "claim_status": result.claim_status.value if result.claim_status else None,
+            "vlm_backend": result.ai_execution_telemetry.vlm_backend,
+            "vlm_model_tier": result.ai_execution_telemetry.vlm_model_tier.value,
+            "fallback_triggered": result.ai_execution_telemetry.fallback_triggered,
+            "circuit_breaker_state": result.ai_execution_telemetry.circuit_breaker_state,
+            "degraded_reason": result.ai_execution_telemetry.degraded_reason,
+            "duplicate_detected": result.fraud_and_duplicate_screening.duplicate_detected,
+        },
+    )
+    return result

@@ -1,0 +1,74 @@
+{
+  "captured_at_utc": "2026-12-08T23:16:02.869139+00:00",
+  "endpoint": "POST /v1/claims/6d552e60-5596-49d9-9d3b-770f6e8cbbdb/analyze-damage",
+  "http_status": 200,
+  "x_request_id": "de1aa72e635545899af654f670d8f959",
+  "openapi_path_registered": true,
+  "response": {
+    "claim_id": "6d552e60-5596-49d9-9d3b-770f6e8cbbdb",
+    "dictamen_id": "40d80064-ede5-44fa-a7a2-c7a6ca175b69",
+    "claim_status": "PENDIENTE_AUDITORIA_HUMANA",
+    "ai_execution_telemetry": {
+      "vlm_backend": "mock",
+      "vlm_model_tier": "MOCK",
+      "vlm_model_name": "visio-mock-vlm-v1",
+      "latency_ms": 12,
+      "tokens_usage": {
+        "prompt_tokens": 471,
+        "completion_tokens": 264,
+        "total_tokens": 735
+      },
+      "estimated_cost_usd": "0.001500",
+      "fallback_triggered": false,
+      "circuit_breaker_state": "CLOSED",
+      "degraded_reason": null
+    },
+    "fraud_and_duplicate_screening": {
+      "max_cosine_similarity": "0.0000",
+      "duplicate_detected": false,
+      "twin_claim_id": null,
+      "matched_photo_id": null
+    },
+    "detected_damages": [
+      {
+        "piece_id": "PIEZA_GUARDABARROS_DEL_IZQ",
+        "display_name": "Guardabarros Delantero Izquierdo",
+        "physical_severity": "ABOLLADURA_MEDIA_SIN_PLIEGUE_ESTRUCTURAL",
+        "technical_action_prescribed": "REPARAR_Y_PINTAR",
+        "requires_piece_replacement": false,
+        "bounding_box_normalized": [
+          0.36,
+          0.22,
+          0.74,
+          0.54
+        ],
+        "preexistence_check": {
+          "present_in_onboarding_photos": false
+        },
+        "confidence": "0.9410",
+        "foto_siniestro_id": "3bfe223b-3b17-488e-8551-915b17374620",
+        "physical_notes": "Abolladura media sin pliegue del nervio estructural en guardabarros delantero izquierdo."
+      },
+      {
+        "piece_id": "PIEZA_PARAGOLPES_DEL",
+        "display_name": "Paragolpes Delantero",
+        "physical_severity": "RAYON_SUPERFICIAL",
+        "technical_action_prescribed": "REPARAR_Y_PINTAR",
+        "requires_piece_replacement": false,
+        "bounding_box_normalized": [
+          0.54,
+          0.1,
+          0.88,
+          0.34
+        ],
+        "preexistence_check": {
+          "present_in_onboarding_photos": false
+        },
+        "confidence": "0.9600",
+        "foto_siniestro_id": "3bfe223b-3b17-488e-8551-915b17374620",
+        "physical_notes": "Rayón superficial con pérdida localizada de laca en paragolpes delantero."
+      }
+    ],
+    "requires_mechanical_pit_inspection": false
+  }
+}

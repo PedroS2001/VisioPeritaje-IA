@@ -219,7 +219,7 @@ VisioPeritaje-IA/
   - **Verificación:** `pytest tests/test_pgvector_fraud.py` detectando foto recortada un 5% con brillo alterado (`>= 0.88`).
   - **Commit:** `feat(antifraud): embeddings visuales 768d y busqueda HNSW en pgvector`
 
-- [ ] **3.4 · Orquestador Resiliente (`analyze-damage`) y Circuit Breaker**
+- [x] **3.4 · Orquestador Resiliente (`analyze-damage`) y Circuit Breaker**
   - **Entregables:** `backend/app/services/vlm/orchestrator.py` (ruteo Tier 1/2, tope `USD 0.025`/siniestro y techo diario en Redis, `tenacity` Exponential Backoff + Full Jitter, Circuit Breaker en Redis con 5 fallos → DLQ `dlq:vlm_failed` + derivación manual), endpoint `POST /v1/claims/{claim_id}/analyze-damage` y `tests/test_vlm_resilience.py`.
   - **Verificación:** Tests simulando `HTTP 429`, 5 fallos consecutivos (Circuit Breaker abierto → DLQ) y log real `HTTP 200` con latencia y tokens.
   - **Commit:** `feat(ai): orquestador VLM con backoff, circuit breaker Redis y endpoint analyze-damage`

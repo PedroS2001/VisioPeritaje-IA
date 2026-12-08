@@ -28,6 +28,17 @@ from app.services.vlm.base import (
 from app.services.vlm.gemini_provider import GeminiVLMProvider
 from app.services.vlm.mock_provider import MockVLMProvider
 from app.services.vlm.ollama_provider import OllamaLocalVLMProvider
+from app.services.vlm.orchestrator import (
+    DLQ_VLM_FAILED_KEY,
+    FinOpsBudgetStatus,
+    FinOpsBudgetTracker,
+    RedisCircuitBreaker,
+    VLMOrchestrator,
+    WaitExponentialFullJitter,
+    create_vlm_orchestrator,
+    get_vlm_orchestrator,
+    wait_exponential_full_jitter,
+)
 from app.services.vlm.sanitizer import (
     SYSTEM_PROMPT_PERITAJE_VISUAL,
     SanitizationResult,
@@ -63,9 +74,13 @@ def create_vlm_provider(
 
 
 __all__ = [
+    "DLQ_VLM_FAILED_KEY",
+    "FinOpsBudgetStatus",
+    "FinOpsBudgetTracker",
     "GeminiVLMProvider",
     "MockVLMProvider",
     "OllamaLocalVLMProvider",
+    "RedisCircuitBreaker",
     "SYSTEM_PROMPT_PERITAJE_VISUAL",
     "SanitizationResult",
     "SanitizedPromptBundle",
@@ -75,6 +90,7 @@ __all__ = [
     "VLMConnectionError",
     "VLMImageInput",
     "VLMInvalidResponseError",
+    "VLMOrchestrator",
     "VLMPermanentError",
     "VLMProviderError",
     "VLMProviderInterface",
@@ -83,13 +99,17 @@ __all__ = [
     "VLMTimeoutError",
     "VLMTransientError",
     "VLMUpstreamServerError",
+    "WaitExponentialFullJitter",
     "build_sanitized_vlm_prompt",
     "build_vlm_http_timeout",
+    "create_vlm_orchestrator",
     "create_vlm_provider",
     "extract_json_object",
+    "get_vlm_orchestrator",
     "map_http_status_error",
     "parse_vlm_perception",
     "post_vlm_json",
     "quantize_usd",
     "sanitize_untrusted_text",
+    "wait_exponential_full_jitter",
 ]

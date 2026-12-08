@@ -22,6 +22,7 @@ from app.core.logging import configure_logging, get_request_id, request_id_ctx
 from app.services.embeddings import create_embedding_provider
 from app.services.forensics import ForensicsError, create_forensics_pipeline
 from app.services.storage import create_storage_adapter
+from app.services.vlm import create_vlm_orchestrator, create_vlm_provider
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +106,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.storage_adapter = create_storage_adapter(settings)
     app.state.forensics_pipeline = create_forensics_pipeline(settings)
     app.state.embedding_provider = create_embedding_provider(settings)
+    app.state.vlm_provider = create_vlm_provider(settings)
+    app.state.vlm_orchestrator = create_vlm_orchestrator(
+        settings=settings,
+        primary_provider=app.state.vlm_provider,
+        embedding_provider=app.state.embedding_provider,
+        redis_client=redis_client,
+    )
 
     logger.info(
         "Backend VisioPeritaje IA inicializado",

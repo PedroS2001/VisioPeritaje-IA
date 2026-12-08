@@ -171,3 +171,14 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
 - **Resultado implementado y verificado:**
   - `backend/app/services/embeddings.py`, `backend/app/services/__init__.py`, `backend/app/main.py`, `backend/tests/test_pgvector_fraud.py` y `backend/tests/test_claims.py`.
   - Verificación en vivo en `visio-backend`: `ruff check app tests alembic` limpio, `pytest tests/test_pgvector_fraud.py -v` (`5 passed`) y suite completa `pytest -v` (`102 passed`).
+
+### Iteración #15 · Orquestador Resiliente (`analyze-damage`), Circuit Breaker Redis, DLQ y Tope FinOps (2026-12-08)
+
+- **Contexto / Sub-tarea:** Sub-tarea `3.4` (`PLAN_FASE_2.md`).
+- **Decisiones técnicas e incidencias resueltas:**
+  - **Cadena de resiliencia ordenada (Barrera USD 0 -> `pgvector` -> LLM01 -> FinOps -> Circuit Breaker/Tenacity -> ACID):** `VLMOrchestrator` rechaza con `HTTP 422` (`0` llamadas VLM) si no hay fotos validadas por CPU, computa embeddings 768d + screening HNSW (`EXC-03`), sanitiza textos externos (`build_sanitized_vlm_prompt`), verifica tope FinOps en PostgreSQL + Redis (`USD 0.025`/siniestro y techo diario, degradando `TIER_2 -> TIER_1` a partir de `USD 0.015` y abortando con `EXCESO_CUOTA_TOKENS` al superar el tope), reintenta errores transitorios con `tenacity` (`min(8s, 2^n * 0.5s + rand(0,1s))`, máx. 3 reintentos), abre `RedisCircuitBreaker` tras 5 fallos consecutivos en 30 s, intenta failover opcional y deriva a `dlq:vlm_failed` + `DERIVADO_PERITAJE_MANUAL` preservando `sla_vencimiento_art56`.
+  - **Cruce determinístico de preexistencias y `EXC-06`:** Tras recibir `VlmPerceptionOutput` sin campos monetarios, el orquestador cruza `vehiculo.fotos_inspeccion_previa[].danos_preexistentes_json` para forzar `present_in_onboarding_photos = True` cuando corresponda, activa `flag_requiere_fosa_mecanica` ante señal mecánica interna y persiste `DictamenPericialIA` y `DeteccionPiezaIA` en transacción ACID.
+  - **Evidencia de silicio en vivo:** Se capturó respuesta real `HTTP 200` de `POST /v1/claims/{claim_id}/analyze-damage` en `docs/evidencia_entrega_2/phase3_analyze_damage_http200.json` (`X-Request-ID: de1aa72e635545899af654f670d8f959`, `latency_ms: 12`, `total_tokens: 735`, `estimated_cost_usd: "0.001500"`).
+- **Resultado implementado y verificado:**
+  - `backend/app/services/vlm/orchestrator.py`, `backend/app/services/vlm/__init__.py`, `backend/app/api/v1/claims.py`, `backend/app/main.py`, `backend/tests/test_vlm_resilience.py` y `docs/evidencia_entrega_2/phase3_analyze_damage_http200.json`.
+  - Verificación en vivo en `visio-backend`: `ruff check app tests alembic` limpio, `pytest tests/test_vlm_resilience.py -v` (`7 passed`), suite completa `pytest -v` (`109 passed`), `GET /v1/health` → `HTTP 200` y `/openapi.json` exponiendo `/v1/claims/{claim_id}/analyze-damage`.
