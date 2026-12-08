@@ -79,16 +79,20 @@ flowchart TD
 
 ```text
 VisioPeritaje-IA/
+├── .agents/
+│   ├── skills/                           # 6 skills nativas Antigravity (visio-*)
+│   └── subagents/                        # Perfiles red-team-auditor y edge-test-engineer
 ├── .github/workflows/ci.yml              # Ruff + Pytest + Vite build en cada push
 ├── .gitignore                            # Blindado contra .env, venv, node_modules, binarios
 ├── .env.example                          # Plantilla completa sin credenciales reales
+├── AGENTS.md                             # Reglas globales siempre activas (frontera IA/Decimal, OWASP, Git)
 ├── docker-compose.yml                    # Postgres 16 (pgvector), Redis 7, MinIO, Backend, Frontend
 ├── README.md                             # Arquitectura, arranque rápido, Swagger y URLs en vivo
 ├── docs/
 │   ├── Expediente_Completo_VisioPeritaje_IA.md
 │   ├── devolucion_profesor.txt
 │   ├── PLAN_FASE_2.md
-│   ├── skills/                           # SKILL_arquitectura.md, SKILL_seguridad_owasp.md, SKILL_ia_local.md
+│   ├── skills/                           # README.md índice académico de trazabilidad Co-Work
 │   ├── bitacora_cowork_fase2.md          # Registro vivo de iteraciones y fallos corregidos
 │   └── evidencia_entrega_2/              # Logs HTTP 200, capturas, Nielsen, OWASP y Ollama
 ├── backend/
@@ -135,9 +139,9 @@ VisioPeritaje-IA/
 ### Fase 0 · Esqueleto del Proyecto, Infraestructura Local y Skills Co-Work
 
 - [ ] **0.1 · Docker, Infraestructura Base y Skills Co-Work**
-  - **Entregables:** `docker-compose.yml` (`pgvector/pgvector:pg16` con healthcheck, `redis:7-alpine`, `minio/minio` con buckets `evidence-raw` y `evidence-webp`, `backend` y `frontend`), `.env.example`, `.gitignore` auditado, `docs/skills/SKILL_arquitectura.md`, `docs/skills/SKILL_seguridad_owasp.md`, `docs/skills/SKILL_ia_local.md` y `docs/bitacora_cowork_fase2.md`.
+  - **Entregables:** *(Ya preparados)* `AGENTS.md`, `.agents/skills/` (6 skills de dominio), `.agents/subagents/` (2 perfiles), `docs/skills/README.md` y `docs/bitacora_cowork_fase2.md`; *(Pendiente)* `docker-compose.yml` (`pgvector/pgvector:pg16` con healthcheck, `redis:7-alpine`, `minio/minio` con buckets `evidence-raw` y `evidence-webp`, `backend` y `frontend`), `.env.example` y `.gitignore` auditado.
   - **Verificación:** `docker compose up -d postgres redis minio` con los 3 servicios en estado `healthy`.
-  - **Commit:** `chore(infra): docker-compose con pgvector/redis/minio, env.example y skills co-work`
+  - **Commit:** `chore(infra): docker-compose con pgvector/redis/minio y env.example`
 
 - [ ] **0.2 · Esqueleto Backend (FastAPI)**
   - **Entregables:** `backend/pyproject.toml`, `backend/Dockerfile` (`python:3.12-slim`), `backend/app/main.py`, `core/config.py` (Pydantic Settings 12-Factor), `core/logging.py` (logs JSON con `request_id` y `latency_ms`), `GET /v1/health` chequeando conectividad real a Postgres+`pgvector` y Redis, Swagger `/docs` y test inicial.
