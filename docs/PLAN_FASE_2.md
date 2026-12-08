@@ -167,7 +167,7 @@ VisioPeritaje-IA/
   - **Verificación:** `alembic upgrade head`, `alembic downgrade base` + `alembic upgrade head`, inspección del índice HNSW en `pg_indexes` y test de aislamiento RLS real entre 2 tenants.
   - **Commit:** `feat(db): migracion Alembic inicial con pgvector HNSW y politicas RLS`
 
-- [ ] **1.2 · Autenticación JWT y RBAC Multi-Tenant**
+- [x] **1.2 · Autenticación JWT y RBAC Multi-Tenant**
   - **Entregables:** `core/security.py` y `api/v1/auth.py` (`POST /v1/auth/login`, `GET /v1/auth/me`) con hashing seguro y roles (`TALLER`, `PERITO_AUDITOR`, `GERENTE_ANTIFRAUDE`), más dependencias de autorización e inyección automática de `tenant_id` en sesión SQL.
   - **Verificación:** Login devuelve JWT válido; rutas protegidas rechazan con `401/403` según rol.
   - **Commit:** `feat(auth): autenticacion JWT, RBAC por rol y contexto multi-tenant RLS`

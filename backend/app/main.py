@@ -3,7 +3,7 @@
 import logging
 import re
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from typing import Any
 from uuid import uuid4
@@ -62,6 +62,7 @@ def _build_error_response(
     request_id: str,
     path: str,
     details: Any = None,
+    headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
     """Construye respuesta JSON de error sin exponer stack traces ni detalles internos."""
     error_body: dict[str, Any] = {
@@ -71,7 +72,11 @@ def _build_error_response(
     }
     if details is not None:
         error_body["details"] = details
-    response = JSONResponse(status_code=status_code, content={"error": error_body})
+    response = JSONResponse(
+        status_code=status_code,
+        content={"error": error_body},
+        headers=dict(headers) if headers else None,
+    )
     return _apply_security_headers(response, path=path, request_id=request_id)
 
 
@@ -172,6 +177,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             message=message,
             request_id=req_id,
             path=request.url.path,
+            headers=exc.headers,
         )
 
     @application.exception_handler(RequestValidationError)

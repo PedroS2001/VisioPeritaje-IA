@@ -92,6 +92,24 @@ async def set_tenant_context(session: AsyncSession, tenant_id: UUID | str) -> UU
     return parsed
 
 
+async def set_auth_lookup_email(session: AsyncSession, email: str) -> str:
+    """Limpia app.tenant_id y habilita el lookup pre-auth acotado por app.auth_lookup_email."""
+    normalized = email.strip().lower()
+    if not normalized:
+        raise ValueError("El email de autenticación no puede estar vacío.")
+    await session.execute(text("SELECT set_config('app.tenant_id', '', true)"))
+    await session.execute(
+        text("SELECT set_config('app.auth_lookup_email', :email, true)"),
+        {"email": normalized},
+    )
+    return normalized
+
+
+async def clear_auth_lookup_email(session: AsyncSession) -> None:
+    """Limpia app.auth_lookup_email en la transacción actual."""
+    await session.execute(text("SELECT set_config('app.auth_lookup_email', '', true)"))
+
+
 async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
     """Dependencia FastAPI que entrega una AsyncSession con contexto RLS cuando aplica."""
     session_factory: async_sessionmaker[AsyncSession] | None = getattr(
