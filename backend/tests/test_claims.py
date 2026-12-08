@@ -579,7 +579,7 @@ async def test_upload_pack_blurry_422_valid_202_exif_atomicity_and_image_access(
                 )
                 assert warmup.status_code == 422
 
-                # 1. Foto borrosa -> HTTP 422 en < 50 ms (mínimo de 3 muestras), 0 escrituras en storage/DB
+                # 1. Foto borrosa -> HTTP 422 en < 50 ms (3 muestras), 0 escrituras en storage/DB
                 samples_ms: list[float] = []
                 for _ in range(3):
                     t0 = time.perf_counter()
