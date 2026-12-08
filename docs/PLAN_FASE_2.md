@@ -190,7 +190,7 @@ VisioPeritaje-IA/
   - **Verificación:** Test de escritura/lectura en MinIO y recuperación de bytes idénticos.
   - **Commit:** `feat(storage): adaptador S3/MinIO para evidencia inmutable y WebP`
 
-- [ ] **2.2 · Pipeline Forense CPU (`forensics.py`)**
+- [x] **2.2 · Pipeline Forense CPU (`forensics.py`)**
   - **Entregables:** `backend/app/services/forensics.py`: validación MIME/magic bytes y límite 15 MB, hash `SHA-256` + timestamp UTC servidor, filtro Laplaciano OpenCV (`> 100`), brillo medio (`> 30`), extracción EXIF fecha/GPS (`EXC-02` → `alerta_exif`), análisis **ELA** (*Error Level Analysis*), difuminado de rostros (Haar Cascade OpenCV, Ley 25.326) y normalización `1024x1024` WebP (calidad 85, letterbox).
   - **Verificación:** `pytest tests/test_forensics.py` (foto borrosa/oscura falla a costo USD 0; foto 4K nítida normaliza a WebP `< 450 KB`).
   - **Commit:** `feat(forensics): filtro Laplaciano OpenCV, EXIF, ELA, SHA-256 y WebP 1024x1024`

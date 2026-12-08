@@ -1,5 +1,20 @@
 """Servicios de dominio del backend VisioPeritaje IA."""
 
+from app.services.forensics import (
+    CorruptImageError,
+    EmptyPayloadError,
+    ForensicAnalysisResult,
+    ForensicsError,
+    ForensicsPipeline,
+    ForensicsTimeoutError,
+    OpticalQualityError,
+    PayloadTooLargeError,
+    UnsupportedMediaTypeError,
+    create_forensics_pipeline,
+    detect_image_magic,
+    get_forensics_pipeline,
+    haversine_km,
+)
 from app.services.storage import (
     ImmutableEvidenceError,
     InvalidStorageKeyError,
@@ -21,9 +36,17 @@ from app.services.storage import (
 )
 
 __all__ = [
+    "CorruptImageError",
+    "EmptyPayloadError",
+    "ForensicAnalysisResult",
+    "ForensicsError",
+    "ForensicsPipeline",
+    "ForensicsTimeoutError",
     "ImmutableEvidenceError",
     "InvalidStorageKeyError",
     "LocalStorageAdapter",
+    "OpticalQualityError",
+    "PayloadTooLargeError",
     "RetrievedObject",
     "S3StorageAdapter",
     "StorageAdapter",
@@ -32,10 +55,15 @@ __all__ = [
     "StorageObjectNotFoundError",
     "StorageTier",
     "StoredObject",
+    "UnsupportedMediaTypeError",
     "build_raw_object_key",
     "build_webp_object_key",
+    "create_forensics_pipeline",
     "create_storage_adapter",
+    "detect_image_magic",
+    "get_forensics_pipeline",
     "get_storage_adapter",
+    "haversine_km",
     "normalize_object_key",
     "parse_storage_key",
 ]
