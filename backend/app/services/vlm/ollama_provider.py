@@ -68,7 +68,7 @@ class OllamaLocalVLMProvider(VLMProviderInterface):
             "model": self._settings.ollama_model,
             "stream": False,
             "format": "json",
-            "options": {"temperature": 0.0},
+            "options": {"temperature": 0.0, "num_predict": 2048},
             "messages": [
                 {"role": "system", "content": request.prompt_bundle.system_prompt},
                 user_message,

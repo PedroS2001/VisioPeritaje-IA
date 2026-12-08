@@ -6,6 +6,7 @@ import json
 import logging
 import random
 import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -16,13 +17,15 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException, Request, status
 from redis.asyncio import Redis
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from tenacity import AsyncRetrying, RetryCallState, retry_if_exception_type, stop_after_attempt
 from tenacity.wait import wait_base
 
 from app.core.config import Settings, get_settings
+from app.core.database import set_tenant_context
 from app.models.ai_assessment import DeteccionPiezaIA, DictamenPericialIA
-from app.models.claim import Siniestro
+from app.models.claim import FotoSiniestro, Siniestro
 from app.models.enums import PieceCode, SiniestroEstado, VlmModelTier
 from app.models.identity import User
 from app.schemas.vision import (
@@ -36,10 +39,15 @@ from app.schemas.vision import (
 )
 from app.services.embeddings import (
     EmbeddingProviderInterface,
+    ScreeningTimeoutError,
     compute_and_screen_claim_photos,
     create_embedding_provider,
 )
-from app.services.storage import StorageAdapter
+from app.services.storage import (
+    StorageAdapter,
+    StorageError,
+    StorageObjectNotFoundError,
+)
 from app.services.vlm.base import (
     VLMAnalysisRequest,
     VLMImageInput,
@@ -56,10 +64,28 @@ logger = logging.getLogger(__name__)
 DLQ_VLM_FAILED_KEY = "dlq:vlm_failed"
 
 _ZERO_USD = Decimal("0.000000")
+_ONE_MILLION_DEC = Decimal("1000000")
 _TIER2_DOWNGRADE_THRESHOLD_USD = Decimal("0.015000")
 _DAILY_BUDGET_TTL_SECONDS = 86_400  # 24 horas
 _CLAIM_BUDGET_TTL_SECONDS = 604_800  # 7 días
 _MAX_IMAGES_PER_REQUEST = 6
+_IN_MEMORY_DLQ_MAXLEN = 500
+_ANALYZABLE_CLAIM_STATES = frozenset(
+    {
+        SiniestroEstado.EVIDENCIA_CARGADA,
+        SiniestroEstado.PENDIENTE_AUDITORIA_HUMANA,
+        SiniestroEstado.DERIVADO_PERITAJE_MANUAL,
+        SiniestroEstado.EN_ANALISIS_IA,
+    }
+)
+_NON_REANALYZABLE_CLAIM_STATES = frozenset(
+    {
+        SiniestroEstado.LIQUIDADO_OFICIAL,
+        SiniestroEstado.DESTRUCCION_TOTAL,
+        SiniestroEstado.RECHAZADO,
+        SiniestroEstado.BLOQUEADO_ANTIFRAUDE,
+    }
+)
 
 
 def wait_exponential_full_jitter(
@@ -211,9 +237,16 @@ class RedisCircuitBreaker:
         failures_key = self._failures_key(backend)
         open_until_key = self._open_until_key(backend)
         try:
-            count = int(await self._redis.incr(failures_key))
-            if count == 1:
-                await self._redis.expire(failures_key, self.window_seconds)
+            if hasattr(self._redis, "pipeline"):
+                async with self._redis.pipeline(transaction=True) as pipe:
+                    pipe.incr(failures_key)
+                    pipe.expire(failures_key, self.window_seconds)
+                    results = await pipe.execute()
+                count = int(results[0])
+            else:
+                count = int(await self._redis.incr(failures_key))
+                if count == 1:
+                    await self._redis.expire(failures_key, self.window_seconds)
             if count >= self.failure_threshold:
                 open_until = time.time() + self.window_seconds
                 await self._redis.set(open_until_key, str(open_until), ex=self.window_seconds)
@@ -255,12 +288,12 @@ class FinOpsBudgetTracker:
 
     @staticmethod
     def _claim_key(tenant_id: UUID, claim_id: UUID) -> str:
-        return f"finops:claim_cost_usd:{tenant_id}:{claim_id}"
+        return f"finops:claim_cost_usd:{tenant_id}:{claim_id}:micros"
 
     @staticmethod
     def _daily_key(tenant_id: UUID, day_iso: str | None = None) -> str:
         day = day_iso or datetime.now(UTC).date().isoformat()
-        return f"finops:daily_cost_usd:{tenant_id}:{day}"
+        return f"finops:daily_cost_usd:{tenant_id}:{day}:micros"
 
     async def _get_cached_decimal(
         self,
@@ -274,7 +307,8 @@ class FinOpsBudgetTracker:
             raw = await self._redis.get(key)
             if raw is None:
                 return _ZERO_USD
-            return quantize_usd(Decimal(str(raw)))
+            raw_micros = int(raw)
+            return quantize_usd(Decimal(raw_micros) / _ONE_MILLION_DEC)
         except Exception:
             logger.warning(
                 "Redis no disponible en FinOps _get_cached_decimal; usando memoria local",
@@ -290,26 +324,31 @@ class FinOpsBudgetTracker:
         memory_store: dict[str, Decimal],
     ) -> Decimal:
         clean_delta = quantize_usd(max(_ZERO_USD, delta))
+        delta_micros = int((clean_delta * _ONE_MILLION_DEC).to_integral_value())
         if self._redis is None:
             updated = quantize_usd(memory_store.get(key, _ZERO_USD) + clean_delta)
             memory_store[key] = updated
             return updated
 
         try:
-            if hasattr(self._redis, "incrbyfloat"):
-                raw_new = await self._redis.incrbyfloat(key, float(clean_delta))
+            if hasattr(self._redis, "pipeline"):
+                async with self._redis.pipeline(transaction=True) as pipe:
+                    pipe.incrby(key, delta_micros)
+                    pipe.expire(key, ttl_seconds)
+                    results = await pipe.execute()
+                new_micros = int(results[0])
+                return quantize_usd(Decimal(new_micros) / _ONE_MILLION_DEC)
+
+            if hasattr(self._redis, "incrby"):
+                new_micros = int(await self._redis.incrby(key, delta_micros))
                 await self._redis.expire(key, ttl_seconds)
-                return quantize_usd(Decimal(str(raw_new)))
+                return quantize_usd(Decimal(new_micros) / _ONE_MILLION_DEC)
 
             current_raw = await self._redis.get(key)
-            current_dec = (
-                quantize_usd(Decimal(str(current_raw)))
-                if current_raw is not None
-                else _ZERO_USD
-            )
-            updated = quantize_usd(current_dec + clean_delta)
-            await self._redis.set(key, str(updated), ex=ttl_seconds)
-            return updated
+            current_micros = int(current_raw) if current_raw is not None else 0
+            new_micros = current_micros + delta_micros
+            await self._redis.set(key, str(new_micros), ex=ttl_seconds)
+            return quantize_usd(Decimal(new_micros) / _ONE_MILLION_DEC)
         except Exception:
             logger.warning(
                 "Redis no disponible en FinOps record_cost; usando memoria local",
@@ -328,7 +367,10 @@ class FinOpsBudgetTracker:
         requested_tier: Literal["TIER_1", "TIER_2"],
     ) -> FinOpsBudgetStatus:
         """Verifica gasto acumulado en BD y Redis/memoria sin subcontar."""
-        stmt = select(
+        now_utc = datetime.now(UTC)
+        day_start_utc = now_utc.replace(hour=0, minute=0, second=0, microsecond=0)
+
+        claim_stmt = select(
             func.coalesce(
                 func.sum(DictamenPericialIA.telemetry_estimated_cost_usd),
                 _ZERO_USD,
@@ -337,15 +379,28 @@ class FinOpsBudgetTracker:
             DictamenPericialIA.tenant_id == tenant_id,
             DictamenPericialIA.siniestro_id == claim_id,
         )
-        raw_db_sum = (await db.execute(stmt)).scalar_one()
-        db_claim_spent = quantize_usd(Decimal(str(raw_db_sum or 0)))
+        raw_db_claim_sum = (await db.execute(claim_stmt)).scalar_one()
+        db_claim_spent = quantize_usd(Decimal(str(raw_db_claim_sum or 0)))
+
+        daily_stmt = select(
+            func.coalesce(
+                func.sum(DictamenPericialIA.telemetry_estimated_cost_usd),
+                _ZERO_USD,
+            )
+        ).where(
+            DictamenPericialIA.tenant_id == tenant_id,
+            DictamenPericialIA.created_at >= day_start_utc,
+        )
+        raw_db_daily_sum = (await db.execute(daily_stmt)).scalar_one()
+        db_daily_spent = quantize_usd(Decimal(str(raw_db_daily_sum or 0)))
 
         claim_key = self._claim_key(tenant_id, claim_id)
-        daily_key = self._daily_key(tenant_id)
+        daily_key = self._daily_key(tenant_id, day_iso=now_utc.date().isoformat())
         cache_claim_spent = await self._get_cached_decimal(claim_key, self._memory_claim_costs)
-        daily_spent = await self._get_cached_decimal(daily_key, self._memory_daily_costs)
+        cache_daily_spent = await self._get_cached_decimal(daily_key, self._memory_daily_costs)
 
         claim_spent = max(db_claim_spent, cache_claim_spent)
+        daily_spent = max(db_daily_spent, cache_daily_spent)
         max_claim = quantize_usd(self._settings.vlm_max_cost_per_claim_usd)
         max_daily = quantize_usd(self._settings.vlm_daily_budget_usd)
 
@@ -506,7 +561,7 @@ class VLMOrchestrator:
             redis_client=redis_client,
             settings=settings,
         )
-        self.in_memory_dlq: list[dict[str, Any]] = []
+        self.in_memory_dlq: deque[dict[str, Any]] = deque(maxlen=_IN_MEMORY_DLQ_MAXLEN)
 
     async def _invoke_provider_with_retry(
         self,
@@ -640,6 +695,33 @@ class VLMOrchestrator:
             degraded_reason=degraded_reason,
         )
 
+    @staticmethod
+    def _validate_claim_for_analysis(siniestro: Siniestro) -> list[FotoSiniestro]:
+        """Valida máquina de estados del siniestro (409) y barrera forense CPU (422)."""
+        current_state = SiniestroEstado(siniestro.estado)
+        if current_state in _NON_REANALYZABLE_CLAIM_STATES:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"El siniestro en estado '{siniestro.estado}' no admite re-análisis VLM.",
+            )
+
+        valid_photos = sorted(
+            [foto for foto in siniestro.fotos if bool(foto.validacion_forense_ok)],
+            key=lambda foto: foto.server_timestamp_utc,
+        )
+        if not valid_photos:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="El siniestro no posee fotografías validadas por la barrera forense CPU.",
+            )
+
+        if current_state not in _ANALYZABLE_CLAIM_STATES:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"El siniestro en estado '{siniestro.estado}' no admite análisis VLM.",
+            )
+        return valid_photos
+
     async def analyze_claim_damage(
         self,
         *,
@@ -653,25 +735,79 @@ class VLMOrchestrator:
         """Ejecuta el pipeline integral de percepción IA con resiliencia y control FinOps."""
         started = time.perf_counter()
 
-        # 1. Barrera Forense Costo USD 0
-        valid_photos = sorted(
-            [foto for foto in siniestro.fotos if bool(foto.validacion_forense_ok)],
-            key=lambda foto: foto.server_timestamp_utc,
+        # 1. Máquina de estados + Barrera Forense Costo USD 0 + Lock pesimista anti-TOCTOU
+        self._validate_claim_for_analysis(siniestro)
+        await db.execute(
+            select(Siniestro.id).where(Siniestro.id == siniestro.id).with_for_update()
         )
-        if not valid_photos:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="El siniestro no posee fotografías validadas por la barrera forense CPU.",
-            )
+        scalar_cols = [attr.key for attr in Siniestro.__mapper__.column_attrs]
+        await db.refresh(siniestro, attribute_names=scalar_cols)
+        valid_photos = self._validate_claim_for_analysis(siniestro)
 
         # 2. Embeddings 768d + Screening Antifraude pgvector (EXC-03)
-        screening = await compute_and_screen_claim_photos(
-            db,
-            storage,
-            self._embedding_provider,
-            siniestro,
-            threshold=self._settings.fraud_cosine_threshold,
-        )
+        try:
+            screening = await compute_and_screen_claim_photos(
+                db,
+                storage,
+                self._embedding_provider,
+                siniestro,
+                threshold=self._settings.fraud_cosine_threshold,
+            )
+        except StorageObjectNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No se encontró la evidencia fotográfica WebP requerida.",
+            ) from exc
+        except StorageError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Almacenamiento de evidencia temporalmente no disponible.",
+            ) from exc
+        except (ScreeningTimeoutError, SQLAlchemyError) as exc:
+            is_timeout = isinstance(exc, ScreeningTimeoutError)
+            error_code = "PGVECTOR_SCREENING_TIMEOUT" if is_timeout else "PGVECTOR_SCREENING_ERROR"
+            logger.warning(
+                "Fallo en screening antifraude pgvector; derivando a peritaje manual",
+                extra={
+                    "event": (
+                        "pgvector_screening_timeout"
+                        if is_timeout
+                        else "pgvector_screening_error"
+                    ),
+                    "claim_id": str(siniestro.id),
+                    "error_code": error_code,
+                },
+            )
+            if not is_timeout:
+                await db.rollback()
+                await set_tenant_context(db, current_user.tenant_id)
+                refetched = (
+                    await db.execute(
+                        select(Siniestro).where(
+                            Siniestro.id == siniestro.id,
+                            Siniestro.tenant_id == current_user.tenant_id,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if refetched is not None:
+                    siniestro = refetched
+
+            elapsed_ms = int(round((time.perf_counter() - started) * 1000))
+            cb_state = await self.circuit_breaker.get_state(self._primary_provider.backend_name)
+            return await self._degrade_to_manual_with_dlq(
+                db=db,
+                siniestro=siniestro,
+                tenant_id=current_user.tenant_id,
+                duplicate_detected=False,
+                fraud_screening=FraudAndDuplicateScreening(),
+                tier="TIER_1",
+                latency_ms=elapsed_ms,
+                cb_state=cb_state,
+                degraded_reason="PGVECTOR_SCREENING_TIMEOUT",
+                error_code=error_code,
+                request_id=request_id,
+            )
+
         if screening.duplicate_detected:
             siniestro.flag_sospecha_fraude = True
             siniestro.twin_claim_id = screening.twin_claim_id
@@ -753,7 +889,18 @@ class VLMOrchestrator:
         selected_photos = valid_photos[:_MAX_IMAGES_PER_REQUEST]
         image_inputs: list[VLMImageInput] = []
         for foto in selected_photos:
-            retrieved = await storage.get_webp(foto.s3_key_webp_1024)
+            try:
+                retrieved = await storage.get_webp(foto.s3_key_webp_1024)
+            except StorageObjectNotFoundError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="No se encontró la evidencia fotográfica WebP requerida.",
+                ) from exc
+            except StorageError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Almacenamiento de evidencia temporalmente no disponible.",
+                ) from exc
             image_inputs.append(
                 VLMImageInput(
                     foto_id=foto.id,

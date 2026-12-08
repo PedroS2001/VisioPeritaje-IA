@@ -206,6 +206,8 @@ async def test_gemini_tier1_and_tier2_structured_output_and_cost() -> None:
 
     sent_payload = json.loads(req_t1.content.decode("utf-8"))
     assert sent_payload["generationConfig"]["temperature"] == 0.0
+    assert sent_payload["generationConfig"]["maxOutputTokens"] == 2048
+    assert sent_payload["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 0}
     assert sent_payload["generationConfig"]["responseMimeType"] == "application/json"
     schema = sent_payload["generationConfig"]["responseSchema"]
     assert not _has_forbidden_schema_keys(schema)
@@ -220,6 +222,37 @@ async def test_gemini_tier1_and_tier2_structured_output_and_cost() -> None:
     # Pro: (2000 * 1.25 + 500 * 10.00) / 1_000_000 = (2500 + 5000) / 1_000_000 = 0.007500
     assert res_t2.estimated_cost_usd == Decimal("0.007500")
     assert captured_requests[1].url.path.endswith("/v1beta/models/gemini-2.5-pro:generateContent")
+
+
+async def test_gemini_counts_thoughts_tokens_in_completion_and_cost() -> None:
+    """Incluye thoughtsTokenCount en completion_tokens, total_tokens y costo FinOps."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {"content": {"parts": [{"text": json.dumps(_valid_perception_dict())}]}}
+                ],
+                "usageMetadata": {
+                    "promptTokenCount": 2000,
+                    "candidatesTokenCount": 400,
+                    "thoughtsTokenCount": 300,
+                    "totalTokenCount": 2400,
+                },
+            },
+        )
+
+    provider = GeminiVLMProvider(
+        settings=Settings(llm_backend="gemini", gemini_api_key="test-gemini-key"),
+        transport=httpx.MockTransport(handler),
+    )
+    res = await provider.analyze_damage(_sample_request(tier="TIER_1"))
+    assert res.tokens_usage.prompt_tokens == 2000
+    assert res.tokens_usage.completion_tokens == 700
+    assert res.tokens_usage.total_tokens == 2700
+    # Flash: (2000 * 0.30 + 700 * 2.50) / 1_000_000 = (600 + 1750) / 1_000_000 = 0.002350
+    assert res.estimated_cost_usd == Decimal("0.002350")
 
 
 async def test_gemini_requires_api_key() -> None:
@@ -353,7 +386,8 @@ async def test_ollama_local_parses_fenced_json_and_zero_cost() -> None:
     payload = json.loads(req.content.decode("utf-8"))
     assert payload["stream"] is False
     assert payload["format"] == "json"
-    assert payload["options"] == {"temperature": 0.0}
+    assert payload["options"] == {"temperature": 0.0, "num_predict": 2048}
+    assert payload["options"]["num_predict"] == 2048
     assert payload["model"] == "qwen2.5vl:7b"
     assert payload["messages"][0]["role"] == "system"
     assert payload["messages"][1]["role"] == "user"

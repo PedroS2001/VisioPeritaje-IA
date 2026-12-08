@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
+from app.core.logging import mask_pii
 from app.models.enums import (
     PhysicalSeverity,
     PieceCode,
@@ -340,3 +341,34 @@ def test_sanitizer_masks_pii_and_builds_safe_prompt_bundle() -> None:
     assert "[REDACTED_EMAIL]" in bundle.user_prompt
     assert "[REDACTED_PHONE]" in bundle.user_prompt
     assert "[NEUTRALIZED_TOKEN]" in bundle.user_prompt
+
+
+def test_mask_pii_extended_argentina_formats_without_false_positives() -> None:
+    """Redacta DNI con puntos, CUIT sin guiones y teléfonos locales sin alterar montos/fechas."""
+    raw = (
+        "Siniestro #2026-088412 del 2026-12-08 por presupuesto $1.420.000. "
+        "Titular DNI 30.123.456, dni: 30123456, CUIT 20301234569, "
+        "tel local 011-4555-1234, cel: 15-5555-1234."
+    )
+    masked = mask_pii(raw)
+
+    assert "30.123.456" not in masked
+    assert "30123456" not in masked
+    assert "20301234569" not in masked
+    assert "011-4555-1234" not in masked
+    assert "15-5555-1234" not in masked
+    assert "[REDACTED_DNI]" in masked
+    assert "[REDACTED_CUIT]" in masked
+    assert "[REDACTED_PHONE]" in masked
+
+    assert "#2026-088412" in masked
+    assert "2026-12-08" in masked
+    assert "$1.420.000" in masked
+
+    sanitized = sanitize_untrusted_text(raw, source="relato_denuncia")
+    assert sanitized.pii_masked is True
+    assert "30.123.456" not in sanitized.sanitized_body
+    assert "20301234569" not in sanitized.sanitized_body
+    assert "011-4555-1234" not in sanitized.sanitized_body
+    assert "#2026-088412" in sanitized.sanitized_body
+    assert "$1.420.000" in sanitized.sanitized_body

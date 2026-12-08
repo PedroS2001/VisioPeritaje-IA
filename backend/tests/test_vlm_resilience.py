@@ -43,6 +43,8 @@ from app.models import (
     VlmModelTier,
 )
 from app.schemas.vision import VisionDamageAssessmentResponse
+from app.services.embeddings import ScreeningTimeoutError
+from app.services.storage import StorageError, StorageObjectNotFoundError, get_storage_adapter
 from app.services.vlm import (
     DLQ_VLM_FAILED_KEY,
     MockVLMProvider,
@@ -1388,6 +1390,476 @@ async def test_e2e_analyze_damage_persistence_preexistence_rbac_and_fraud_duplic
                 backends=("mock",),
                 tenant_ids=(tenant_id,),
                 job_ids=job_ids,
+            )
+        await _cleanup_test_tenant(session_factory, tenant_id)
+        await engine.dispose()
+
+
+# --- 7. Regresiones de máquina de estados, Storage, FinOps diario y pgvector timeout ---
+
+
+@pytest.mark.parametrize(
+    "blocked_state",
+    [
+        SiniestroEstado.LIQUIDADO_OFICIAL,
+        SiniestroEstado.DESTRUCCION_TOTAL,
+        SiniestroEstado.BLOQUEADO_ANTIFRAUDE,
+        SiniestroEstado.RECHAZADO,
+    ],
+)
+async def test_analyze_damage_rejects_final_or_blocked_states_with_409(
+    tmp_path: Path,
+    blocked_state: SiniestroEstado,
+) -> None:
+    """Re-analizar un siniestro en estado final o bloqueado devuelve HTTP 409 y 0 llamadas VLM."""
+    base_settings = get_settings()
+    test_settings = base_settings.model_copy(
+        update={
+            "storage_backend": "local",
+            "local_storage_path": str(tmp_path / f"storage_409_{blocked_state.value}"),
+            "llm_backend": "mock",
+        }
+    )
+    engine = create_db_engine(test_settings)
+    session_factory = create_session_factory(engine)
+    tenant_id = uuid4()
+    suffix = tenant_id.hex[:8]
+    pw = "State409#2026"
+    now = datetime.now(UTC)
+    job_ids: list[str] = []
+
+    spy_provider = _ScriptedVLMProvider(backend_name=f"spy409_{suffix}", settings=test_settings)
+    app = create_app(test_settings)
+
+    try:
+        taller_email, _, vehiculo_1_id, _ = await _seed_claim_actor(
+            session_factory, tenant_id=tenant_id, suffix=suffix, password=pw
+        )
+        scene_jpeg = _encode_jpeg(_make_realistic_car_scene_rgb())
+
+        async with app.router.lifespan_context(app):
+            app.state.vlm_orchestrator = create_vlm_orchestrator(
+                settings=test_settings,
+                primary_provider=spy_provider,
+                embedding_provider=app.state.embedding_provider,
+                redis_client=app.state.redis_client,
+            )
+
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                token = (
+                    await client.post(
+                        "/v1/auth/login", json={"email": taller_email, "password": pw}
+                    )
+                ).json()["access_token"]
+
+                claim_id = (
+                    await client.post(
+                        "/v1/claims",
+                        headers={"Authorization": f"Bearer {token}"},
+                        json={
+                            "vehiculo_id": str(vehiculo_1_id),
+                            "fecha_ocurrencia": (now - timedelta(days=1)).isoformat(),
+                            "relato_denuncia": "Siniestro para validar HTTP 409 por estado.",
+                        },
+                    )
+                ).json()["id"]
+
+                up_res = await client.post(
+                    f"/v1/claims/{claim_id}/evidence/upload-pack",
+                    headers={"Authorization": f"Bearer {token}"},
+                    files=[("files", ("frontal.jpg", scene_jpeg, "image/jpeg"))],
+                    data={"angulos": AnguloFoto.FRONTAL.value},
+                )
+                assert up_res.status_code == 202
+                job_ids.append(up_res.json()["job_id"])
+
+                async with session_factory() as db_sess, db_sess.begin():
+                    claim_obj = (
+                        await db_sess.execute(
+                            select(Siniestro).where(Siniestro.id == UUID(claim_id))
+                        )
+                    ).scalar_one()
+                    claim_obj.estado = blocked_state.value
+
+                res = await client.post(
+                    f"/v1/claims/{claim_id}/analyze-damage",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                assert res.status_code == 409
+                assert spy_provider.calls == 0
+    finally:
+        redis_client = getattr(app.state, "redis_client", None)
+        if redis_client is not None:
+            await _cleanup_redis_keys(
+                redis_client,
+                backends=(spy_provider.backend_name,),
+                tenant_ids=(tenant_id,),
+                job_ids=job_ids,
+            )
+        await _cleanup_test_tenant(session_factory, tenant_id)
+        await engine.dispose()
+
+
+async def test_analyze_damage_maps_storage_errors_to_404_and_503(tmp_path: Path) -> None:
+    """StorageObjectNotFoundError retorna HTTP 404 y StorageError retorna HTTP 503."""
+
+    class _FailingStorageAdapter:
+        def __init__(self, exc: Exception) -> None:
+            self._exc = exc
+
+        async def get_webp(self, storage_key: str):  # type: ignore[no-untyped-def]
+            raise self._exc
+
+    base_settings = get_settings()
+    test_settings = base_settings.model_copy(
+        update={
+            "storage_backend": "local",
+            "local_storage_path": str(tmp_path / "storage_err"),
+            "llm_backend": "mock",
+        }
+    )
+    engine = create_db_engine(test_settings)
+    session_factory = create_session_factory(engine)
+    tenant_id = uuid4()
+    suffix = tenant_id.hex[:8]
+    pw = "StorageErr#2026"
+    now = datetime.now(UTC)
+    job_ids: list[str] = []
+    app = create_app(test_settings)
+
+    try:
+        taller_email, _, vehiculo_1_id, _ = await _seed_claim_actor(
+            session_factory, tenant_id=tenant_id, suffix=suffix, password=pw
+        )
+        scene_jpeg = _encode_jpeg(_make_realistic_car_scene_rgb())
+
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                token = (
+                    await client.post(
+                        "/v1/auth/login", json={"email": taller_email, "password": pw}
+                    )
+                ).json()["access_token"]
+
+                claim_id = (
+                    await client.post(
+                        "/v1/claims",
+                        headers={"Authorization": f"Bearer {token}"},
+                        json={
+                            "vehiculo_id": str(vehiculo_1_id),
+                            "fecha_ocurrencia": (now - timedelta(days=1)).isoformat(),
+                            "relato_denuncia": "Prueba errores explícitos de storage.",
+                        },
+                    )
+                ).json()["id"]
+
+                up_res = await client.post(
+                    f"/v1/claims/{claim_id}/evidence/upload-pack",
+                    headers={"Authorization": f"Bearer {token}"},
+                    files=[("files", ("frontal.jpg", scene_jpeg, "image/jpeg"))],
+                    data={"angulos": AnguloFoto.FRONTAL.value},
+                )
+                assert up_res.status_code == 202
+                job_ids.append(up_res.json()["job_id"])
+
+                app.dependency_overrides[get_storage_adapter] = lambda: _FailingStorageAdapter(
+                    StorageObjectNotFoundError("Objeto WebP faltante")
+                )
+                res_404 = await client.post(
+                    f"/v1/claims/{claim_id}/analyze-damage",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                assert res_404.status_code == 404
+
+                app.dependency_overrides[get_storage_adapter] = lambda: _FailingStorageAdapter(
+                    StorageError("MinIO no disponible")
+                )
+                res_503 = await client.post(
+                    f"/v1/claims/{claim_id}/analyze-damage",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                assert res_503.status_code == 503
+                app.dependency_overrides.clear()
+    finally:
+        app.dependency_overrides.clear()
+        redis_client = getattr(app.state, "redis_client", None)
+        if redis_client is not None:
+            await _cleanup_redis_keys(
+                redis_client,
+                backends=("mock",),
+                tenant_ids=(tenant_id,),
+                job_ids=job_ids,
+            )
+        await _cleanup_test_tenant(session_factory, tenant_id)
+        await engine.dispose()
+
+
+async def test_finops_daily_budget_reads_postgres_when_redis_empty_and_uses_int_micros(
+    tmp_path: Path,
+) -> None:
+    """Con Redis vacío, el techo diario consulta PostgreSQL y record_cost usa micros enteros."""
+    base_settings = get_settings()
+    test_settings = base_settings.model_copy(
+        update={
+            "storage_backend": "local",
+            "local_storage_path": str(tmp_path / "storage_daily_pg"),
+            "llm_backend": "mock",
+            "vlm_max_cost_per_claim_usd": Decimal("0.500000"),
+            "vlm_daily_budget_usd": Decimal("0.010000"),
+        }
+    )
+    engine = create_db_engine(test_settings)
+    session_factory = create_session_factory(engine)
+    tenant_id = uuid4()
+    suffix = tenant_id.hex[:8]
+    pw = "DailyPg#2026"
+    now = datetime.now(UTC)
+    backend = f"dailypg_{suffix}"
+    job_ids: list[str] = []
+
+    spy_provider = _ScriptedVLMProvider(
+        backend_name=backend,
+        outcomes=["delegate_mock"],
+        fixed_cost_usd=Decimal("0.002000"),
+        repeat_last=True,
+        settings=test_settings,
+    )
+    app = create_app(test_settings)
+
+    try:
+        taller_email, _, vehiculo_1_id, vehiculo_2_id = await _seed_claim_actor(
+            session_factory, tenant_id=tenant_id, suffix=suffix, password=pw
+        )
+        scene_jpeg = _encode_jpeg(_make_realistic_car_scene_rgb())
+
+        async with app.router.lifespan_context(app):
+            redis_client = app.state.redis_client
+            await _cleanup_redis_keys(
+                redis_client,
+                backends=(backend,),
+                tenant_ids=(tenant_id,),
+            )
+
+            orchestrator = create_vlm_orchestrator(
+                settings=test_settings,
+                primary_provider=spy_provider,
+                embedding_provider=app.state.embedding_provider,
+                redis_client=redis_client,
+            )
+            app.state.vlm_orchestrator = orchestrator
+
+            # Verifica aritmética entera en micro-dólares en Redis
+            await orchestrator.budget_tracker.record_cost(
+                tenant_id, uuid4(), Decimal("0.001234")
+            )
+            await orchestrator.budget_tracker.record_cost(
+                tenant_id, uuid4(), Decimal("0.000766")
+            )
+            daily_key = orchestrator.budget_tracker._daily_key(tenant_id)
+            assert await redis_client.get(daily_key) == "2000"
+
+            # Vaciar Redis por completo para simular reinicio/evicción de caché
+            await _cleanup_redis_keys(redis_client, tenant_ids=(tenant_id,))
+
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                token = (
+                    await client.post(
+                        "/v1/auth/login", json={"email": taller_email, "password": pw}
+                    )
+                ).json()["access_token"]
+
+                # Siniestro 1 tiene dictamen previo de hoy por USD 0.010000 en PostgreSQL
+                c1_id = (
+                    await client.post(
+                        "/v1/claims",
+                        headers={"Authorization": f"Bearer {token}"},
+                        json={
+                            "vehiculo_id": str(vehiculo_1_id),
+                            "fecha_ocurrencia": (now - timedelta(days=2)).isoformat(),
+                            "relato_denuncia": "Siniestro previo del día UTC actual.",
+                        },
+                    )
+                ).json()["id"]
+
+                async with session_factory() as db_sess, db_sess.begin():
+                    db_sess.add(
+                        DictamenPericialIA(
+                            id=uuid4(),
+                            tenant_id=tenant_id,
+                            siniestro_id=UUID(c1_id),
+                            vlm_backend=backend,
+                            vlm_model_tier=VlmModelTier.TIER_1_FLASH_V25.value,
+                            vlm_model_name="gemini-2.5-flash",
+                            latency_ms=500,
+                            prompt_tokens=100,
+                            completion_tokens=50,
+                            total_tokens=150,
+                            telemetry_estimated_cost_usd=Decimal("0.010000"),
+                            max_cosine_similarity=Decimal("0.0000"),
+                            duplicate_detected=False,
+                            raw_structured_response_json={},
+                        )
+                    )
+
+                # Siniestro 2 (nuevo claim_id = $0) debe bloquearse por techo diario en PostgreSQL
+                c2_id = (
+                    await client.post(
+                        "/v1/claims",
+                        headers={"Authorization": f"Bearer {token}"},
+                        json={
+                            "vehiculo_id": str(vehiculo_2_id),
+                            "fecha_ocurrencia": (now - timedelta(days=1)).isoformat(),
+                            "relato_denuncia": "Segundo siniestro bloqueado por techo diario PG.",
+                        },
+                    )
+                ).json()["id"]
+
+                up_res = await client.post(
+                    f"/v1/claims/{c2_id}/evidence/upload-pack",
+                    headers={"Authorization": f"Bearer {token}"},
+                    files=[("files", ("frontal.jpg", scene_jpeg, "image/jpeg"))],
+                    data={"angulos": AnguloFoto.FRONTAL.value},
+                )
+                assert up_res.status_code == 202
+                job_ids.append(up_res.json()["job_id"])
+
+                res = await client.post(
+                    f"/v1/claims/{c2_id}/analyze-damage",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                assert res.status_code == 200
+                body = res.json()
+                assert spy_provider.calls == 0
+                assert body["dictamen_id"] is None
+                assert body["claim_status"] == SiniestroEstado.DERIVADO_PERITAJE_MANUAL.value
+                assert body["ai_execution_telemetry"]["fallback_triggered"] is True
+                assert body["ai_execution_telemetry"]["degraded_reason"] == "EXCESO_CUOTA_TOKENS"
+    finally:
+        redis_client = getattr(app.state, "redis_client", None)
+        if redis_client is not None:
+            await _cleanup_redis_keys(
+                redis_client,
+                backends=(backend,),
+                tenant_ids=(tenant_id,),
+                job_ids=job_ids,
+            )
+        await _cleanup_test_tenant(session_factory, tenant_id)
+        await engine.dispose()
+
+
+async def test_pgvector_screening_timeout_degrades_to_manual_without_500(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ScreeningTimeoutError degrada a DERIVADO_PERITAJE_MANUAL sin HTTP 500 ni llamadas VLM."""
+    base_settings = get_settings()
+    test_settings = base_settings.model_copy(
+        update={
+            "storage_backend": "local",
+            "local_storage_path": str(tmp_path / "storage_pg_timeout"),
+            "llm_backend": "mock",
+        }
+    )
+    engine = create_db_engine(test_settings)
+    session_factory = create_session_factory(engine)
+    tenant_id = uuid4()
+    suffix = tenant_id.hex[:8]
+    pw = "PgTimeout#2026"
+    now = datetime.now(UTC)
+    backend = f"pgto_{suffix}"
+    job_ids: list[str] = []
+
+    spy_provider = _ScriptedVLMProvider(backend_name=backend, settings=test_settings)
+    app = create_app(test_settings)
+
+    try:
+        taller_email, _, vehiculo_1_id, _ = await _seed_claim_actor(
+            session_factory, tenant_id=tenant_id, suffix=suffix, password=pw
+        )
+        scene_jpeg = _encode_jpeg(_make_realistic_car_scene_rgb())
+
+        async with app.router.lifespan_context(app):
+            redis_client = app.state.redis_client
+            await _cleanup_redis_keys(
+                redis_client,
+                backends=(backend,),
+                tenant_ids=(tenant_id,),
+                clear_dlq=True,
+            )
+
+            orchestrator = create_vlm_orchestrator(
+                settings=test_settings,
+                primary_provider=spy_provider,
+                embedding_provider=app.state.embedding_provider,
+                redis_client=redis_client,
+            )
+            app.state.vlm_orchestrator = orchestrator
+
+            async def _raise_screening_timeout(*args, **kwargs):
+                raise ScreeningTimeoutError("Timeout simulado HNSW > 500 ms")
+
+            monkeypatch.setattr(
+                "app.services.vlm.orchestrator.compute_and_screen_claim_photos",
+                _raise_screening_timeout,
+            )
+
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                token = (
+                    await client.post(
+                        "/v1/auth/login", json={"email": taller_email, "password": pw}
+                    )
+                ).json()["access_token"]
+
+                claim_id = (
+                    await client.post(
+                        "/v1/claims",
+                        headers={"Authorization": f"Bearer {token}"},
+                        json={
+                            "vehiculo_id": str(vehiculo_1_id),
+                            "fecha_ocurrencia": (now - timedelta(days=1)).isoformat(),
+                            "relato_denuncia": "Prueba degradación por timeout pgvector.",
+                        },
+                    )
+                ).json()["id"]
+
+                up_res = await client.post(
+                    f"/v1/claims/{claim_id}/evidence/upload-pack",
+                    headers={"Authorization": f"Bearer {token}"},
+                    files=[("files", ("frontal.jpg", scene_jpeg, "image/jpeg"))],
+                    data={"angulos": AnguloFoto.FRONTAL.value},
+                )
+                assert up_res.status_code == 202
+                job_ids.append(up_res.json()["job_id"])
+
+                res = await client.post(
+                    f"/v1/claims/{claim_id}/analyze-damage",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                assert res.status_code == 200
+                body = res.json()
+                assert spy_provider.calls == 0
+                assert body["dictamen_id"] is None
+                assert body["claim_status"] == SiniestroEstado.DERIVADO_PERITAJE_MANUAL.value
+                assert body["ai_execution_telemetry"]["fallback_triggered"] is True
+                assert (
+                    body["ai_execution_telemetry"]["degraded_reason"]
+                    == "PGVECTOR_SCREENING_TIMEOUT"
+                )
+                assert len(orchestrator.in_memory_dlq) == 1
+                assert orchestrator.in_memory_dlq[0]["reason"] == "PGVECTOR_SCREENING_TIMEOUT"
+    finally:
+        redis_client = getattr(app.state, "redis_client", None)
+        if redis_client is not None:
+            await _cleanup_redis_keys(
+                redis_client,
+                backends=(backend,),
+                tenant_ids=(tenant_id,),
+                job_ids=job_ids,
+                clear_dlq=True,
             )
         await _cleanup_test_tenant(session_factory, tenant_id)
         await engine.dispose()

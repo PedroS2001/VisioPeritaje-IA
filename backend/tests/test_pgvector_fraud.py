@@ -36,6 +36,7 @@ from app.services.embeddings import (
     EmbeddingComputationError,
     EmbeddingConfigurationError,
     Perceptual768EmbeddingProvider,
+    ScreeningTimeoutError,
     SigLipLocalEmbeddingProvider,
     compute_and_screen_claim_photos,
     create_embedding_provider,
@@ -856,5 +857,44 @@ async def test_hnsw_index_latency_under_500ms_and_timeout_reset() -> None:
                 await session.execute(text("SHOW statement_timeout"))
             ).scalar_one()
             assert timeout_after == "0"
+    finally:
+        await engine.dispose()
+
+
+async def test_search_similar_claim_photos_savepoint_survives_timeout_and_restores_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Tras timeout real en PostgreSQL, SAVEPOINT preserva la transacción y restaura timeout."""
+    settings = get_settings()
+    engine = create_db_engine(settings)
+    session_factory = create_session_factory(engine)
+    provider = create_embedding_provider(Settings(embedding_provider="perceptual_768"))
+    target_vec = provider.compute_embedding(_encode_webp(_make_realistic_car_scene_rgb(256, 256)))
+
+    try:
+        async with session_factory() as session, session.begin():
+            await session.execute(text("SET LOCAL statement_timeout = '15s'"))
+            orig_execute = session.execute
+
+            async def _slow_hnsw_execute(clause, *args, **kwargs):
+                if "fotos_siniestro" in str(clause):
+                    return await orig_execute(text("SELECT pg_sleep(0.75)"))
+                return await orig_execute(clause, *args, **kwargs)
+
+            monkeypatch.setattr(session, "execute", _slow_hnsw_execute)
+
+            with pytest.raises(ScreeningTimeoutError):
+                await search_similar_claim_photos(
+                    session,
+                    tenant_id=uuid4(),
+                    claim_id=uuid4(),
+                    target_embedding=target_vec,
+                )
+
+            monkeypatch.undo()
+            alive_check = (await session.execute(text("SELECT 1"))).scalar_one()
+            assert alive_check == 1
+            timeout_after = (await session.execute(text("SHOW statement_timeout"))).scalar_one()
+            assert timeout_after == "15s"
     finally:
         await engine.dispose()

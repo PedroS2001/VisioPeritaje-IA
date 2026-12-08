@@ -11,10 +11,26 @@ from typing import Any
 request_id_ctx: ContextVar[str] = ContextVar("request_id", default="-")
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-_CUIT_RE = re.compile(r"\b\d{2}-\d{7,8}-\d\b")
 _CBU_RE = re.compile(r"\b\d{22}\b")
-_DNI_RE = re.compile(r"\bdni[:.\s-]*\d{7,8}\b", re.IGNORECASE)
-_PHONE_RE = re.compile(r"\+54[\d\s\-()]{8,15}")
+_CUIT_RE = re.compile(
+    r"(?:\b(?:cuit|cuil)[:.\s-]*\d{2}-?\d{7,8}-?\d\b|"
+    r"\b\d{2}-\d{7,8}-\d\b|"
+    r"\b(?:20|23|24|27|30|33|34)\d{9}\b)",
+    re.IGNORECASE,
+)
+_DNI_RE = re.compile(
+    r"\bdni(?:\s*n[°ºo]\.?)?[:.\s-]*(?:\d{1,2}\.\d{3}\.\d{3}|\d{7,8})\b",
+    re.IGNORECASE,
+)
+_PHONE_RE = re.compile(
+    r"(?:"
+    r"\b(?:tel(?:[eé]fono)?|cel(?:ular)?|whatsapp|wsp)(?:\s*[:.]\s*|\s+)\+?\d[\d\s\-()]{6,16}\d"
+    r"|\+54[\d\s\-()]{7,15}\d"
+    r"|(?<!\d)(?:\(?0\d{2,4}\)?[\s-]?)(?:15[\s-]?)?\d{3,4}[\s-]?\d{4}\b"
+    r"|\b15[\s-]\d{4}[\s-]?\d{4}\b"
+    r")",
+    re.IGNORECASE,
+)
 
 _STRUCTURED_FIELDS = (
     "method",
@@ -40,8 +56,8 @@ def set_request_id(request_id: str) -> None:
 def mask_pii(value: str) -> str:
     """Enmascara datos personales identificables en mensajes de log (Ley 25.326)."""
     masked = _EMAIL_RE.sub("[REDACTED_EMAIL]", value)
-    masked = _CUIT_RE.sub("[REDACTED_CUIT]", masked)
     masked = _CBU_RE.sub("[REDACTED_CBU]", masked)
+    masked = _CUIT_RE.sub("[REDACTED_CUIT]", masked)
     masked = _DNI_RE.sub("[REDACTED_DNI]", masked)
     masked = _PHONE_RE.sub("[REDACTED_PHONE]", masked)
     return masked

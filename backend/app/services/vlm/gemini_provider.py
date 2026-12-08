@@ -154,6 +154,8 @@ class GeminiVLMProvider(VLMProviderInterface):
             ],
             "generationConfig": {
                 "temperature": 0.0,
+                "maxOutputTokens": 2048,
+                "thinkingConfig": {"thinkingBudget": 0},
                 "responseMimeType": "application/json",
                 "responseSchema": _GEMINI_RESPONSE_SCHEMA,
             },
@@ -194,13 +196,15 @@ class GeminiVLMProvider(VLMProviderInterface):
 
         try:
             prompt_tokens = max(0, int(usage.get("promptTokenCount") or 0))
-            completion_tokens = max(0, int(usage.get("candidatesTokenCount") or 0))
+            candidates_tokens = max(0, int(usage.get("candidatesTokenCount") or 0))
+            thoughts_tokens = max(0, int(usage.get("thoughtsTokenCount") or 0))
             reported_total = max(0, int(usage.get("totalTokenCount") or 0))
         except (TypeError, ValueError) as exc:
             raise VLMInvalidResponseError(
                 "Contadores de usageMetadata de Gemini no son enteros válidos."
             ) from exc
 
+        completion_tokens = candidates_tokens + thoughts_tokens
         total_tokens = max(reported_total, prompt_tokens + completion_tokens)
         return TokensUsage(
             prompt_tokens=prompt_tokens,

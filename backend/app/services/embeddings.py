@@ -19,6 +19,7 @@ import numpy as np
 from fastapi import Request
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
@@ -49,6 +50,10 @@ class EmbeddingConfigurationError(EmbeddingError):
 
 class EmbeddingComputationError(EmbeddingError):
     """Error al decodificar la imagen o validar/calcular el vector de 768 dimensiones."""
+
+
+class ScreeningTimeoutError(EmbeddingError):
+    """Error cuando la consulta HNSW en pgvector supera el statement_timeout de 500 ms."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -538,6 +543,19 @@ def _to_decimal_threshold(threshold: float | Decimal) -> Decimal:
     return threshold if isinstance(threshold, Decimal) else Decimal(str(threshold))
 
 
+def _is_statement_timeout_error(exc: DBAPIError) -> bool:
+    """Detecta si una DBAPIError de PostgreSQL/asyncpg corresponde a statement_timeout."""
+    orig = getattr(exc, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", None)
+    if sqlstate == "57014":
+        return True
+    orig_name = type(orig).__name__ if orig is not None else ""
+    if "QueryCanceled" in orig_name:
+        return True
+    msg = str(exc).lower()
+    return "statement timeout" in msg or "querycanceled" in msg or "canceling statement" in msg
+
+
 async def search_similar_claim_photos(
     db: AsyncSession,
     *,
@@ -569,12 +587,32 @@ async def search_similar_claim_photos(
         .limit(limit)
     )
 
-    await db.execute(text("SET LOCAL statement_timeout = '500ms'"))
+    prev_timeout_raw = (await db.execute(text("SHOW statement_timeout"))).scalar_one()
+    prev_timeout = str(prev_timeout_raw).strip() or "0"
     try:
-        rows = (await db.execute(stmt)).all()
+        async with db.begin_nested():
+            await db.execute(text("SET LOCAL statement_timeout = '500ms'"))
+            rows = (await db.execute(stmt)).all()
+    except DBAPIError as exc:
+        try:
+            await db.execute(
+                text("SELECT set_config('statement_timeout', :prev_timeout, true)"),
+                {"prev_timeout": prev_timeout},
+            )
+        except Exception:
+            logger.debug("No se pudo restaurar statement_timeout tras error pgvector.")
+        if _is_statement_timeout_error(exc):
+            raise ScreeningTimeoutError(
+                "La consulta de similitud pgvector excedió el límite de 500 ms."
+            ) from exc
+        raise
     finally:
         try:
-            await db.execute(text("SET LOCAL statement_timeout = '0'"))
+            if db.in_transaction():
+                await db.execute(
+                    text("SELECT set_config('statement_timeout', :prev_timeout, true)"),
+                    {"prev_timeout": prev_timeout},
+                )
         except Exception:
             logger.debug("No se pudo restaurar statement_timeout tras consulta pgvector.")
 
