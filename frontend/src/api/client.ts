@@ -1,20 +1,72 @@
 import type {
+  AnalyzeDamageRequest,
   ApiErrorEnvelope,
+  AuthenticatedUserResponse,
+  ClaimCreateRequest,
+  ClaimDetailResponse,
+  ClaimListResponse,
+  EvidenceUploadPackResponse,
+  FinOpsAnalyticsResponse,
   HealthCheckResponse,
   HealthProbeResult,
+  LoginRequest,
+  SettlementAdjustRequest,
+  SettlementCalculateRequest,
+  SettlementResponse,
+  SettlementSignOffRequest,
+  TokenResponse,
+  VisionDamageAssessmentResponse,
 } from "../types/domain";
 
 export const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || "http://localhost:8000"
 ).replace(/\/+$/, "");
 
-const DEFAULT_TIMEOUT_MS = 5000;
+const DEFAULT_TIMEOUT_MS = 10000;
+const UPLOAD_TIMEOUT_MS = 35000;
+const AUTH_STORAGE_KEY = "visio_jwt_token";
+
+let inMemoryToken: string | null = null;
+
+export function getAuthToken(): string | null {
+  if (inMemoryToken) {
+    return inMemoryToken;
+  }
+  try {
+    const stored = window.sessionStorage.getItem(AUTH_STORAGE_KEY);
+    if (stored) {
+      inMemoryToken = stored;
+    }
+    return stored;
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthToken(token: string): void {
+  inMemoryToken = token;
+  try {
+    window.sessionStorage.setItem(AUTH_STORAGE_KEY, token);
+  } catch {
+    // Fallback solo en memoria si sessionStorage está restringido
+  }
+}
+
+export function clearAuthToken(): void {
+  inMemoryToken = null;
+  try {
+    window.sessionStorage.removeItem(AUTH_STORAGE_KEY);
+  } catch {
+    // Ignorar errores de almacenamiento
+  }
+}
 
 export class ApiClientError extends Error {
   readonly status: number;
   readonly code: string;
   readonly requestId: string | null;
   readonly isAborted: boolean;
+  readonly details: unknown;
 
   constructor(
     message: string,
@@ -23,6 +75,7 @@ export class ApiClientError extends Error {
       code?: string;
       requestId?: string | null;
       isAborted?: boolean;
+      details?: unknown;
     } = {},
   ) {
     super(message);
@@ -31,12 +84,14 @@ export class ApiClientError extends Error {
     this.code = options.code ?? "API_ERROR";
     this.requestId = options.requestId ?? null;
     this.isAborted = options.isAborted ?? false;
+    this.details = options.details ?? null;
   }
 }
 
 export interface ApiRequestOptions extends Omit<RequestInit, "signal"> {
   signal?: AbortSignal;
   timeoutMs?: number;
+  skipAuth?: boolean;
 }
 
 export interface ApiFetchResponse<T> {
@@ -46,10 +101,17 @@ export interface ApiFetchResponse<T> {
   latencyMs: number;
 }
 
+export interface EvidenceBlobResult {
+  blob: Blob;
+  sha256: string | null;
+  contentType: string;
+}
+
 function isAbortError(error: unknown): boolean {
   return (
-    error instanceof DOMException && error.name === "AbortError"
-  ) || (error instanceof Error && error.name === "AbortError");
+    (error instanceof DOMException && error.name === "AbortError") ||
+    (error instanceof Error && error.name === "AbortError")
+  );
 }
 
 function isApiErrorEnvelope(value: unknown): value is ApiErrorEnvelope {
@@ -118,11 +180,111 @@ function buildCombinedSignal(
   };
 }
 
+function buildAuthHeaders(
+  headers: HeadersInit | undefined,
+  skipAuth?: boolean,
+): Record<string, string> {
+  const merged: Record<string, string> = {
+    Accept: "application/json",
+  };
+  if (headers) {
+    const normalized = new Headers(headers);
+    normalized.forEach((value, key) => {
+      merged[key] = value;
+    });
+  }
+  if (!skipAuth) {
+    const token = getAuthToken();
+    if (token && !("Authorization" in merged) && !("authorization" in merged)) {
+      merged.Authorization = `Bearer ${token}`;
+    }
+  }
+  return merged;
+}
+
+function throwFromResponseError(
+  status: number,
+  parsedBody: unknown,
+  requestId: string | null,
+): never {
+  if (isApiErrorEnvelope(parsedBody)) {
+    throw new ApiClientError(parsedBody.error.message, {
+      status,
+      code: parsedBody.error.code,
+      requestId: parsedBody.error.request_id ?? requestId,
+      details: parsedBody.error.details ?? null,
+    });
+  }
+
+  if (
+    typeof parsedBody === "object" &&
+    parsedBody !== null &&
+    "detail" in parsedBody
+  ) {
+    const detail = (parsedBody as { detail: unknown }).detail;
+    const message =
+      typeof detail === "string"
+        ? detail
+        : `La solicitud no pudo procesarse (HTTP ${status}).`;
+    throw new ApiClientError(message, {
+      status,
+      code: `HTTP_${status}`,
+      requestId,
+      details: detail,
+    });
+  }
+
+  throw new ApiClientError(
+    `El servicio respondió con estado HTTP ${status}.`,
+    {
+      status,
+      code: `HTTP_${status}`,
+      requestId,
+    },
+  );
+}
+
+function mapNetworkOrAbortError(
+  error: unknown,
+  didTimeout: () => boolean,
+): never {
+  if (error instanceof ApiClientError) {
+    throw error;
+  }
+  if (isAbortError(error)) {
+    if (didTimeout()) {
+      throw new ApiClientError(
+        "La consulta al servidor excedió el tiempo de espera. Verifique que el backend esté activo e intente nuevamente.",
+        {
+          code: "REQUEST_TIMEOUT",
+          isAborted: false,
+        },
+      );
+    }
+    throw new ApiClientError("Operación cancelada por el usuario.", {
+      code: "REQUEST_ABORTED",
+      isAborted: true,
+    });
+  }
+  throw new ApiClientError(
+    "No se pudo conectar con la API de peritaje. Verifique que el backend esté ejecutándose y la configuración de red/CORS.",
+    {
+      code: "NETWORK_ERROR",
+    },
+  );
+}
+
 export async function apiFetch<T>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<ApiFetchResponse<T>> {
-  const { signal: externalSignal, timeoutMs = DEFAULT_TIMEOUT_MS, headers, ...init } = options;
+  const {
+    signal: externalSignal,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    headers,
+    skipAuth,
+    ...init
+  } = options;
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const url = `${API_BASE_URL}${normalizedPath}`;
   const combined = buildCombinedSignal(externalSignal, timeoutMs);
@@ -132,10 +294,7 @@ export async function apiFetch<T>(
     const response = await fetch(url, {
       ...init,
       signal: combined.signal,
-      headers: {
-        Accept: "application/json",
-        ...headers,
-      },
+      headers: buildAuthHeaders(headers, skipAuth),
     });
 
     const latencyMs = Math.round(performance.now() - start);
@@ -152,21 +311,7 @@ export async function apiFetch<T>(
     }
 
     if (!response.ok) {
-      if (isApiErrorEnvelope(parsedBody)) {
-        throw new ApiClientError(parsedBody.error.message, {
-          status: response.status,
-          code: parsedBody.error.code,
-          requestId: parsedBody.error.request_id ?? requestId,
-        });
-      }
-      throw new ApiClientError(
-        `El servicio respondió con estado HTTP ${response.status}.`,
-        {
-          status: response.status,
-          code: `HTTP_${response.status}`,
-          requestId,
-        },
-      );
+      throwFromResponseError(response.status, parsedBody, requestId);
     }
 
     return {
@@ -176,30 +321,118 @@ export async function apiFetch<T>(
       latencyMs,
     };
   } catch (error) {
-    if (error instanceof ApiClientError) {
-      throw error;
-    }
-    if (isAbortError(error)) {
-      if (combined.didTimeout()) {
-        throw new ApiClientError(
-          "La consulta al servidor excedió el tiempo de espera. Verifique que el backend esté activo e intente nuevamente.",
-          {
-            code: "REQUEST_TIMEOUT",
-            isAborted: false,
-          },
-        );
+    mapNetworkOrAbortError(error, combined.didTimeout);
+  } finally {
+    combined.cleanup();
+  }
+}
+
+export async function apiFetchFormData<T>(
+  path: string,
+  formData: FormData,
+  options: Omit<ApiRequestOptions, "body" | "method"> = {},
+): Promise<ApiFetchResponse<T>> {
+  const {
+    signal: externalSignal,
+    timeoutMs = UPLOAD_TIMEOUT_MS,
+    headers,
+    skipAuth,
+    ...init
+  } = options;
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  const url = `${API_BASE_URL}${normalizedPath}`;
+  const combined = buildCombinedSignal(externalSignal, timeoutMs);
+  const start = performance.now();
+
+  const resolvedHeaders = buildAuthHeaders(headers, skipAuth);
+  delete resolvedHeaders["Content-Type"];
+  delete resolvedHeaders["content-type"];
+
+  try {
+    const response = await fetch(url, {
+      ...init,
+      method: "POST",
+      body: formData,
+      signal: combined.signal,
+      headers: resolvedHeaders,
+    });
+
+    const latencyMs = Math.round(performance.now() - start);
+    const requestId = response.headers.get("X-Request-ID");
+    let parsedBody: unknown = null;
+    const contentType = response.headers.get("content-type") ?? "";
+    if (contentType.includes("application/json")) {
+      try {
+        parsedBody = await response.json();
+      } catch {
+        parsedBody = null;
       }
-      throw new ApiClientError("Verificación cancelada por el usuario.", {
-        code: "REQUEST_ABORTED",
-        isAborted: true,
-      });
     }
-    throw new ApiClientError(
-      "No se pudo conectar con la API de peritaje. Verifique que el backend esté ejecutándose y la configuración de red/CORS.",
-      {
-        code: "NETWORK_ERROR",
-      },
-    );
+
+    if (!response.ok) {
+      throwFromResponseError(response.status, parsedBody, requestId);
+    }
+
+    return {
+      data: parsedBody as T,
+      status: response.status,
+      requestId,
+      latencyMs,
+    };
+  } catch (error) {
+    mapNetworkOrAbortError(error, combined.didTimeout);
+  } finally {
+    combined.cleanup();
+  }
+}
+
+export async function apiFetchBlob(
+  path: string,
+  options: ApiRequestOptions = {},
+): Promise<EvidenceBlobResult> {
+  const {
+    signal: externalSignal,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    headers,
+    skipAuth,
+    ...init
+  } = options;
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  const url = `${API_BASE_URL}${normalizedPath}`;
+  const combined = buildCombinedSignal(externalSignal, timeoutMs);
+
+  const resolvedHeaders = buildAuthHeaders(headers, skipAuth);
+  resolvedHeaders.Accept = "image/webp,image/*,*/*";
+
+  try {
+    const response = await fetch(url, {
+      ...init,
+      signal: combined.signal,
+      headers: resolvedHeaders,
+    });
+
+    const requestId = response.headers.get("X-Request-ID");
+    if (!response.ok) {
+      let parsedBody: unknown = null;
+      const contentType = response.headers.get("content-type") ?? "";
+      if (contentType.includes("application/json")) {
+        try {
+          parsedBody = await response.json();
+        } catch {
+          parsedBody = null;
+        }
+      }
+      throwFromResponseError(response.status, parsedBody, requestId);
+    }
+
+    const blob = await response.blob();
+    return {
+      blob,
+      sha256: response.headers.get("X-Evidence-SHA256"),
+      contentType: response.headers.get("content-type") ?? "image/webp",
+    };
+  } catch (error) {
+    mapNetworkOrAbortError(error, combined.didTimeout);
   } finally {
     combined.cleanup();
   }
@@ -208,7 +441,7 @@ export async function apiFetch<T>(
 export async function checkApiHealth(
   signal?: AbortSignal,
 ): Promise<HealthProbeResult> {
-  const combined = buildCombinedSignal(signal, DEFAULT_TIMEOUT_MS);
+  const combined = buildCombinedSignal(signal, 5000);
   const start = performance.now();
 
   try {
@@ -244,6 +477,7 @@ export async function checkApiHealth(
         status: response.status,
         code: payload.error.code,
         requestId: payload.error.request_id ?? requestId,
+        details: payload.error.details ?? null,
       });
     }
 
@@ -256,31 +490,164 @@ export async function checkApiHealth(
       },
     );
   } catch (error) {
-    if (error instanceof ApiClientError) {
-      throw error;
-    }
-    if (isAbortError(error)) {
-      if (combined.didTimeout()) {
-        throw new ApiClientError(
-          "El chequeo de salud superó los 5 segundos sin respuesta del servidor.",
-          {
-            code: "REQUEST_TIMEOUT",
-            isAborted: false,
-          },
-        );
-      }
-      throw new ApiClientError("Chequeo de conectividad cancelado por el usuario.", {
-        code: "REQUEST_ABORTED",
-        isAborted: true,
-      });
-    }
-    throw new ApiClientError(
-      "No fue posible comunicarse con GET /v1/health. Confirme que el backend FastAPI esté activo en el puerto configurado.",
-      {
-        code: "NETWORK_ERROR",
-      },
-    );
+    mapNetworkOrAbortError(error, combined.didTimeout);
   } finally {
     combined.cleanup();
   }
+}
+
+export async function loginWithCredentials(
+  payload: LoginRequest,
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<TokenResponse>> {
+  return apiFetch<TokenResponse>("/v1/auth/login", {
+    method: "POST",
+    skipAuth: true,
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchCurrentUser(
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<AuthenticatedUserResponse>> {
+  return apiFetch<AuthenticatedUserResponse>("/v1/auth/me", {
+    method: "GET",
+    signal,
+  });
+}
+
+export async function listClaims(
+  options: { estado?: string; signal?: AbortSignal } = {},
+): Promise<ApiFetchResponse<ClaimListResponse>> {
+  const query = options.estado
+    ? `?estado=${encodeURIComponent(options.estado)}`
+    : "";
+  return apiFetch<ClaimListResponse>(`/v1/claims${query}`, {
+    method: "GET",
+    signal: options.signal,
+  });
+}
+
+export async function getClaimDetail(
+  claimId: string,
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<ClaimDetailResponse>> {
+  return apiFetch<ClaimDetailResponse>(`/v1/claims/${claimId}`, {
+    method: "GET",
+    signal,
+  });
+}
+
+export async function createClaim(
+  payload: ClaimCreateRequest,
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<ClaimDetailResponse>> {
+  return apiFetch<ClaimDetailResponse>("/v1/claims", {
+    method: "POST",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function uploadEvidencePack(
+  claimId: string,
+  items: Array<{ file: File; angulo: string }>,
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<EvidenceUploadPackResponse>> {
+  const formData = new FormData();
+  for (const item of items) {
+    formData.append("files", item.file, item.file.name);
+    formData.append("angulos", item.angulo);
+  }
+  return apiFetchFormData<EvidenceUploadPackResponse>(
+    `/v1/claims/${claimId}/evidence/upload-pack`,
+    formData,
+    { signal },
+  );
+}
+
+export async function fetchEvidenceImageBlob(
+  claimId: string,
+  fotoId: string,
+  variant: "webp" | "raw" = "webp",
+  signal?: AbortSignal,
+): Promise<EvidenceBlobResult> {
+  return apiFetchBlob(
+    `/v1/claims/${claimId}/evidence/${fotoId}/image?variant=${variant}`,
+    { signal },
+  );
+}
+
+export async function analyzeClaimDamage(
+  claimId: string,
+  payload: AnalyzeDamageRequest = {},
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<VisionDamageAssessmentResponse>> {
+  return apiFetch<VisionDamageAssessmentResponse>(
+    `/v1/claims/${claimId}/analyze-damage`,
+    {
+      method: "POST",
+      signal,
+      timeoutMs: 45000,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function calculateClaimSettlement(
+  claimId: string,
+  payload: SettlementCalculateRequest = {},
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<SettlementResponse>> {
+  return apiFetch<SettlementResponse>(
+    `/v1/claims/${claimId}/settlement/calculate`,
+    {
+      method: "POST",
+      signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function adjustClaimSettlement(
+  claimId: string,
+  payload: SettlementAdjustRequest,
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<SettlementResponse>> {
+  return apiFetch<SettlementResponse>(
+    `/v1/claims/${claimId}/settlement/adjust`,
+    {
+      method: "PATCH",
+      signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function signOffClaimSettlement(
+  claimId: string,
+  payload: SettlementSignOffRequest,
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<SettlementResponse>> {
+  return apiFetch<SettlementResponse>(`/v1/claims/${claimId}/sign-off`, {
+    method: "POST",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchFinOpsAnalytics(
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<FinOpsAnalyticsResponse>> {
+  return apiFetch<FinOpsAnalyticsResponse>("/v1/analytics/finops", {
+    method: "GET",
+    signal,
+  });
 }

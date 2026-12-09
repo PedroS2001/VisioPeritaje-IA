@@ -5,10 +5,18 @@ import {
   Camera,
   ClipboardCheck,
   FileSearch,
+  LogOut,
   RefreshCw,
   ShieldCheck,
+  UserCheck,
   X,
 } from "lucide-react";
+
+import {
+  ROLE_LABELS,
+  type AppView,
+  type AuthenticatedUserResponse,
+} from "../types/domain";
 
 export type ApiConnectionPhase =
   | "checking"
@@ -24,47 +32,52 @@ interface AppShellProps {
   isLoading: boolean;
   onRefresh: () => void;
   onCancel: () => void;
+  activeView?: AppView;
+  onNavigate?: (view: AppView) => void;
+  currentUser?: AuthenticatedUserResponse | null;
+  onLogout?: () => void;
   children: ReactNode;
 }
 
 interface NavItem {
-  id: string;
+  id: AppView;
   label: string;
-  phaseBadge?: string;
-  active?: boolean;
+  subtitle: string;
   icon: typeof Activity;
+  restrictedForTaller?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
   {
-    id: "system-health",
-    label: "Estado del Sistema",
-    active: true,
-    icon: Activity,
-  },
-  {
     id: "claims-inbox",
     label: "Bandeja SLA",
-    phaseBadge: "Fase 5",
+    subtitle: "Expedientes y Art. 56",
     icon: ClipboardCheck,
   },
   {
     id: "mobile-capture",
     label: "Captura Móvil (WF 1)",
-    phaseBadge: "Fase 5",
+    subtitle: "Asistente WebP 1024",
     icon: Camera,
   },
   {
     id: "adjuster-console",
     label: "Consola Perito (WF 2)",
-    phaseBadge: "Fase 5",
+    subtitle: "Auditoría CESVI & SVG",
     icon: FileSearch,
   },
   {
     id: "finops-dashboard",
     label: "Dashboard FinOps",
-    phaseBadge: "Fase 5",
+    subtitle: "Tokens, USD y Antifraude",
     icon: BarChart3,
+    restrictedForTaller: true,
+  },
+  {
+    id: "system-health",
+    label: "Estado del Sistema",
+    subtitle: "Postgres, Redis & VLM",
+    icon: Activity,
   },
 ];
 
@@ -112,6 +125,22 @@ function getStatusBadge(
   }
 }
 
+function getProviderLabel(llmBackend: string | null): string {
+  if (!llmBackend) {
+    return "—";
+  }
+  if (llmBackend === "gemini") {
+    return "Gemini Cloud";
+  }
+  if (llmBackend === "local_ollama") {
+    return "Ollama Local";
+  }
+  if (llmBackend === "mock") {
+    return "Mock Determinístico";
+  }
+  return llmBackend;
+}
+
 export function AppShell({
   connectionPhase,
   httpStatus,
@@ -120,12 +149,17 @@ export function AppShell({
   isLoading,
   onRefresh,
   onCancel,
+  activeView = "system-health",
+  onNavigate,
+  currentUser = null,
+  onLogout,
   children,
 }: AppShellProps) {
   const badge = getStatusBadge(connectionPhase, httpStatus, latencyMs);
+  const isTaller = currentUser?.rol === "TALLER";
 
   return (
-    <div className="min-h-screen bg-[#0b1120] text-slate-100 flex flex-col">
+    <div className="flex min-h-screen flex-col bg-[#0b1120] text-slate-100">
       <a href="#main-content" className="skip-link visually-hidden">
         Ir al contenido principal
       </a>
@@ -146,7 +180,7 @@ export function AppShell({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
             <div
               role="status"
               aria-live="polite"
@@ -161,32 +195,65 @@ export function AppShell({
             </div>
 
             {llmBackend ? (
-              <span className="hidden rounded-md border border-slate-700 bg-slate-900/90 px-2.5 py-1.5 text-xs font-medium text-slate-300 md:inline-flex">
-                Motor VLM: <strong className="ml-1 text-sky-300">{llmBackend}</strong>
+              <span
+                data-testid="active-vlm-badge"
+                className="hidden rounded-md border border-slate-700 bg-slate-900/90 px-2.5 py-1.5 text-xs font-medium text-slate-300 md:inline-flex"
+              >
+                Proveedor VLM:{" "}
+                <strong className="ml-1 text-sky-300">
+                  {getProviderLabel(llmBackend)}
+                </strong>
               </span>
+            ) : null}
+
+            {currentUser ? (
+              <div className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-slate-700 bg-slate-900/90 px-2.5 py-1 text-xs">
+                <UserCheck
+                  className="h-3.5 w-3.5 shrink-0 text-sky-400"
+                  aria-hidden="true"
+                />
+                <span className="max-w-[140px] truncate font-medium text-slate-100 sm:max-w-[180px]">
+                  {currentUser.nombre_completo}
+                </span>
+                <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                  {ROLE_LABELS[currentUser.rol]}
+                </span>
+              </div>
             ) : null}
 
             <button
               type="button"
               onClick={onRefresh}
               disabled={isLoading}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-100 transition-colors hover:border-slate-600 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
+              aria-label="Reverificar estado de API"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-100 transition-colors hover:border-slate-600 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`}
                 aria-hidden="true"
               />
-              <span>Reverificar</span>
+              <span className="hidden sm:inline">Reverificar</span>
             </button>
 
             {isLoading ? (
               <button
                 type="button"
                 onClick={onCancel}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-medium text-rose-200 transition-colors hover:bg-rose-500/25"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-200 transition-colors hover:bg-rose-500/25"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Cancelar</span>
+              </button>
+            ) : null}
+
+            {currentUser && onLogout ? (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-200"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Salir</span>
               </button>
             ) : null}
           </div>
@@ -199,34 +266,26 @@ export function AppShell({
           <ul className="flex flex-wrap gap-2">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
-              if (item.active) {
-                return (
-                  <li key={item.id}>
-                    <a
-                      href="#main-content"
-                      aria-current="page"
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-medium text-sky-300"
-                    >
-                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>{item.label}</span>
-                    </a>
-                  </li>
-                );
-              }
+              const isActive = activeView === item.id;
+              const isLocked = Boolean(item.restrictedForTaller && isTaller);
               return (
                 <li key={item.id}>
-                  <span
-                    aria-disabled="true"
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-800 bg-[#0b1120] px-2.5 py-1.5 text-xs text-slate-400"
+                  <button
+                    type="button"
+                    disabled={!onNavigate || isLocked}
+                    aria-current={isActive ? "page" : undefined}
+                    onClick={() => onNavigate?.(item.id)}
+                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      isActive
+                        ? "border-sky-500/45 bg-sky-500/15 text-sky-300"
+                        : isLocked || !onNavigate
+                          ? "cursor-not-allowed border-slate-800 bg-[#0b1120] text-slate-500 opacity-70"
+                          : "border-slate-800 bg-[#0b1120] text-slate-300 hover:border-slate-700 hover:bg-slate-800"
+                    }`}
                   >
-                    <Icon className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
+                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>{item.label}</span>
-                    {item.phaseBadge ? (
-                      <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
-                        {item.phaseBadge}
-                      </span>
-                    ) : null}
-                  </span>
+                  </button>
                 </li>
               );
             })}
@@ -236,7 +295,7 @@ export function AppShell({
 
       <div className="mx-auto flex w-full max-w-7xl flex-1 gap-6 px-4 py-6 sm:px-6">
         <aside className="hidden w-64 shrink-0 lg:block">
-          <div className="rounded-xl border border-slate-800 bg-[#111827] p-3">
+          <div className="sticky top-24 rounded-xl border border-slate-800 bg-[#111827] p-3">
             <p className="px-2 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               Módulos de Plataforma
             </p>
@@ -244,39 +303,42 @@ export function AppShell({
               <ul className="space-y-1">
                 {NAV_ITEMS.map((item) => {
                   const Icon = item.icon;
-                  if (item.active) {
-                    return (
-                      <li key={item.id}>
-                        <a
-                          href="#main-content"
-                          aria-current="page"
-                          className="flex min-h-10 items-center justify-between rounded-lg border border-sky-500/35 bg-sky-500/15 px-3 py-2 text-sm font-medium text-sky-300"
-                        >
-                          <span className="flex items-center gap-2.5">
-                            <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                            <span>{item.label}</span>
-                          </span>
-                          <span className="h-2 w-2 rounded-full bg-sky-400" aria-hidden="true" />
-                        </a>
-                      </li>
-                    );
-                  }
+                  const isActive = activeView === item.id;
+                  const isLocked = Boolean(item.restrictedForTaller && isTaller);
                   return (
                     <li key={item.id}>
                       <button
                         type="button"
-                        aria-disabled="true"
-                        onClick={(event) => event.preventDefault()}
-                        className="flex min-h-10 w-full cursor-not-allowed items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-slate-400 opacity-75"
+                        disabled={!onNavigate || isLocked}
+                        aria-current={isActive ? "page" : undefined}
+                        onClick={() => onNavigate?.(item.id)}
+                        className={`flex min-h-11 w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                          isActive
+                            ? "border-sky-500/40 bg-sky-500/15 font-medium text-sky-200"
+                            : isLocked || !onNavigate
+                              ? "cursor-not-allowed border-transparent text-slate-500 opacity-65"
+                              : "border-transparent text-slate-300 hover:border-slate-800 hover:bg-slate-800/70 hover:text-white"
+                        }`}
                       >
-                        <span className="flex items-center gap-2.5">
-                          <Icon className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
-                          <span>{item.label}</span>
-                        </span>
-                        {item.phaseBadge ? (
-                          <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px] font-medium text-slate-400">
-                            {item.phaseBadge}
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <Icon
+                            className={`h-4 w-4 shrink-0 ${
+                              isActive ? "text-sky-400" : "text-slate-400"
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span className="min-w-0">
+                            <span className="block truncate">{item.label}</span>
+                            <span className="block truncate text-[11px] text-slate-400">
+                              {isLocked ? "Solo Perito / Antifraude" : item.subtitle}
+                            </span>
                           </span>
+                        </span>
+                        {isActive ? (
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full bg-sky-400"
+                            aria-hidden="true"
+                          />
                         ) : null}
                       </button>
                     </li>
@@ -287,7 +349,11 @@ export function AppShell({
           </div>
         </aside>
 
-        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 space-y-6 focus:outline-none">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="min-w-0 flex-1 space-y-6 focus:outline-none"
+        >
           {children}
         </main>
       </div>
@@ -297,7 +363,7 @@ export function AppShell({
           <span>
             VisioPeritaje IA · Frontera IA sin montos vs. Motor Determinístico CESVI (`Decimal`)
           </span>
-          <span>Art. 56 Ley 17.418 · Privacidad Ley 25.326 · Fase 0 / Sub-tarea 0.3</span>
+          <span>Art. 56 Ley 17.418 · Privacidad Ley 25.326 · Fase 5 Operativa</span>
         </div>
       </footer>
     </div>
