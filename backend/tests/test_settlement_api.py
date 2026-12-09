@@ -1,0 +1,671 @@
+"""Pruebas de integración API para liquidación CESVI, AuditLog, sign-off ERP, RLS y FinOps."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+from uuid import UUID, uuid4
+
+import httpx
+from sqlalchemy import delete, select, text
+from sqlalchemy.engine import make_url
+
+from app.core.config import Settings, get_settings
+from app.core.database import create_db_engine, create_session_factory, set_tenant_context
+from app.core.security import hash_password
+from app.main import create_app
+from app.models import (
+    AuditLog,
+    DeteccionPiezaIA,
+    DictamenPericialIA,
+    FranquiciaTipo,
+    ItemPresupuestoTaller,
+    PhysicalSeverity,
+    PieceCode,
+    Poliza,
+    PolizaEstado,
+    PresupuestoTaller,
+    Siniestro,
+    SiniestroEstado,
+    TechnicalAction,
+    Tenant,
+    User,
+    UserRole,
+    Vehiculo,
+    VlmModelTier,
+)
+from app.seeds.seed_data import (
+    CASE_1_ID,
+    DEMO_TENANT_ID,
+    seed_demo_data,
+)
+
+
+class _BrokenRedis:
+    """Simula caída total de Redis para validar fallback seguro en FinOps."""
+
+    async def get(self, *_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("Redis offline")
+
+    async def llen(self, *_args: Any, **_kwargs: Any) -> int:
+        raise RuntimeError("Redis offline")
+
+    async def aclose(self) -> None:
+        return None
+
+
+def _make_test_app(settings_override: Settings | None = None) -> Any:
+    cfg = settings_override or get_settings()
+    return create_app(settings_override=cfg)
+
+
+async def _login(client: httpx.AsyncClient, email: str, password: str) -> dict[str, str]:
+    resp = await client.post("/v1/auth/login", json={"email": email, "password": password})
+    assert resp.status_code == 200, resp.text
+    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+
+async def _create_temp_claim_fixture(
+    session_factory: Any,
+    *,
+    tenant_id: UUID = DEMO_TENANT_ID,
+    vin_prefix: str = "8AD2C5F2",
+    suma_asegurada: Decimal = Decimal("10000000.00"),
+    franquicia: Decimal = Decimal("120000.00"),
+    severidad: PhysicalSeverity = PhysicalSeverity.ABOLLADURA_MEDIA_SIN_PLIEGUE_ESTRUCTURAL,
+    accion_ia: TechnicalAction = TechnicalAction.REPARAR_Y_PINTAR,
+    requiere_reemplazo: bool = False,
+    fraud_flag: bool = False,
+    max_cosine: Decimal = Decimal("0.1000"),
+    pieces_override: list[PieceCode] | None = None,
+) -> UUID:
+    now = datetime.now(UTC)
+    suffix = uuid4().hex[:8]
+    vin = f"{vin_prefix}{suffix.upper()}"
+    poliza_id = uuid4()
+    vehiculo_id = uuid4()
+    claim_id = uuid4()
+    presup_id = uuid4()
+    dictamen_id = uuid4()
+    pieces = pieces_override or [PieceCode.PIEZA_GUARDABARROS_DEL_IZQ]
+
+    async with session_factory() as session, session.begin():
+        await set_tenant_context(session, tenant_id)
+        session.add(
+            Poliza(
+                id=poliza_id,
+                tenant_id=tenant_id,
+                numero_poliza=f"POL-T-{suffix}",
+                asegurado_nombre="Asegurado Test Integración",
+                estado=PolizaEstado.VIGENTE.value,
+                cobertura_tipo="TODO_RIESGO",
+                suma_asegurada=suma_asegurada,
+                tipo_franquicia=FranquiciaTipo.FIJA.value,
+                valor_franquicia=franquicia,
+                vigencia_desde=now - timedelta(days=30),
+                vigencia_hasta=now + timedelta(days=335),
+            )
+        )
+        await session.flush()
+        session.add(
+            Vehiculo(
+                id=vehiculo_id,
+                tenant_id=tenant_id,
+                poliza_id=poliza_id,
+                vin=vin,
+                patente=f"TT-{suffix[:4]}",
+                marca="Peugeot",
+                modelo="208",
+                anio=2023,
+            )
+        )
+        await session.flush()
+        session.add(
+            Siniestro(
+                id=claim_id,
+                tenant_id=tenant_id,
+                vehiculo_id=vehiculo_id,
+                numero_siniestro=f"#T-{suffix}",
+                estado=SiniestroEstado.PENDIENTE_AUDITORIA_HUMANA.value,
+                fecha_ocurrencia=now - timedelta(days=3),
+                fecha_denuncia=now - timedelta(days=2),
+                sla_vencimiento_art56=now + timedelta(days=28),
+                relato_denuncia="Siniestro temporal de prueba para Fase 4.",
+                flag_sospecha_fraude=fraud_flag,
+            )
+        )
+        await session.flush()
+        session.add(
+            PresupuestoTaller(
+                id=presup_id,
+                tenant_id=tenant_id,
+                siniestro_id=claim_id,
+                taller_nombre="Taller Prueba API",
+                numero_presupuesto=f"PRE-{suffix}",
+                moneda="ARS",
+                total_presupuestado=Decimal(len(pieces)) * Decimal("1500000.00"),
+            )
+        )
+        await session.flush()
+        for piece in pieces:
+            session.add(
+                ItemPresupuestoTaller(
+                    id=uuid4(),
+                    tenant_id=tenant_id,
+                    presupuesto_id=presup_id,
+                    codigo_pieza=piece.value,
+                    descripcion_taller=f"Trabajo sobre {piece.value}",
+                    accion_cotizada=TechnicalAction.REEMPLAZAR.value,
+                    horas_chapa_cotizadas=Decimal("7.00"),
+                    panos_pintura_cotizados=Decimal("2.00"),
+                    costo_repuesto_cotizado=Decimal("900000.00"),
+                    costo_mano_obra_cotizado=Decimal("600000.00"),
+                    subtotal_item_cotizado=Decimal("1500000.00"),
+                )
+            )
+
+        session.add(
+            DictamenPericialIA(
+                id=dictamen_id,
+                tenant_id=tenant_id,
+                siniestro_id=claim_id,
+                vlm_backend="mock",
+                vlm_model_tier=VlmModelTier.MOCK.value,
+                vlm_model_name="mock-vlm-v1",
+                latency_ms=15,
+                prompt_tokens=100,
+                completion_tokens=50,
+                total_tokens=150,
+                telemetry_estimated_cost_usd=Decimal("0.000500"),
+                max_cosine_similarity=max_cosine,
+                duplicate_detected=fraud_flag,
+            )
+        )
+        await session.flush()
+        for piece in pieces:
+            session.add(
+                DeteccionPiezaIA(
+                    id=uuid4(),
+                    tenant_id=tenant_id,
+                    dictamen_id=dictamen_id,
+                    codigo_pieza=piece.value,
+                    display_name=piece.value,
+                    severidad_fisica=severidad.value,
+                    accion_tecnica_prescrita=accion_ia.value,
+                    requiere_reemplazo=requiere_reemplazo,
+                    bounding_box_normalized=[0.1, 0.1, 0.5, 0.5],
+                    presente_en_inspeccion_previa=False,
+                )
+            )
+    return claim_id
+
+
+async def _cleanup_temp_claim(
+    session_factory: Any,
+    claim_id: UUID,
+    *,
+    tenant_id: UUID = DEMO_TENANT_ID,
+) -> None:
+    async with session_factory() as session, session.begin():
+        await set_tenant_context(session, tenant_id)
+        claim = await session.get(Siniestro, claim_id)
+        if claim is not None:
+            veh_id = claim.vehiculo_id
+            veh = await session.get(Vehiculo, veh_id)
+            pol_id = veh.poliza_id if veh is not None else None
+            await session.execute(delete(AuditLog).where(AuditLog.siniestro_id == claim_id))
+            await session.execute(delete(Siniestro).where(Siniestro.id == claim_id))
+            if veh is not None:
+                await session.execute(delete(Vehiculo).where(Vehiculo.id == veh_id))
+            if pol_id is not None:
+                await session.execute(delete(Poliza).where(Poliza.id == pol_id))
+
+
+async def test_settlement_calculate_adjust_signoff_auditlog_and_double_signoff_409() -> None:
+    """Flujo E2E real: #2026-088412 + ciclo completo con AuditLog y bloqueo doble sign-off."""
+    engine = create_db_engine()
+    session_factory = create_session_factory(engine)
+    await seed_demo_data(session_factory)
+    app = _make_test_app()
+    temp_claim_id: UUID | None = None
+
+    try:
+        temp_claim_id = await _create_temp_claim_fixture(session_factory)
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                hdr_perito = await _login(client, "perito@visioperitaje.ar", "Perito2026!")
+
+                # 1. Validar caso canónico #2026-088412 sin aprobarlo para preservar estado demo
+                r_canon = await client.post(
+                    f"/v1/claims/{CASE_1_ID}/settlement/calculate",
+                    headers=hdr_perito,
+                )
+                assert r_canon.status_code == 200, r_canon.text
+                canon = r_canon.json()
+                assert canon["total_presupuesto_taller"] == "1420000.00"
+                assert canon["total_baremo_cesvi"] == "340000.00"
+                assert canon["ahorro_sobreprecio_detectado"] == "1080000.00"
+                assert canon["monto_franquicia_aplicada"] == "120000.00"
+                assert canon["monto_a_indemnizar_neto"] == "220000.00"
+
+                # 2. Ciclo completo sobre claim temporal: calculate -> adjust -> sign-off
+                r_calc = await client.post(
+                    f"/v1/claims/{temp_claim_id}/settlement/calculate",
+                    headers={**hdr_perito, "X-Request-ID": "req-calc-f4"},
+                )
+                assert r_calc.status_code == 200, r_calc.text
+                assert r_calc.json()["total_baremo_cesvi"] == "250000.00"
+                assert r_calc.json()["monto_a_indemnizar_neto"] == "130000.00"
+
+                r_adj = await client.patch(
+                    f"/v1/claims/{temp_claim_id}/settlement/adjust",
+                    headers={**hdr_perito, "X-Request-ID": "req-adj-f4"},
+                    json={
+                        "motivo": "Ajuste por hora adicional de desarmado de pasarruedas",
+                        "ajustes": [
+                            {
+                                "codigo_pieza": "PIEZA_GUARDABARROS_DEL_IZQ",
+                                "horas_chapa_baremo": "5.00",
+                                "panos_pintura_baremo": "1.00",
+                            }
+                        ],
+                    },
+                )
+                assert r_adj.status_code == 200, r_adj.text
+                adj_body = r_adj.json()
+                assert adj_body["total_baremo_cesvi"] == "290000.00"
+                assert adj_body["monto_a_indemnizar_neto"] == "170000.00"
+                assert adj_body["desglose_auditoria"][0]["ajuste_manual_aplicado"] is True
+
+                r_so = await client.post(
+                    f"/v1/claims/{temp_claim_id}/sign-off",
+                    headers={**hdr_perito, "X-Request-ID": "req-so-f4"},
+                    json={
+                        "decision": "APROBAR",
+                        "motivo": "Conformidad pericial completa",
+                        "codigo_taller_asignado": "TAL-CABA-01",
+                    },
+                )
+                assert r_so.status_code == 200, r_so.text
+                so_body = r_so.json()
+                assert so_body["estado_siniestro"] == "LIQUIDADO_OFICIAL"
+                assert so_body["estado_liquidacion"] == "APROBADA_OFICIAL"
+                assert so_body["erp_payload_json"]["tipo_orden"] == "ORDEN_REPARACION_Y_PAGO"
+                assert so_body["erp_payload_json"]["monto_a_indemnizar_neto"] == "170000.00"
+
+                # Verificar integridad SHA-256 del payload ERP
+                erp_copy = dict(so_body["erp_payload_json"])
+                digest = erp_copy.pop("sha256_integrity")
+                expected_hash = hashlib.sha256(
+                    json.dumps(erp_copy, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                ).hexdigest()
+                assert digest == expected_hash
+
+                # 3. Protección contra doble sign-off / re-ajuste / recálculo (HTTP 409)
+                r_so_dup = await client.post(
+                    f"/v1/claims/{temp_claim_id}/sign-off",
+                    headers=hdr_perito,
+                    json={"decision": "APROBAR"},
+                )
+                assert r_so_dup.status_code == 409
+
+                r_adj_dup = await client.patch(
+                    f"/v1/claims/{temp_claim_id}/settlement/adjust",
+                    headers=hdr_perito,
+                    json={
+                        "motivo": "Intento inválido post cierre",
+                        "ajustes": [
+                            {
+                                "codigo_pieza": "PIEZA_GUARDABARROS_DEL_IZQ",
+                                "horas_chapa_baremo": "1.00",
+                            }
+                        ],
+                    },
+                )
+                assert r_adj_dup.status_code == 409
+
+                r_calc_dup = await client.post(
+                    f"/v1/claims/{temp_claim_id}/settlement/calculate",
+                    headers=hdr_perito,
+                )
+                assert r_calc_dup.status_code == 409
+
+        # 4. Verificar filas inmutables en audit_logs
+        async with session_factory() as check_session:
+            await set_tenant_context(check_session, DEMO_TENANT_ID)
+            logs = (
+                await check_session.execute(
+                    select(AuditLog)
+                    .where(AuditLog.siniestro_id == temp_claim_id)
+                    .order_by(AuditLog.created_at.asc())
+                )
+            ).scalars().all()
+            assert [row.accion for row in logs] == [
+                "SETTLEMENT_CALCULATE",
+                "SETTLEMENT_MANUAL_ADJUST",
+                "SETTLEMENT_SIGN_OFF",
+            ]
+            assert logs[1].request_id == "req-adj-f4"
+            assert logs[1].valores_anteriores_json is not None
+            assert logs[1].valores_anteriores_json["total_baremo_cesvi"] == "250000.00"
+            assert logs[1].valores_nuevos_json is not None
+            assert logs[1].valores_nuevos_json["total_baremo_cesvi"] == "290000.00"
+            assert logs[2].request_id == "req-so-f4"
+            assert logs[2].valores_nuevos_json["erp_tipo_orden"] == "ORDEN_REPARACION_Y_PAGO"
+    finally:
+        if temp_claim_id is not None:
+            await _cleanup_temp_claim(session_factory, temp_claim_id)
+        async with session_factory() as clean_session, clean_session.begin():
+            await set_tenant_context(clean_session, DEMO_TENANT_ID)
+            await clean_session.execute(
+                delete(AuditLog).where(AuditLog.siniestro_id == CASE_1_ID)
+            )
+        await engine.dispose()
+
+
+async def test_signoff_exc03_antifraud_and_exc07_total_loss_rules() -> None:
+    """Valida reglas EXC-03 (solo GERENTE_ANTIFRAUDE rechaza) y EXC-07 (DT >= 80%)."""
+    engine = create_db_engine()
+    session_factory = create_session_factory(engine)
+    await seed_demo_data(session_factory)
+    app = _make_test_app()
+    fraud_claim_id: UUID | None = None
+    dt_claim_id: UUID | None = None
+    normal_claim_id: UUID | None = None
+
+    try:
+        fraud_claim_id = await _create_temp_claim_fixture(
+            session_factory,
+            fraud_flag=True,
+            max_cosine=Decimal("0.9200"),
+        )
+        dt_claim_id = await _create_temp_claim_fixture(
+            session_factory,
+            vin_prefix="8AP359A2",
+            suma_asegurada=Decimal("10000000.00"),
+            severidad=PhysicalSeverity.PLIEGUE_ESTRUCTURAL_O_ROTURA,
+            accion_ia=TechnicalAction.REEMPLAZAR,
+            requiere_reemplazo=True,
+            pieces_override=[
+                PieceCode.PIEZA_CAPOT,
+                PieceCode.PIEZA_PARAGOLPES_DEL,
+                PieceCode.PIEZA_GUARDABARROS_DEL_IZQ,
+                PieceCode.PIEZA_GUARDABARROS_DEL_DER,
+                PieceCode.PIEZA_OPTICA_DEL_IZQ,
+                PieceCode.PIEZA_OPTICA_DEL_DER,
+                PieceCode.PIEZA_PUERTA_DEL_IZQ,
+            ],
+        )
+        normal_claim_id = await _create_temp_claim_fixture(session_factory)
+
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                hdr_perito = await _login(client, "perito@visioperitaje.ar", "Perito2026!")
+                hdr_fraude = await _login(client, "fraude@visioperitaje.ar", "Fraude2026!")
+
+                # EXC-03 Fraude
+                r_fc = await client.post(
+                    f"/v1/claims/{fraud_claim_id}/settlement/calculate",
+                    headers=hdr_perito,
+                )
+                assert r_fc.status_code == 200
+                assert r_fc.json()["bloqueada_por_fraude"] is True
+
+                r_f_approve = await client.post(
+                    f"/v1/claims/{fraud_claim_id}/sign-off",
+                    headers=hdr_fraude,
+                    json={"decision": "APROBAR"},
+                )
+                assert r_f_approve.status_code == 409
+
+                r_f_perito = await client.post(
+                    f"/v1/claims/{fraud_claim_id}/sign-off",
+                    headers=hdr_perito,
+                    json={"decision": "RECHAZAR", "motivo": "Intento perito sin rol antifraude"},
+                )
+                assert r_f_perito.status_code == 403
+
+                r_f_reject = await client.post(
+                    f"/v1/claims/{fraud_claim_id}/sign-off",
+                    headers=hdr_fraude,
+                    json={"decision": "RECHAZAR", "motivo": "Confirmado fraude EXC-03 pgvector"},
+                )
+                assert r_f_reject.status_code == 200, r_f_reject.text
+                assert r_f_reject.json()["estado_siniestro"] == "RECHAZADO"
+                assert r_f_reject.json()["erp_payload_json"]["tipo_orden"] == "CIERRE_RECHAZO"
+                assert r_f_reject.json()["erp_payload_json"]["monto_a_indemnizar_neto"] == "0.00"
+
+                # EXC-07 Destrucción Total
+                r_dc = await client.post(
+                    f"/v1/claims/{dt_claim_id}/settlement/calculate",
+                    headers=hdr_perito,
+                )
+                assert r_dc.status_code == 200
+                assert r_dc.json()["es_destruccion_total"] is True
+
+                r_d_approve = await client.post(
+                    f"/v1/claims/{dt_claim_id}/sign-off",
+                    headers=hdr_perito,
+                    json={"decision": "APROBAR"},
+                )
+                assert r_d_approve.status_code == 409
+
+                r_d_confirm = await client.post(
+                    f"/v1/claims/{dt_claim_id}/sign-off",
+                    headers=hdr_perito,
+                    json={
+                        "decision": "CONFIRMAR_DESTRUCCION_TOTAL",
+                        "motivo": "Baja definitiva por superar 80% de suma asegurada",
+                    },
+                )
+                assert r_d_confirm.status_code == 200, r_d_confirm.text
+                assert r_d_confirm.json()["estado_siniestro"] == "DESTRUCCION_TOTAL"
+                assert r_d_confirm.json()["estado_liquidacion"] == "APROBADA_OFICIAL"
+                assert (
+                    r_d_confirm.json()["erp_payload_json"]["tipo_orden"]
+                    == "INDEMNIZACION_DESTRUCCION_TOTAL"
+                )
+                assert (
+                    r_d_confirm.json()["erp_payload_json"]["monto_a_indemnizar_neto"]
+                    == "10000000.00"
+                )
+
+                # Caso parcial normal rechaza CONFIRMAR_DESTRUCCION_TOTAL (422)
+                r_nc = await client.post(
+                    f"/v1/claims/{normal_claim_id}/settlement/calculate",
+                    headers=hdr_perito,
+                )
+                assert r_nc.status_code == 200
+                r_n_dt = await client.post(
+                    f"/v1/claims/{normal_claim_id}/sign-off",
+                    headers=hdr_perito,
+                    json={"decision": "CONFIRMAR_DESTRUCCION_TOTAL"},
+                )
+                assert r_n_dt.status_code == 422
+    finally:
+        for cid in (fraud_claim_id, dt_claim_id, normal_claim_id):
+            if cid is not None:
+                await _cleanup_temp_claim(session_factory, cid)
+        await engine.dispose()
+
+
+async def test_rbac_taller_forbidden_and_rls_multi_tenant_isolation_under_nosuperuser() -> None:
+    """Valida RBAC 403 para TALLER y aislamiento RLS estricto entre Tenant A y B sin superuser."""
+    base_settings = get_settings()
+    admin_engine = create_db_engine(base_settings)
+    admin_factory = create_session_factory(admin_engine)
+    await seed_demo_data(admin_factory)
+
+    suffix = uuid4().hex[:8]
+    role_name = f"visio_rls_f4_{suffix}"
+    role_password = f"RlsF4_{suffix}!"
+    db_url = make_url(base_settings.async_database_url)
+    rls_url = db_url.set(username=role_name, password=role_password).render_as_string(
+        hide_password=False
+    )
+    rls_settings = Settings(
+        app_env="test",
+        database_url=rls_url,
+        redis_url=base_settings.redis_url,
+        jwt_secret_key=base_settings.jwt_secret_key,
+    )
+
+    tenant_b_id = uuid4()
+    user_b_id = uuid4()
+    email_b = f"perito-b-{suffix}@tenantb.ar"
+    pw_b = "PeritoB2026!"
+
+    try:
+        async with admin_factory() as setup_session, setup_session.begin():
+            await setup_session.execute(
+                text(
+                    f"""
+                    DO $$
+                    BEGIN
+                        CREATE ROLE {role_name}
+                            LOGIN PASSWORD '{role_password}' NOSUPERUSER NOBYPASSRLS;
+                    END
+                    $$;
+                    """
+                )
+            )
+            await setup_session.execute(text(f"GRANT USAGE ON SCHEMA public TO {role_name}"))
+            await setup_session.execute(
+                text(
+                    "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public "
+                    f"TO {role_name}"
+                )
+            )
+            setup_session.add_all(
+                [
+                    Tenant(
+                        id=tenant_b_id,
+                        slug=f"tenant-b-{suffix}",
+                        nombre="Aseguradora B SA",
+                        activo=True,
+                    ),
+                    User(
+                        id=user_b_id,
+                        tenant_id=tenant_b_id,
+                        email=email_b,
+                        password_hash=hash_password(pw_b),
+                        nombre_completo="Perito Tenant B",
+                        rol=UserRole.PERITO_AUDITOR.value,
+                        activo=True,
+                    ),
+                ]
+            )
+
+        app = _make_test_app(rls_settings)
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                hdr_taller = await _login(client, "taller@redhomologada.ar", "Taller2026!")
+                hdr_b = await _login(client, email_b, pw_b)
+
+                # TALLER recibe 403 en las 4 rutas nuevas de Fase 4
+                assert (
+                    await client.post(
+                        f"/v1/claims/{CASE_1_ID}/settlement/calculate",
+                        headers=hdr_taller,
+                    )
+                ).status_code == 403
+                assert (
+                    await client.patch(
+                        f"/v1/claims/{CASE_1_ID}/settlement/adjust",
+                        headers=hdr_taller,
+                        json={
+                            "motivo": "Intento taller",
+                            "ajustes": [
+                                {
+                                    "codigo_pieza": "PIEZA_PARAGOLPES_DEL",
+                                    "horas_chapa_baremo": "1.00",
+                                }
+                            ],
+                        },
+                    )
+                ).status_code == 403
+                assert (
+                    await client.post(
+                        f"/v1/claims/{CASE_1_ID}/sign-off",
+                        headers=hdr_taller,
+                        json={"decision": "APROBAR"},
+                    )
+                ).status_code == 403
+                assert (
+                    await client.get("/v1/analytics/finops", headers=hdr_taller)
+                ).status_code == 403
+
+                # Tenant B no ve siniestros de Tenant A (404) ni sus métricas FinOps
+                assert (
+                    await client.post(
+                        f"/v1/claims/{CASE_1_ID}/settlement/calculate",
+                        headers=hdr_b,
+                    )
+                ).status_code == 404
+
+                r_fin_b = await client.get("/v1/analytics/finops", headers=hdr_b)
+                assert r_fin_b.status_code == 200, r_fin_b.text
+                fin_b = r_fin_b.json()
+                assert fin_b["total_claims"] == 0
+                assert fin_b["ai_analyses_count"] == 0
+                assert fin_b["total_ahorro_sobreprecio_ars"] == "0.00"
+    finally:
+        async with admin_factory() as cleanup_session, cleanup_session.begin():
+            await set_tenant_context(cleanup_session, tenant_b_id)
+            await cleanup_session.execute(delete(User).where(User.id == user_b_id))
+            await cleanup_session.execute(delete(Tenant).where(Tenant.id == tenant_b_id))
+            await cleanup_session.execute(
+                text(f"REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM {role_name}")
+            )
+            await cleanup_session.execute(
+                text(f"REVOKE USAGE ON SCHEMA public FROM {role_name}")
+            )
+            await cleanup_session.execute(text(f"DROP ROLE IF EXISTS {role_name}"))
+        await admin_engine.dispose()
+
+
+async def test_finops_analytics_metrics_and_redis_offline_fallback() -> None:
+    """Valida métricas Decimal de GET /v1/analytics/finops y resiliencia ante caída Redis."""
+    engine = create_db_engine()
+    session_factory = create_session_factory(engine)
+    await seed_demo_data(session_factory)
+    app = _make_test_app()
+
+    try:
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                hdr_perito = await _login(client, "perito@visioperitaje.ar", "Perito2026!")
+
+                r_ok = await client.get("/v1/analytics/finops", headers=hdr_perito)
+                assert r_ok.status_code == 200, r_ok.text
+                data = r_ok.json()
+                assert data["total_claims"] >= 4
+                assert Decimal(data["total_ahorro_sobreprecio_ars"]) >= Decimal("3385000.00")
+                assert Decimal(data["total_baremo_cesvi_ars"]) >= Decimal("9615000.00")
+                assert Decimal(data["max_cosine_similarity_observed"]) >= Decimal("0.9600")
+                assert data["fraud_alerts_count"] >= 1
+                assert data["exif_alerts_count"] >= 1
+                assert data["total_loss_claims_count"] >= 1
+                assert len(data["tier_breakdown"]) >= 1
+                assert "VERDE" in data["sla_art56_summary"]
+
+                # Simular Redis caído en app.state
+                original_redis = app.state.redis_client
+                app.state.redis_client = _BrokenRedis()
+                try:
+                    r_fallback = await client.get("/v1/analytics/finops", headers=hdr_perito)
+                    assert r_fallback.status_code == 200, r_fallback.text
+                    fb = r_fallback.json()
+                    assert fb["circuit_breaker_state"] in ("CLOSED", "OPEN")
+                    assert fb["dlq_vlm_failed_count"] >= 0
+                finally:
+                    app.state.redis_client = original_redis
+    finally:
+        await engine.dispose()
