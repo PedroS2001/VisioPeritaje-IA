@@ -60,7 +60,8 @@ export function AdjusterConsolePage({
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
   const [error, setError] = useState<ApiClientError | null>(null);
-  const controllerRef = useRef<AbortController | null>(null);
+  const loadControllerRef = useRef<AbortController | null>(null);
+  const analyzeControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (initialClaimId) {
@@ -98,22 +99,22 @@ export function AdjusterConsolePage({
       setIsLoading(false);
       return;
     }
-    controllerRef.current?.abort();
+    loadControllerRef.current?.abort();
     const controller = new AbortController();
-    controllerRef.current = controller;
+    loadControllerRef.current = controller;
 
     setIsLoading(true);
     setError(null);
 
     try {
       const res = await getClaimDetail(claimId, controller.signal);
-      if (controllerRef.current === controller) {
+      if (loadControllerRef.current === controller) {
         setClaimDetail(res.data);
         setLiveSettlement(null);
         setSelectedPieceCode(null);
       }
     } catch (err) {
-      if (controllerRef.current === controller) {
+      if (loadControllerRef.current === controller) {
         setError(
           err instanceof ApiClientError
             ? err
@@ -121,19 +122,25 @@ export function AdjusterConsolePage({
         );
       }
     } finally {
-      if (controllerRef.current === controller) {
+      if (loadControllerRef.current === controller) {
         setIsLoading(false);
-        controllerRef.current = null;
+        loadControllerRef.current = null;
       }
     }
   }, []);
 
   useEffect(() => {
+    analyzeControllerRef.current?.abort();
+    analyzeControllerRef.current = null;
+    setIsAnalyzing(false);
+    setLatestVlmTelemetry(null);
+
     if (activeClaimId) {
       void loadDetail(activeClaimId);
     }
     return () => {
-      controllerRef.current?.abort();
+      loadControllerRef.current?.abort();
+      analyzeControllerRef.current?.abort();
     };
   }, [activeClaimId, loadDetail]);
 
@@ -141,9 +148,9 @@ export function AdjusterConsolePage({
     if (!claimDetail) {
       return;
     }
-    controllerRef.current?.abort();
+    analyzeControllerRef.current?.abort();
     const controller = new AbortController();
-    controllerRef.current = controller;
+    analyzeControllerRef.current = controller;
 
     setIsAnalyzing(true);
     setError(null);
@@ -154,12 +161,13 @@ export function AdjusterConsolePage({
         { include_budget_context: true, prefer_failover: true },
         controller.signal,
       );
-      if (controllerRef.current === controller) {
-        setLatestVlmTelemetry(vlmRes.data);
+      if (analyzeControllerRef.current !== controller) {
+        return;
       }
+      setLatestVlmTelemetry(vlmRes.data);
       await loadDetail(claimDetail.id);
     } catch (err) {
-      if (controllerRef.current === controller) {
+      if (analyzeControllerRef.current === controller) {
         setError(
           err instanceof ApiClientError
             ? err
@@ -167,9 +175,9 @@ export function AdjusterConsolePage({
         );
       }
     } finally {
-      if (controllerRef.current === controller) {
+      if (analyzeControllerRef.current === controller) {
         setIsAnalyzing(false);
-        controllerRef.current = null;
+        analyzeControllerRef.current = null;
       }
     }
   };
@@ -264,7 +272,10 @@ export function AdjusterConsolePage({
           {isLoading || isAnalyzing ? (
             <button
               type="button"
-              onClick={() => controllerRef.current?.abort()}
+              onClick={() => {
+                loadControllerRef.current?.abort();
+                analyzeControllerRef.current?.abort();
+              }}
               className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-200"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
