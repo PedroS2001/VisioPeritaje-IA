@@ -75,8 +75,8 @@ class Settings(BaseSettings):
     # --- VLM Local-Ready & FinOps ---
     llm_backend: str = "mock"
     gemini_api_key: str = ""
-    gemini_model_tier1: str = "gemini-2.5-flash"
-    gemini_model_tier2: str = "gemini-2.5-pro"
+    gemini_model_tier1: str = "gemini-3-flash-preview"
+    gemini_model_tier2: str = "gemini-3-flash-preview"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5vl:7b"
     vlm_connect_timeout_ms: int = 2000

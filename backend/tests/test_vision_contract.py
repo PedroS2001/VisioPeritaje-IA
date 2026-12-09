@@ -69,7 +69,7 @@ def _valid_vision_response_payload() -> dict:
         "ai_execution_telemetry": {
             "vlm_backend": "gemini",
             "vlm_model_tier": VlmModelTier.TIER_1_FLASH_V25,
-            "vlm_model_name": "gemini-2.5-flash",
+            "vlm_model_name": "gemini-3-flash-preview",
             "latency_ms": 1420,
             "tokens_usage": {
                 "prompt_tokens": 1850,

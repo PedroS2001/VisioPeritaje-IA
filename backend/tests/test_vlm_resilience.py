@@ -84,7 +84,7 @@ class _ScriptedVLMProvider(VLMProviderInterface):
         self,
         *,
         backend_name: str = "gemini",
-        model_name: str = "gemini-2.5-flash",
+        model_name: str = "gemini-3-flash-preview",
         outcomes: Sequence[Exception | Literal["delegate_mock"]] = (),
         fixed_cost_usd: Decimal | None = None,
         repeat_last: bool = False,
@@ -608,7 +608,7 @@ async def test_retry_429_backoff_succeeds_on_third_attempt(tmp_path: Path) -> No
 
     provider_429 = _ScriptedVLMProvider(
         backend_name=backend,
-        model_name="gemini-2.5-flash",
+        model_name="gemini-3-flash-preview",
         outcomes=[
             VLMRateLimitError("HTTP 429 intento 1", retry_after_seconds=0.1),
             VLMRateLimitError("HTTP 429 intento 2", retry_after_seconds=0.2),
@@ -728,7 +728,7 @@ async def test_circuit_breaker_5_failures_opens_redis_and_6th_enqueues_dlq(
 
     failing_provider = _ScriptedVLMProvider(
         backend_name=backend,
-        model_name="gemini-2.5-flash",
+        model_name="gemini-3-flash-preview",
         outcomes=[VLMUpstreamServerError("Servicio VLM no disponible 503", status_code=503)],
         repeat_last=True,
         settings=test_settings,
@@ -1011,7 +1011,7 @@ async def test_finops_budget_downgrades_tier2_to_tier1_and_blocks_at_0025_usd(
 
     recording_provider = _ScriptedVLMProvider(
         backend_name=backend,
-        model_name="gemini-2.5-flash",
+        model_name="gemini-3-flash-preview",
         outcomes=["delegate_mock"],
         fixed_cost_usd=Decimal("0.007000"),
         repeat_last=True,
@@ -1080,7 +1080,7 @@ async def test_finops_budget_downgrades_tier2_to_tier1_and_blocks_at_0025_usd(
                             siniestro_id=UUID(claim_id),
                             vlm_backend=backend,
                             vlm_model_tier=VlmModelTier.TIER_1_FLASH_V25.value,
-                            vlm_model_name="gemini-2.5-flash",
+                            vlm_model_name="gemini-3-flash-preview",
                             latency_ms=800,
                             prompt_tokens=1000,
                             completion_tokens=200,
@@ -1692,7 +1692,7 @@ async def test_finops_daily_budget_reads_postgres_when_redis_empty_and_uses_int_
                             siniestro_id=UUID(c1_id),
                             vlm_backend=backend,
                             vlm_model_tier=VlmModelTier.TIER_1_FLASH_V25.value,
-                            vlm_model_name="gemini-2.5-flash",
+                            vlm_model_name="gemini-3-flash-preview",
                             latency_ms=500,
                             prompt_tokens=100,
                             completion_tokens=50,

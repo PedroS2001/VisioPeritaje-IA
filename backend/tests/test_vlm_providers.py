@@ -182,8 +182,8 @@ async def test_gemini_tier1_and_tier2_structured_output_and_cost() -> None:
     settings = Settings(
         llm_backend="gemini",
         gemini_api_key="test-gemini-key",
-        gemini_model_tier1="gemini-2.5-flash",
-        gemini_model_tier2="gemini-2.5-pro",
+        gemini_model_tier1="gemini-3-flash-preview",
+        gemini_model_tier2="gemini-3-flash-preview",
     )
     provider = GeminiVLMProvider(settings=settings, transport=httpx.MockTransport(handler))
 
@@ -192,7 +192,7 @@ async def test_gemini_tier1_and_tier2_structured_output_and_cost() -> None:
     res_t1 = await provider.analyze_damage(req_t1_input)
     assert res_t1.vlm_backend == "gemini"
     assert res_t1.vlm_model_tier == VlmModelTier.TIER_1_FLASH_V25
-    assert res_t1.vlm_model_name == "gemini-2.5-flash"
+    assert res_t1.vlm_model_name == "gemini-3-flash-preview"
     # Flash: (2000 * 0.30 + 500 * 2.50) / 1_000_000 = (600 + 1250) / 1_000_000 = 0.001850
     assert res_t1.estimated_cost_usd == Decimal("0.001850")
     assert res_t1.tokens_usage.prompt_tokens == 2000
@@ -201,7 +201,7 @@ async def test_gemini_tier1_and_tier2_structured_output_and_cost() -> None:
     assert len(res_t1.perception.detected_damages) == 1
 
     req_t1 = captured_requests[0]
-    assert req_t1.url.path.endswith("/v1beta/models/gemini-2.5-flash:generateContent")
+    assert req_t1.url.path.endswith("/v1beta/models/gemini-3-flash-preview:generateContent")
     assert "key=" not in str(req_t1.url)
     assert "test-gemini-key" not in str(req_t1.url)
     assert req_t1.headers["x-goog-api-key"] == "test-gemini-key"
@@ -226,10 +226,12 @@ async def test_gemini_tier1_and_tier2_structured_output_and_cost() -> None:
 
     res_t2 = await provider.analyze_damage(_sample_request(tier="TIER_2"))
     assert res_t2.vlm_model_tier == VlmModelTier.TIER_2_PRO_V25
-    assert res_t2.vlm_model_name == "gemini-2.5-pro"
+    assert res_t2.vlm_model_name == "gemini-3-flash-preview"
     # Pro: (2000 * 1.25 + 500 * 10.00) / 1_000_000 = (2500 + 5000) / 1_000_000 = 0.007500
     assert res_t2.estimated_cost_usd == Decimal("0.007500")
-    assert captured_requests[1].url.path.endswith("/v1beta/models/gemini-2.5-pro:generateContent")
+    assert captured_requests[1].url.path.endswith(
+        "/v1beta/models/gemini-3-flash-preview:generateContent"
+    )
 
 
 async def test_gemini_counts_thoughts_tokens_in_completion_and_cost() -> None:

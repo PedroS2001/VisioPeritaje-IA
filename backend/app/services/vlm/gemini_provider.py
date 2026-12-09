@@ -89,7 +89,7 @@ _GEMINI_RESPONSE_SCHEMA: dict[str, Any] = {
 
 
 class GeminiVLMProvider(VLMProviderInterface):
-    """Proveedor VLM en la nube usando Gemini 2.5 Flash (Tier 1) y Pro (Tier 2)."""
+    """Proveedor VLM cloud usando Google Gemini (gemini-3-flash-preview por defecto)."""
 
     def __init__(
         self,
