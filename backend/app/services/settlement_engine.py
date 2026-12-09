@@ -9,22 +9,39 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import status
+from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
+from app.core.config import Settings, get_settings
+from app.models.ai_assessment import DictamenPericialIA
+from app.models.catalog import BaremoCesvi, CatalogoRepuestosVin
+from app.models.claim import PresupuestoTaller, Siniestro
 from app.models.enums import (
     FranquiciaTipo,
     ItemAuditStatus,
     LiquidacionEstado,
     PhysicalSeverity,
     PieceCode,
+    PolizaEstado,
     SiniestroEstado,
     TechnicalAction,
+    UserRole,
 )
+from app.models.identity import User
+from app.models.policy import Poliza, Vehiculo
+from app.models.settlement import AuditLog, LiquidacionOficial
 from app.schemas.settlement import (
+    SettlementAdjustRequest,
     SettlementAuditLineItem,
+    SettlementCalculateRequest,
     SettlementItemAdjustmentInput,
+    SettlementResponse,
+    SettlementSignOffRequest,
     SignOffDecision,
     SlaArt56StatusResponse,
     SlaSemaphoreStatus,
@@ -875,3 +892,715 @@ def build_erp_payload(
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     payload["sha256_integrity"] = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     return payload
+
+
+def _extract_preexisting_pieces(vehiculo: Vehiculo) -> frozenset[PieceCode]:
+    """Extrae códigos de piezas con daños preexistentes desde la inspección previa de póliza."""
+    codes: set[PieceCode] = set()
+    for foto in vehiculo.fotos_inspeccion_previa:
+        for entry in foto.danos_preexistentes_json or []:
+            if not isinstance(entry, dict):
+                continue
+            raw_code = entry.get("piece_id") or entry.get("codigo_pieza")
+            if not raw_code:
+                continue
+            try:
+                codes.add(PieceCode(str(raw_code)))
+            except ValueError:
+                continue
+    return frozenset(codes)
+
+
+def _settlement_snapshot(liq: LiquidacionOficial, siniestro: Siniestro) -> dict[str, Any]:
+    """Serializa el estado financiero de una liquidación para trazabilidad en AuditLog."""
+    return {
+        "siniestro_id": str(siniestro.id),
+        "estado_siniestro": siniestro.estado,
+        "reserva_economica_acid": str(quantize_money(siniestro.reserva_economica_acid)),
+        "liquidacion_id": str(liq.id),
+        "estado_liquidacion": liq.estado,
+        "total_presupuesto_taller": str(quantize_money(liq.total_presupuesto_taller)),
+        "total_baremo_cesvi": str(quantize_money(liq.total_baremo_cesvi)),
+        "ahorro_sobreprecio_detectado": str(quantize_money(liq.ahorro_sobreprecio_detectado)),
+        "monto_franquicia_aplicada": str(quantize_money(liq.monto_franquicia_aplicada)),
+        "monto_a_indemnizar_neto": str(quantize_money(liq.monto_a_indemnizar_neto)),
+        "ratio_destruccion_total_pct": str(quantize_money(liq.ratio_destruccion_total_pct)),
+        "es_destruccion_total": liq.es_destruccion_total,
+        "bloqueada_por_fraude": liq.bloqueada_por_fraude,
+        "desglose_auditoria_json": list(liq.desglose_auditoria_json or []),
+    }
+
+
+def _parse_audit_lines_from_json(
+    raw_items: Sequence[dict[str, Any]] | None,
+) -> list[SettlementAuditLineItem]:
+    """Valida renglones JSONB hacia SettlementAuditLineItem tolerando filas seed resumidas."""
+    parsed: list[SettlementAuditLineItem] = []
+    for raw in raw_items or []:
+        if not isinstance(raw, dict):
+            continue
+        try:
+            parsed.append(SettlementAuditLineItem.model_validate(raw))
+            continue
+        except ValidationError:
+            pass
+
+        piece = PieceCode(str(raw["codigo_pieza"]))
+        audit_status = ItemAuditStatus(str(raw.get("status", ItemAuditStatus.APROBADO_BAREMO)))
+        cotizado = quantize_money(Decimal(str(raw.get("cotizado_ars", "0.00"))))
+        homologado = quantize_money(Decimal(str(raw.get("homologado_ars", "0.00"))))
+        parsed.append(
+            SettlementAuditLineItem(
+                codigo_pieza=piece,
+                display_name=PIECE_DISPLAY_NAMES.get(piece, piece.value),
+                status=audit_status,
+                accion_cotizada=None,
+                accion_oficial=None,
+                severidad_fisica=None,
+                horas_chapa_cotizadas=ZERO_ARS,
+                horas_chapa_baremo=ZERO_ARS,
+                panos_pintura_cotizados=ZERO_ARS,
+                panos_pintura_baremo=ZERO_ARS,
+                costo_repuesto_cotizado=ZERO_ARS,
+                costo_repuesto_oem_ars=ZERO_ARS,
+                numero_parte_oem=None,
+                costo_mano_obra_baremo_ars=homologado,
+                cotizado_ars=cotizado,
+                homologado_ars=homologado,
+                desvio_ars=quantize_money(cotizado - homologado),
+                presente_en_inspeccion_previa=(
+                    audit_status == ItemAuditStatus.EXCLUIDO_PREEXISTENCIA
+                ),
+                ajuste_manual_aplicado=False,
+                nota=str(raw.get("nota", "Renglón migrado desde liquidación previa.")),
+            )
+        )
+    return parsed
+
+
+def _to_settlement_response(
+    *,
+    liq: LiquidacionOficial,
+    siniestro: Siniestro,
+    poliza: Poliza,
+    audit_lines: Sequence[SettlementAuditLineItem],
+    audit_log_id: UUID | None = None,
+) -> SettlementResponse:
+    """Construye la respuesta pública SettlementResponse desde entidades persistidas."""
+    return SettlementResponse(
+        id=liq.id,
+        siniestro_id=siniestro.id,
+        numero_siniestro=siniestro.numero_siniestro,
+        estado_siniestro=SiniestroEstado(siniestro.estado),
+        estado_liquidacion=LiquidacionEstado(liq.estado),
+        dictamen_ia_id=liq.dictamen_ia_id,
+        presupuesto_taller_id=liq.presupuesto_taller_id,
+        total_presupuesto_taller=liq.total_presupuesto_taller,
+        total_baremo_cesvi=liq.total_baremo_cesvi,
+        ahorro_sobreprecio_detectado=liq.ahorro_sobreprecio_detectado,
+        tipo_franquicia=FranquiciaTipo(poliza.tipo_franquicia),
+        valor_franquicia_poliza=poliza.valor_franquicia,
+        monto_franquicia_aplicada=liq.monto_franquicia_aplicada,
+        monto_a_indemnizar_neto=liq.monto_a_indemnizar_neto,
+        suma_asegurada_referencia=liq.suma_asegurada_referencia,
+        ratio_destruccion_total_pct=liq.ratio_destruccion_total_pct,
+        es_destruccion_total=liq.es_destruccion_total,
+        bloqueada_por_fraude=liq.bloqueada_por_fraude,
+        twin_claim_id=siniestro.twin_claim_id,
+        sla_art56=evaluate_sla_art56(
+            siniestro.fecha_denuncia,
+            siniestro.sla_vencimiento_art56,
+        ),
+        desglose_auditoria=list(audit_lines),
+        aprobado_por_user_id=liq.aprobado_por_user_id,
+        aprobado_en=liq.aprobado_en,
+        erp_payload_json=liq.erp_payload_json,
+        audit_log_id=audit_log_id,
+    )
+
+
+async def _load_locked_claim(
+    db: AsyncSession,
+    *,
+    claim_id: UUID,
+    tenant_id: UUID,
+) -> tuple[Siniestro, Vehiculo, Poliza]:
+    """Bloquea el siniestro con SELECT ... FOR UPDATE y carga su vehículo y póliza."""
+    claim_stmt = (
+        select(Siniestro)
+        .where(Siniestro.id == claim_id, Siniestro.tenant_id == tenant_id)
+        .with_for_update()
+    )
+    siniestro = (await db.execute(claim_stmt)).scalar_one_or_none()
+    if siniestro is None:
+        raise SettlementNotFoundError("Siniestro no encontrado dentro del tenant activo.")
+
+    veh_stmt = (
+        select(Vehiculo)
+        .options(
+            selectinload(Vehiculo.poliza),
+            selectinload(Vehiculo.fotos_inspeccion_previa),
+        )
+        .where(
+            Vehiculo.id == siniestro.vehiculo_id,
+            Vehiculo.tenant_id == tenant_id,
+        )
+    )
+    vehiculo = (await db.execute(veh_stmt)).scalar_one_or_none()
+    if vehiculo is None or vehiculo.poliza is None:
+        raise SettlementValidationError(
+            "El siniestro no posee vehículo o póliza asociada para liquidar."
+        )
+    return siniestro, vehiculo, vehiculo.poliza
+
+
+async def calculate_and_persist_settlement(
+    db: AsyncSession,
+    *,
+    claim_id: UUID,
+    current_user: User,
+    request_body: SettlementCalculateRequest | None = None,
+    settings: Settings | None = None,
+    request_id: str | None = None,
+    ip_origen: str | None = None,
+) -> SettlementResponse:
+    """Ejecuta el cálculo determinístico CESVI/VIN y persiste LiquidacionOficial + AuditLog."""
+    cfg = settings or get_settings()
+    tenant_id = current_user.tenant_id
+    siniestro, vehiculo, poliza = await _load_locked_claim(
+        db,
+        claim_id=claim_id,
+        tenant_id=tenant_id,
+    )
+
+    if siniestro.estado in {
+        SiniestroEstado.LIQUIDADO_OFICIAL.value,
+        SiniestroEstado.RECHAZADO.value,
+    }:
+        raise SettlementConflictError(
+            f"No se puede recalcular un siniestro en estado '{siniestro.estado}'."
+        )
+
+    existing_liq = (
+        await db.execute(
+            select(LiquidacionOficial).where(
+                LiquidacionOficial.siniestro_id == claim_id,
+                LiquidacionOficial.tenant_id == tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing_liq is not None and existing_liq.estado in {
+        LiquidacionEstado.APROBADA_OFICIAL.value,
+        LiquidacionEstado.RECHAZADA.value,
+    }:
+        raise SettlementConflictError(
+            f"La liquidación oficial ya se encuentra cerrada en estado '{existing_liq.estado}'."
+        )
+
+    if poliza.estado != PolizaEstado.VIGENTE.value:
+        raise SettlementValidationError(
+            f"No se puede liquidar una póliza en estado '{poliza.estado}'."
+        )
+
+    dictamen_stmt = (
+        select(DictamenPericialIA)
+        .options(selectinload(DictamenPericialIA.detecciones))
+        .where(
+            DictamenPericialIA.siniestro_id == claim_id,
+            DictamenPericialIA.tenant_id == tenant_id,
+        )
+    )
+    if request_body is not None and request_body.dictamen_ia_id is not None:
+        dictamen_stmt = dictamen_stmt.where(DictamenPericialIA.id == request_body.dictamen_ia_id)
+    else:
+        dictamen_stmt = dictamen_stmt.order_by(
+            DictamenPericialIA.created_at.desc(),
+            DictamenPericialIA.id.desc(),
+        )
+    dictamen = (await db.execute(dictamen_stmt)).scalars().first()
+    if (
+        request_body is not None
+        and request_body.dictamen_ia_id is not None
+        and dictamen is None
+    ):
+        raise SettlementNotFoundError("El dictamen IA indicado no existe para este siniestro.")
+    if dictamen is None and not siniestro.flag_sospecha_fraude:
+        raise SettlementValidationError(
+            "El siniestro debe contar con un dictamen pericial IA antes de liquidar."
+        )
+
+    presup_stmt = (
+        select(PresupuestoTaller)
+        .options(selectinload(PresupuestoTaller.items))
+        .where(
+            PresupuestoTaller.siniestro_id == claim_id,
+            PresupuestoTaller.tenant_id == tenant_id,
+        )
+    )
+    if request_body is not None and request_body.presupuesto_taller_id is not None:
+        presup_stmt = presup_stmt.where(PresupuestoTaller.id == request_body.presupuesto_taller_id)
+    else:
+        presup_stmt = presup_stmt.order_by(
+            PresupuestoTaller.created_at.desc(),
+            PresupuestoTaller.id.desc(),
+        )
+    presupuesto = (await db.execute(presup_stmt)).scalars().first()
+    if (
+        request_body is not None
+        and request_body.presupuesto_taller_id is not None
+        and presupuesto is None
+    ):
+        raise SettlementNotFoundError("El presupuesto de taller indicado no existe.")
+
+    baremo_rows = (
+        (
+            await db.execute(
+                select(BaremoCesvi).where(
+                    BaremoCesvi.tenant_id == tenant_id,
+                    BaremoCesvi.vigente.is_(True),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    baremo_by_key: dict[tuple[PieceCode, PhysicalSeverity], BaremoRuleInput] = {
+        (PieceCode(row.codigo_pieza), PhysicalSeverity(row.severidad_dano)): BaremoRuleInput(
+            codigo_pieza=PieceCode(row.codigo_pieza),
+            severidad_dano=PhysicalSeverity(row.severidad_dano),
+            accion_oficial=TechnicalAction(row.accion_oficial),
+            horas_chapa_baremo=row.horas_chapa_baremo,
+            panos_pintura_baremo=row.panos_pintura_baremo,
+            tarifa_hora_chapa_ars=row.tarifa_hora_chapa_ars,
+            tarifa_pano_pintura_ars=row.tarifa_pano_pintura_ars,
+        )
+        for row in baremo_rows
+    }
+
+    vin_prefix = vehiculo.vin[:8]
+    vin_rows = (
+        (
+            await db.execute(
+                select(CatalogoRepuestosVin).where(
+                    CatalogoRepuestosVin.tenant_id == tenant_id,
+                    CatalogoRepuestosVin.vin_prefijo_wmi_vds == vin_prefix,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    vin_parts_by_piece: dict[PieceCode, VinPartInput] = {
+        PieceCode(row.codigo_pieza): VinPartInput(
+            codigo_pieza=PieceCode(row.codigo_pieza),
+            numero_parte_oem=row.numero_parte_oem,
+            descripcion_oem=row.descripcion_oem,
+            precio_lista_oem_ars=row.precio_lista_oem_ars,
+        )
+        for row in vin_rows
+    }
+
+    detections = (
+        [
+            DetectionInput(
+                codigo_pieza=PieceCode(det.codigo_pieza),
+                severidad_fisica=PhysicalSeverity(det.severidad_fisica),
+                accion_tecnica_prescrita=TechnicalAction(det.accion_tecnica_prescrita),
+                requiere_reemplazo=det.requiere_reemplazo,
+                presente_en_inspeccion_previa=det.presente_en_inspeccion_previa,
+                display_name=det.display_name,
+            )
+            for det in dictamen.detecciones
+        ]
+        if dictamen is not None
+        else []
+    )
+    budget_items = (
+        [
+            BudgetItemInput(
+                codigo_pieza=PieceCode(item.codigo_pieza),
+                descripcion_taller=item.descripcion_taller,
+                accion_cotizada=TechnicalAction(item.accion_cotizada),
+                horas_chapa_cotizadas=item.horas_chapa_cotizadas,
+                panos_pintura_cotizados=item.panos_pintura_cotizados,
+                costo_repuesto_cotizado=item.costo_repuesto_cotizado,
+                costo_mano_obra_cotizado=item.costo_mano_obra_cotizado,
+                subtotal_item_cotizado=item.subtotal_item_cotizado,
+            )
+            for item in presupuesto.items
+        ]
+        if presupuesto is not None
+        else []
+    )
+
+    max_cosine = dictamen.max_cosine_similarity if dictamen is not None else Decimal("0.0000")
+    fraud_flag = bool(
+        siniestro.flag_sospecha_fraude or (dictamen is not None and dictamen.duplicate_detected)
+    )
+    twin_claim_id = siniestro.twin_claim_id or (
+        dictamen.twin_claim_id if dictamen is not None else None
+    )
+
+    computation = compute_deterministic_settlement(
+        SettlementComputationInput(
+            policy=PolicyTermsInput(
+                suma_asegurada=poliza.suma_asegurada,
+                tipo_franquicia=FranquiciaTipo(poliza.tipo_franquicia),
+                valor_franquicia=poliza.valor_franquicia,
+            ),
+            detections=detections,
+            budget_items=budget_items,
+            baremo_by_key=baremo_by_key,
+            vin_parts_by_piece=vin_parts_by_piece,
+            preexisting_piece_codes=_extract_preexisting_pieces(vehiculo),
+            flag_sospecha_fraude=fraud_flag,
+            max_cosine_similarity=max_cosine,
+            fraud_cosine_threshold=Decimal(str(cfg.fraud_cosine_threshold)),
+            twin_claim_id=twin_claim_id,
+        )
+    )
+
+    prev_snapshot = (
+        _settlement_snapshot(existing_liq, siniestro) if existing_liq is not None else None
+    )
+    serialized_desglose = [line.model_dump(mode="json") for line in computation.desglose_auditoria]
+
+    if existing_liq is None:
+        liq = LiquidacionOficial(
+            id=uuid4(),
+            tenant_id=tenant_id,
+            siniestro_id=claim_id,
+            dictamen_ia_id=dictamen.id if dictamen is not None else None,
+            presupuesto_taller_id=presupuesto.id if presupuesto is not None else None,
+            estado=computation.estado_liquidacion.value,
+            total_presupuesto_taller=computation.total_presupuesto_taller,
+            total_baremo_cesvi=computation.total_baremo_cesvi,
+            ahorro_sobreprecio_detectado=computation.ahorro_sobreprecio_detectado,
+            monto_franquicia_aplicada=computation.monto_franquicia_aplicada,
+            monto_a_indemnizar_neto=computation.monto_a_indemnizar_neto,
+            suma_asegurada_referencia=computation.suma_asegurada_referencia,
+            ratio_destruccion_total_pct=computation.ratio_destruccion_total_pct,
+            es_destruccion_total=computation.es_destruccion_total,
+            bloqueada_por_fraude=computation.bloqueada_por_fraude,
+            desglose_auditoria_json=serialized_desglose,
+        )
+        db.add(liq)
+    else:
+        liq = existing_liq
+        liq.dictamen_ia_id = dictamen.id if dictamen is not None else None
+        liq.presupuesto_taller_id = presupuesto.id if presupuesto is not None else None
+        liq.estado = computation.estado_liquidacion.value
+        liq.total_presupuesto_taller = computation.total_presupuesto_taller
+        liq.total_baremo_cesvi = computation.total_baremo_cesvi
+        liq.ahorro_sobreprecio_detectado = computation.ahorro_sobreprecio_detectado
+        liq.monto_franquicia_aplicada = computation.monto_franquicia_aplicada
+        liq.monto_a_indemnizar_neto = computation.monto_a_indemnizar_neto
+        liq.suma_asegurada_referencia = computation.suma_asegurada_referencia
+        liq.ratio_destruccion_total_pct = computation.ratio_destruccion_total_pct
+        liq.es_destruccion_total = computation.es_destruccion_total
+        liq.bloqueada_por_fraude = computation.bloqueada_por_fraude
+        liq.desglose_auditoria_json = serialized_desglose
+        liq.aprobado_por_user_id = None
+        liq.aprobado_en = None
+        liq.erp_payload_json = None
+
+    siniestro.estado = computation.estado_siniestro.value
+    siniestro.reserva_economica_acid = computation.monto_a_indemnizar_neto
+    siniestro.flag_destruccion_total = computation.es_destruccion_total
+    siniestro.flag_sospecha_fraude = computation.bloqueada_por_fraude
+    if twin_claim_id is not None and siniestro.twin_claim_id is None:
+        siniestro.twin_claim_id = twin_claim_id
+
+    await db.flush()
+
+    audit_entry = AuditLog(
+        id=uuid4(),
+        tenant_id=tenant_id,
+        user_id=current_user.id,
+        siniestro_id=siniestro.id,
+        entidad="liquidaciones_oficiales",
+        entidad_id=str(liq.id),
+        accion="SETTLEMENT_CALCULATE",
+        motivo="Cálculo determinístico CESVI/VIN/Franquicia/DT 80%.",
+        valores_anteriores_json=prev_snapshot,
+        valores_nuevos_json=_settlement_snapshot(liq, siniestro),
+        request_id=request_id,
+        ip_origen=ip_origen,
+    )
+    db.add(audit_entry)
+    await db.flush()
+
+    return _to_settlement_response(
+        liq=liq,
+        siniestro=siniestro,
+        poliza=poliza,
+        audit_lines=computation.desglose_auditoria,
+        audit_log_id=audit_entry.id,
+    )
+
+
+async def adjust_settlement_with_audit(
+    db: AsyncSession,
+    *,
+    claim_id: UUID,
+    current_user: User,
+    payload: SettlementAdjustRequest,
+    request_id: str | None = None,
+    ip_origen: str | None = None,
+) -> SettlementResponse:
+    """Aplica ajustes manuales auditados sobre horas/paños/repuestos y persiste en AuditLog."""
+    tenant_id = current_user.tenant_id
+    siniestro, _vehiculo, poliza = await _load_locked_claim(
+        db,
+        claim_id=claim_id,
+        tenant_id=tenant_id,
+    )
+
+    liq = (
+        await db.execute(
+            select(LiquidacionOficial).where(
+                LiquidacionOficial.siniestro_id == claim_id,
+                LiquidacionOficial.tenant_id == tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if liq is None:
+        raise SettlementNotFoundError(
+            "El siniestro aún no posee una liquidación calculada para ajustar."
+        )
+
+    if (
+        liq.bloqueada_por_fraude
+        or siniestro.flag_sospecha_fraude
+        or liq.estado
+        in {
+            LiquidacionEstado.APROBADA_OFICIAL.value,
+            LiquidacionEstado.RECHAZADA.value,
+            LiquidacionEstado.BLOQUEADA_ANTIFRAUDE.value,
+        }
+    ):
+        raise SettlementConflictError(
+            f"No es posible ajustar manualmente una liquidación en estado '{liq.estado}'."
+        )
+
+    baremo_ref = (
+        (
+            await db.execute(
+                select(BaremoCesvi)
+                .where(
+                    BaremoCesvi.tenant_id == tenant_id,
+                    BaremoCesvi.vigente.is_(True),
+                )
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+    if baremo_ref is None:
+        raise SettlementValidationError(
+            "No existen tarifas vigentes en baremo_cesvi para recalcular el ajuste manual."
+        )
+
+    prev_snapshot = _settlement_snapshot(liq, siniestro)
+    current_lines = _parse_audit_lines_from_json(liq.desglose_auditoria_json)
+    recalculated = apply_manual_adjustments(
+        current_lines=current_lines,
+        ajustes=payload.ajustes,
+        policy=PolicyTermsInput(
+            suma_asegurada=poliza.suma_asegurada,
+            tipo_franquicia=FranquiciaTipo(poliza.tipo_franquicia),
+            valor_franquicia=poliza.valor_franquicia,
+        ),
+        tarifa_hora_chapa_ars=baremo_ref.tarifa_hora_chapa_ars,
+        tarifa_pano_pintura_ars=baremo_ref.tarifa_pano_pintura_ars,
+        total_presupuesto_taller=liq.total_presupuesto_taller,
+    )
+
+    liq.estado = recalculated.estado_liquidacion.value
+    liq.total_baremo_cesvi = recalculated.total_baremo_cesvi
+    liq.ahorro_sobreprecio_detectado = recalculated.ahorro_sobreprecio_detectado
+    liq.monto_franquicia_aplicada = recalculated.monto_franquicia_aplicada
+    liq.monto_a_indemnizar_neto = recalculated.monto_a_indemnizar_neto
+    liq.ratio_destruccion_total_pct = recalculated.ratio_destruccion_total_pct
+    liq.es_destruccion_total = recalculated.es_destruccion_total
+    liq.desglose_auditoria_json = [
+        line.model_dump(mode="json") for line in recalculated.desglose_auditoria
+    ]
+
+    siniestro.estado = recalculated.estado_siniestro.value
+    siniestro.reserva_economica_acid = recalculated.monto_a_indemnizar_neto
+    siniestro.flag_destruccion_total = recalculated.es_destruccion_total
+
+    await db.flush()
+
+    audit_entry = AuditLog(
+        id=uuid4(),
+        tenant_id=tenant_id,
+        user_id=current_user.id,
+        siniestro_id=siniestro.id,
+        entidad="liquidaciones_oficiales",
+        entidad_id=str(liq.id),
+        accion="SETTLEMENT_MANUAL_ADJUST",
+        motivo=payload.motivo,
+        valores_anteriores_json=prev_snapshot,
+        valores_nuevos_json=_settlement_snapshot(liq, siniestro),
+        request_id=request_id,
+        ip_origen=ip_origen,
+    )
+    db.add(audit_entry)
+    await db.flush()
+
+    return _to_settlement_response(
+        liq=liq,
+        siniestro=siniestro,
+        poliza=poliza,
+        audit_lines=recalculated.desglose_auditoria,
+        audit_log_id=audit_entry.id,
+    )
+
+
+async def sign_off_settlement_with_erp(
+    db: AsyncSession,
+    *,
+    claim_id: UUID,
+    current_user: User,
+    payload: SettlementSignOffRequest,
+    request_id: str | None = None,
+    ip_origen: str | None = None,
+) -> SettlementResponse:
+    """Ejecuta el sign-off humano final, genera payload ERP y asienta AuditLog inmutable."""
+    tenant_id = current_user.tenant_id
+    siniestro, vehiculo, poliza = await _load_locked_claim(
+        db,
+        claim_id=claim_id,
+        tenant_id=tenant_id,
+    )
+
+    liq = (
+        await db.execute(
+            select(LiquidacionOficial).where(
+                LiquidacionOficial.siniestro_id == claim_id,
+                LiquidacionOficial.tenant_id == tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if liq is None:
+        raise SettlementNotFoundError(
+            "El siniestro no posee una liquidación calculada para aprobar o rechazar."
+        )
+
+    if liq.estado in {
+        LiquidacionEstado.APROBADA_OFICIAL.value,
+        LiquidacionEstado.RECHAZADA.value,
+    } or siniestro.estado in {
+        SiniestroEstado.LIQUIDADO_OFICIAL.value,
+        SiniestroEstado.RECHAZADO.value,
+    }:
+        raise SettlementConflictError(
+            f"La liquidación ya fue resuelta definitivamente en estado '{liq.estado}'."
+        )
+
+    if liq.bloqueada_por_fraude or siniestro.flag_sospecha_fraude:
+        if payload.decision != SignOffDecision.RECHAZAR:
+            raise SettlementConflictError(
+                "Expediente bloqueado por alerta antifraude pgvector (EXC-03). "
+                "Solo puede cerrarse con decisión RECHAZAR."
+            )
+        if current_user.rol != UserRole.GERENTE_ANTIFRAUDE.value:
+            raise SettlementForbiddenError(
+                "Solo el rol GERENTE_ANTIFRAUDE puede resolver un expediente bloqueado por fraude."
+            )
+
+    if liq.es_destruccion_total and payload.decision == SignOffDecision.APROBAR:
+        raise SettlementConflictError(
+            "El siniestro supera el umbral de Destrucción Total (>= 80.00%, EXC-07). "
+            "Debe confirmarse con CONFIRMAR_DESTRUCCION_TOTAL o RECHAZAR."
+        )
+
+    if (
+        not liq.es_destruccion_total
+        and payload.decision == SignOffDecision.CONFIRMAR_DESTRUCCION_TOTAL
+    ):
+        raise SettlementValidationError(
+            "El siniestro no alcanza el umbral de Destrucción Total (>= 80.00%)."
+        )
+
+    prev_snapshot = _settlement_snapshot(liq, siniestro)
+    now_utc = datetime.now(UTC)
+
+    erp_payload = build_erp_payload(
+        liquidacion_id=liq.id,
+        siniestro_id=siniestro.id,
+        numero_siniestro=siniestro.numero_siniestro,
+        numero_poliza=poliza.numero_poliza,
+        vin=vehiculo.vin,
+        patente=vehiculo.patente,
+        decision=payload.decision,
+        total_presupuesto_taller=liq.total_presupuesto_taller,
+        total_baremo_cesvi=liq.total_baremo_cesvi,
+        ahorro_sobreprecio_detectado=liq.ahorro_sobreprecio_detectado,
+        monto_franquicia_aplicada=liq.monto_franquicia_aplicada,
+        monto_a_indemnizar_neto=liq.monto_a_indemnizar_neto,
+        suma_asegurada_referencia=liq.suma_asegurada_referencia,
+        ratio_destruccion_total_pct=liq.ratio_destruccion_total_pct,
+        es_destruccion_total=liq.es_destruccion_total,
+        bloqueada_por_fraude=liq.bloqueada_por_fraude,
+        aprobado_por_user_id=current_user.id,
+        aprobado_por_email=current_user.email,
+        aprobado_en=now_utc,
+        codigo_taller_asignado=payload.codigo_taller_asignado,
+        motivo=payload.motivo,
+    )
+
+    if payload.decision == SignOffDecision.RECHAZAR:
+        liq.estado = LiquidacionEstado.RECHAZADA.value
+        siniestro.estado = SiniestroEstado.RECHAZADO.value
+        siniestro.reserva_economica_acid = ZERO_ARS
+    elif payload.decision == SignOffDecision.CONFIRMAR_DESTRUCCION_TOTAL:
+        liq.estado = LiquidacionEstado.APROBADA_OFICIAL.value
+        siniestro.estado = SiniestroEstado.DESTRUCCION_TOTAL.value
+        siniestro.reserva_economica_acid = quantize_money(liq.monto_a_indemnizar_neto)
+    else:
+        liq.estado = LiquidacionEstado.APROBADA_OFICIAL.value
+        siniestro.estado = SiniestroEstado.LIQUIDADO_OFICIAL.value
+        siniestro.reserva_economica_acid = quantize_money(liq.monto_a_indemnizar_neto)
+
+    liq.aprobado_por_user_id = current_user.id
+    liq.aprobado_en = now_utc
+    liq.erp_payload_json = erp_payload
+
+    await db.flush()
+
+    audit_entry = AuditLog(
+        id=uuid4(),
+        tenant_id=tenant_id,
+        user_id=current_user.id,
+        siniestro_id=siniestro.id,
+        entidad="liquidaciones_oficiales",
+        entidad_id=str(liq.id),
+        accion="SETTLEMENT_SIGN_OFF",
+        motivo=payload.motivo or f"Sign-off humano: {payload.decision.value}",
+        valores_anteriores_json=prev_snapshot,
+        valores_nuevos_json={
+            **_settlement_snapshot(liq, siniestro),
+            "decision": payload.decision.value,
+            "aprobado_por_user_id": str(current_user.id),
+            "aprobado_en": now_utc.isoformat(),
+            "erp_tipo_orden": erp_payload["tipo_orden"],
+            "erp_sha256_integrity": erp_payload["sha256_integrity"],
+        },
+        request_id=request_id,
+        ip_origen=ip_origen,
+    )
+    db.add(audit_entry)
+    await db.flush()
+
+    parsed_lines = _parse_audit_lines_from_json(liq.desglose_auditoria_json)
+    return _to_settlement_response(
+        liq=liq,
+        siniestro=siniestro,
+        poliza=poliza,
+        audit_lines=parsed_lines,
+        audit_log_id=audit_entry.id,
+    )

@@ -21,6 +21,7 @@ from app.core.database import create_db_engine, create_session_factory
 from app.core.logging import configure_logging, get_request_id, request_id_ctx
 from app.services.embeddings import create_embedding_provider
 from app.services.forensics import ForensicsError, create_forensics_pipeline
+from app.services.settlement_engine import SettlementError
 from app.services.storage import create_storage_adapter
 from app.services.vlm import create_vlm_orchestrator, create_vlm_provider
 
@@ -207,6 +208,20 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             request_id=req_id,
             path=request.url.path,
             details=exc.details or None,
+        )
+
+    @application.exception_handler(SettlementError)
+    async def settlement_exception_handler(
+        request: Request,
+        exc: SettlementError,
+    ) -> JSONResponse:
+        req_id = getattr(request.state, "request_id", get_request_id())
+        return _build_error_response(
+            status_code=exc.http_status,
+            code=exc.code,
+            message=exc.message,
+            request_id=req_id,
+            path=request.url.path,
         )
 
     @application.exception_handler(RequestValidationError)
