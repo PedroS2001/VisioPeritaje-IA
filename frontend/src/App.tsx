@@ -5,6 +5,7 @@ import { AppShell, type ApiConnectionPhase } from "./components/AppShell";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { AdjusterConsolePage } from "./pages/AdjusterConsolePage";
 import { ClaimsListPage } from "./pages/ClaimsListPage";
+import { FinOpsDashboardPage } from "./pages/FinOpsDashboardPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MobileCapturePage } from "./pages/MobileCapturePage";
 import { SystemHealthPage } from "./pages/SystemHealthPage";
@@ -146,19 +147,18 @@ function AuthenticatedWorkspace() {
           onSelectClaimId={setSelectedClaimId}
           onBackToInbox={() => setActiveView("claims-inbox")}
         />
-      ) : activeView === "system-health" ? (
+      ) : activeView === "finops-dashboard" ? (
+        <FinOpsDashboardPage
+          userRole={user.rol}
+          onOpenConsole={handleOpenConsole}
+        />
+      ) : (
         <SystemHealthPage
           probe={probe}
           error={error}
           connectionPhase={connectionPhase}
           onRetry={() => void runHealthProbe()}
         />
-      ) : (
-        <section className="rounded-xl border border-slate-800 bg-[#111827] p-6 text-sm text-slate-300">
-          <p className="font-semibold text-white">
-            Módulo en construcción progresiva ({activeView})
-          </p>
-        </section>
       )}
     </AppShell>
   );
