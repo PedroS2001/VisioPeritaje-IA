@@ -3,13 +3,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiClientError, checkApiHealth } from "./api/client";
 import { AppShell, type ApiConnectionPhase } from "./components/AppShell";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { ClaimsListPage } from "./pages/ClaimsListPage";
 import { LoginPage } from "./pages/LoginPage";
 import { SystemHealthPage } from "./pages/SystemHealthPage";
 import type { AppView, HealthProbeResult } from "./types/domain";
 
 function AuthenticatedWorkspace() {
   const { user, isBootstrapping, logout } = useAuth();
-  const [activeView, setActiveView] = useState<AppView>("system-health");
+  const [activeView, setActiveView] = useState<AppView>("claims-inbox");
+  const [selectedClaimId, setSelectedClaimId] = useState<string | null>(null);
   const [probe, setProbe] = useState<HealthProbeResult | null>(null);
   const [error, setError] = useState<ApiClientError | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -61,6 +63,16 @@ function AuthenticatedWorkspace() {
     };
   }, [runHealthProbe]);
 
+  const handleOpenConsole = useCallback((claimId: string) => {
+    setSelectedClaimId(claimId);
+    setActiveView("adjuster-console");
+  }, []);
+
+  const handleOpenCapture = useCallback((claimId?: string) => {
+    setSelectedClaimId(claimId ?? null);
+    setActiveView("mobile-capture");
+  }, []);
+
   const health = probe?.data ?? null;
 
   let connectionPhase: ApiConnectionPhase = "checking";
@@ -106,14 +118,35 @@ function AuthenticatedWorkspace() {
       activeView={activeView}
       onNavigate={setActiveView}
       currentUser={user}
-      onLogout={logout}
+      onLogout={() => {
+        logout();
+        setSelectedClaimId(null);
+        setActiveView("claims-inbox");
+      }}
     >
-      <SystemHealthPage
-        probe={probe}
-        error={error}
-        connectionPhase={connectionPhase}
-        onRetry={() => void runHealthProbe()}
-      />
+      {activeView === "claims-inbox" ? (
+        <ClaimsListPage
+          userRole={user.rol}
+          onOpenConsole={handleOpenConsole}
+          onOpenCapture={handleOpenCapture}
+        />
+      ) : activeView === "system-health" ? (
+        <SystemHealthPage
+          probe={probe}
+          error={error}
+          connectionPhase={connectionPhase}
+          onRetry={() => void runHealthProbe()}
+        />
+      ) : (
+        <section className="rounded-xl border border-slate-800 bg-[#111827] p-6 text-sm text-slate-300">
+          <p className="font-semibold text-white">
+            Módulo en construcción progresiva ({activeView})
+          </p>
+          <p className="mt-1 text-xs text-slate-400">
+            {selectedClaimId ? `Expediente seleccionado: ${selectedClaimId}` : "Seleccione un expediente desde la Bandeja SLA."}
+          </p>
+        </section>
+      )}
     </AppShell>
   );
 }
