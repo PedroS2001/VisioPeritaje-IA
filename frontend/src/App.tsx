@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiClientError, checkApiHealth } from "./api/client";
 import { AppShell, type ApiConnectionPhase } from "./components/AppShell";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { AdjusterConsolePage } from "./pages/AdjusterConsolePage";
 import { ClaimsListPage } from "./pages/ClaimsListPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MobileCapturePage } from "./pages/MobileCapturePage";
@@ -138,6 +139,13 @@ function AuthenticatedWorkspace() {
           onOpenConsole={handleOpenConsole}
           onBackToInbox={() => setActiveView("claims-inbox")}
         />
+      ) : activeView === "adjuster-console" ? (
+        <AdjusterConsolePage
+          userRole={user.rol}
+          initialClaimId={selectedClaimId}
+          onSelectClaimId={setSelectedClaimId}
+          onBackToInbox={() => setActiveView("claims-inbox")}
+        />
       ) : activeView === "system-health" ? (
         <SystemHealthPage
           probe={probe}
@@ -149,11 +157,6 @@ function AuthenticatedWorkspace() {
         <section className="rounded-xl border border-slate-800 bg-[#111827] p-6 text-sm text-slate-300">
           <p className="font-semibold text-white">
             Módulo en construcción progresiva ({activeView})
-          </p>
-          <p className="mt-1 text-xs text-slate-400">
-            {selectedClaimId
-              ? `Expediente seleccionado: ${selectedClaimId}`
-              : "Seleccione un expediente desde la Bandeja SLA."}
           </p>
         </section>
       )}
