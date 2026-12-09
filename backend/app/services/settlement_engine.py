@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import Settings, get_settings
+from app.core.logging import mask_pii
 from app.models.ai_assessment import DictamenPericialIA
 from app.models.catalog import BaremoCesvi, CatalogoRepuestosVin
 from app.models.claim import PresupuestoTaller, Siniestro
@@ -718,6 +719,7 @@ def apply_manual_adjustments(
     tarifa_hora_chapa_ars: Decimal,
     tarifa_pano_pintura_ars: Decimal,
     total_presupuesto_taller: Decimal,
+    baremo_by_key: Mapping[tuple[PieceCode, PhysicalSeverity], BaremoRuleInput] | None = None,
 ) -> SettlementComputationResult:
     """Recalcula determinísticamente una liquidación tras ajustes manuales de un perito."""
     lines_by_piece: dict[PieceCode, SettlementAuditLineItem] = {
@@ -729,8 +731,8 @@ def apply_manual_adjustments(
                 f"La pieza '{adj.codigo_pieza.value}' no forma parte del desglose actual."
             )
 
-    tarifa_hora = quantize_money(tarifa_hora_chapa_ars)
-    tarifa_pano = quantize_money(tarifa_pano_pintura_ars)
+    default_tarifa_hora = quantize_money(tarifa_hora_chapa_ars)
+    default_tarifa_pano = quantize_money(tarifa_pano_pintura_ars)
     adj_by_piece = {adj.codigo_pieza: adj for adj in ajustes}
 
     updated_lines: list[SettlementAuditLineItem] = []
@@ -739,6 +741,31 @@ def apply_manual_adjustments(
         if adj is None:
             updated_lines.append(line)
             continue
+
+        is_protected_exclusion = (
+            line.status
+            in {
+                ItemAuditStatus.RECHAZADO_PIEZA_INTACTA,
+                ItemAuditStatus.EXCLUIDO_PREEXISTENCIA,
+            }
+            or line.presente_en_inspeccion_previa
+            or line.accion_oficial == TechnicalAction.SIN_DANO_NO_INTERVENIR
+        )
+        has_positive_override = any(
+            val is not None and val > ZERO_ARS
+            for val in (
+                adj.horas_chapa_baremo,
+                adj.panos_pintura_baremo,
+                adj.costo_repuesto_oem_ars,
+            )
+        )
+        if is_protected_exclusion and (not adj.excluir_item or has_positive_override):
+            raise SettlementConflictError(
+                f"La pieza '{line.codigo_pieza.value}' está en estado '{line.status.value}' "
+                "y no puede habilitarse ni recibir montos mediante ajuste manual."
+            )
+
+        clean_nota = mask_pii(adj.nota_ajuste) if adj.nota_ajuste else None
 
         if adj.excluir_item:
             new_status = (
@@ -750,7 +777,7 @@ def apply_manual_adjustments(
                 }
                 else ItemAuditStatus.OBJECION_AUTOMATICA_BAREMO
             )
-            nota = adj.nota_ajuste or "Ítem excluido manualmente por perito auditor."
+            nota = clean_nota or "Ítem excluido manualmente por perito auditor."
             updated_lines.append(
                 line.model_copy(
                     update={
@@ -767,6 +794,22 @@ def apply_manual_adjustments(
                 )
             )
             continue
+
+        rule = (
+            baremo_by_key.get((line.codigo_pieza, line.severidad_fisica))
+            if baremo_by_key is not None and line.severidad_fisica is not None
+            else None
+        )
+        tarifa_hora = (
+            quantize_money(rule.tarifa_hora_chapa_ars)
+            if rule is not None
+            else default_tarifa_hora
+        )
+        tarifa_pano = (
+            quantize_money(rule.tarifa_pano_pintura_ars)
+            if rule is not None
+            else default_tarifa_pano
+        )
 
         horas = quantize_money(
             adj.horas_chapa_baremo
@@ -787,19 +830,25 @@ def apply_manual_adjustments(
         homologado = quantize_money(costo_mo + repuesto)
         desvio = quantize_money(line.cotizado_ars - homologado)
 
-        if line.cotizado_ars > homologado:
-            if (
-                line.panos_pintura_cotizados > panos
-                and line.horas_chapa_cotizadas <= horas
-                and line.costo_repuesto_cotizado <= repuesto
-            ):
-                new_status = ItemAuditStatus.AJUSTADO_PANOS
-            else:
-                new_status = ItemAuditStatus.OBJECION_AUTOMATICA_BAREMO
+        has_action_mismatch = (
+            line.accion_cotizada is not None
+            and line.accion_oficial is not None
+            and line.accion_cotizada != line.accion_oficial
+        )
+        if (
+            has_action_mismatch
+            or line.horas_chapa_cotizadas > horas
+            or line.costo_repuesto_cotizado > repuesto
+        ):
+            new_status = ItemAuditStatus.OBJECION_AUTOMATICA_BAREMO
+        elif line.panos_pintura_cotizados > panos:
+            new_status = ItemAuditStatus.AJUSTADO_PANOS
+        elif line.cotizado_ars > homologado:
+            new_status = ItemAuditStatus.OBJECION_AUTOMATICA_BAREMO
         else:
             new_status = ItemAuditStatus.APROBADO_BAREMO
 
-        nota = adj.nota_ajuste or f"Ajuste manual auditado ({horas}h chapa, {panos} paños)."
+        nota = clean_nota or f"Ajuste manual auditado ({horas}h chapa, {panos} paños)."
         updated_lines.append(
             line.model_copy(
                 update={
@@ -884,7 +933,7 @@ def build_erp_payload(
         "es_destruccion_total": es_destruccion_total,
         "bloqueada_por_fraude": bloqueada_por_fraude,
         "codigo_taller_asignado": codigo_taller_asignado,
-        "motivo": motivo,
+        "motivo": mask_pii(motivo) if motivo else None,
         "aprobado_por_user_id": str(aprobado_por_user_id),
         "aprobado_por_email": aprobado_por_email,
         "aprobado_en_utc": aprobado_utc.isoformat(),
@@ -1152,53 +1201,11 @@ async def calculate_and_persist_settlement(
     ):
         raise SettlementNotFoundError("El presupuesto de taller indicado no existe.")
 
-    baremo_rows = (
-        (
-            await db.execute(
-                select(BaremoCesvi).where(
-                    BaremoCesvi.tenant_id == tenant_id,
-                    BaremoCesvi.vigente.is_(True),
-                )
-            )
-        )
-        .scalars()
-        .all()
+    baremo_by_key, vin_parts_by_piece, _ = await _load_baremo_and_vin_catalogs(
+        db,
+        tenant_id=tenant_id,
+        vin_prefix=vehiculo.vin[:8],
     )
-    baremo_by_key: dict[tuple[PieceCode, PhysicalSeverity], BaremoRuleInput] = {
-        (PieceCode(row.codigo_pieza), PhysicalSeverity(row.severidad_dano)): BaremoRuleInput(
-            codigo_pieza=PieceCode(row.codigo_pieza),
-            severidad_dano=PhysicalSeverity(row.severidad_dano),
-            accion_oficial=TechnicalAction(row.accion_oficial),
-            horas_chapa_baremo=row.horas_chapa_baremo,
-            panos_pintura_baremo=row.panos_pintura_baremo,
-            tarifa_hora_chapa_ars=row.tarifa_hora_chapa_ars,
-            tarifa_pano_pintura_ars=row.tarifa_pano_pintura_ars,
-        )
-        for row in baremo_rows
-    }
-
-    vin_prefix = vehiculo.vin[:8]
-    vin_rows = (
-        (
-            await db.execute(
-                select(CatalogoRepuestosVin).where(
-                    CatalogoRepuestosVin.tenant_id == tenant_id,
-                    CatalogoRepuestosVin.vin_prefijo_wmi_vds == vin_prefix,
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    vin_parts_by_piece: dict[PieceCode, VinPartInput] = {
-        PieceCode(row.codigo_pieza): VinPartInput(
-            codigo_pieza=PieceCode(row.codigo_pieza),
-            numero_parte_oem=row.numero_parte_oem,
-            descripcion_oem=row.descripcion_oem,
-            precio_lista_oem_ars=row.precio_lista_oem_ars,
-        )
-        for row in vin_rows
-    }
 
     detections = (
         [
@@ -1339,6 +1346,74 @@ async def calculate_and_persist_settlement(
     )
 
 
+async def _load_baremo_and_vin_catalogs(
+    db: AsyncSession,
+    *,
+    tenant_id: UUID,
+    vin_prefix: str,
+) -> tuple[
+    dict[tuple[PieceCode, PhysicalSeverity], BaremoRuleInput],
+    dict[PieceCode, VinPartInput],
+    BaremoCesvi | None,
+]:
+    """Carga determinísticamente las reglas vigentes de baremo CESVI y repuestos OEM por VIN."""
+    baremo_rows = (
+        (
+            await db.execute(
+                select(BaremoCesvi)
+                .where(
+                    BaremoCesvi.tenant_id == tenant_id,
+                    BaremoCesvi.vigente.is_(True),
+                )
+                .order_by(
+                    BaremoCesvi.version_baremo.desc(),
+                    BaremoCesvi.created_at.desc(),
+                    BaremoCesvi.id.asc(),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    baremo_by_key: dict[tuple[PieceCode, PhysicalSeverity], BaremoRuleInput] = {}
+    for row in baremo_rows:
+        key = (PieceCode(row.codigo_pieza), PhysicalSeverity(row.severidad_dano))
+        if key not in baremo_by_key:
+            baremo_by_key[key] = BaremoRuleInput(
+                codigo_pieza=key[0],
+                severidad_dano=key[1],
+                accion_oficial=TechnicalAction(row.accion_oficial),
+                horas_chapa_baremo=row.horas_chapa_baremo,
+                panos_pintura_baremo=row.panos_pintura_baremo,
+                tarifa_hora_chapa_ars=row.tarifa_hora_chapa_ars,
+                tarifa_pano_pintura_ars=row.tarifa_pano_pintura_ars,
+            )
+
+    vin_rows = (
+        (
+            await db.execute(
+                select(CatalogoRepuestosVin).where(
+                    CatalogoRepuestosVin.tenant_id == tenant_id,
+                    CatalogoRepuestosVin.vin_prefijo_wmi_vds == vin_prefix,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    vin_parts_by_piece: dict[PieceCode, VinPartInput] = {
+        PieceCode(row.codigo_pieza): VinPartInput(
+            codigo_pieza=PieceCode(row.codigo_pieza),
+            numero_parte_oem=row.numero_parte_oem,
+            descripcion_oem=row.descripcion_oem,
+            precio_lista_oem_ars=row.precio_lista_oem_ars,
+        )
+        for row in vin_rows
+    }
+    first_baremo = baremo_rows[0] if baremo_rows else None
+    return baremo_by_key, vin_parts_by_piece, first_baremo
+
+
 async def adjust_settlement_with_audit(
     db: AsyncSession,
     *,
@@ -1350,7 +1425,7 @@ async def adjust_settlement_with_audit(
 ) -> SettlementResponse:
     """Aplica ajustes manuales auditados sobre horas/paños/repuestos y persiste en AuditLog."""
     tenant_id = current_user.tenant_id
-    siniestro, _vehiculo, poliza = await _load_locked_claim(
+    siniestro, vehiculo, poliza = await _load_locked_claim(
         db,
         claim_id=claim_id,
         tenant_id=tenant_id,
@@ -1383,19 +1458,10 @@ async def adjust_settlement_with_audit(
             f"No es posible ajustar manualmente una liquidación en estado '{liq.estado}'."
         )
 
-    baremo_ref = (
-        (
-            await db.execute(
-                select(BaremoCesvi)
-                .where(
-                    BaremoCesvi.tenant_id == tenant_id,
-                    BaremoCesvi.vigente.is_(True),
-                )
-                .limit(1)
-            )
-        )
-        .scalars()
-        .first()
+    baremo_by_key, vin_parts_by_piece, baremo_ref = await _load_baremo_and_vin_catalogs(
+        db,
+        tenant_id=tenant_id,
+        vin_prefix=vehiculo.vin[:8],
     )
     if baremo_ref is None:
         raise SettlementValidationError(
@@ -1403,7 +1469,88 @@ async def adjust_settlement_with_audit(
         )
 
     prev_snapshot = _settlement_snapshot(liq, siniestro)
-    current_lines = _parse_audit_lines_from_json(liq.desglose_auditoria_json)
+    raw_lines = liq.desglose_auditoria_json or []
+    needs_hydration = any(
+        isinstance(item, dict) and "horas_chapa_baremo" not in item for item in raw_lines
+    )
+    if needs_hydration:
+        dictamen = None
+        if liq.dictamen_ia_id is not None:
+            dictamen = (
+                await db.execute(
+                    select(DictamenPericialIA)
+                    .options(selectinload(DictamenPericialIA.detecciones))
+                    .where(
+                        DictamenPericialIA.id == liq.dictamen_ia_id,
+                        DictamenPericialIA.tenant_id == tenant_id,
+                    )
+                )
+            ).scalar_one_or_none()
+        presupuesto = None
+        if liq.presupuesto_taller_id is not None:
+            presupuesto = (
+                await db.execute(
+                    select(PresupuestoTaller)
+                    .options(selectinload(PresupuestoTaller.items))
+                    .where(
+                        PresupuestoTaller.id == liq.presupuesto_taller_id,
+                        PresupuestoTaller.tenant_id == tenant_id,
+                    )
+                )
+            ).scalar_one_or_none()
+
+        baseline = compute_deterministic_settlement(
+            SettlementComputationInput(
+                policy=PolicyTermsInput(
+                    suma_asegurada=poliza.suma_asegurada,
+                    tipo_franquicia=FranquiciaTipo(poliza.tipo_franquicia),
+                    valor_franquicia=poliza.valor_franquicia,
+                ),
+                detections=(
+                    [
+                        DetectionInput(
+                            codigo_pieza=PieceCode(det.codigo_pieza),
+                            severidad_fisica=PhysicalSeverity(det.severidad_fisica),
+                            accion_tecnica_prescrita=TechnicalAction(
+                                det.accion_tecnica_prescrita
+                            ),
+                            requiere_reemplazo=det.requiere_reemplazo,
+                            presente_en_inspeccion_previa=det.presente_en_inspeccion_previa,
+                            display_name=det.display_name,
+                        )
+                        for det in dictamen.detecciones
+                    ]
+                    if dictamen is not None
+                    else []
+                ),
+                budget_items=(
+                    [
+                        BudgetItemInput(
+                            codigo_pieza=PieceCode(item.codigo_pieza),
+                            descripcion_taller=item.descripcion_taller,
+                            accion_cotizada=TechnicalAction(item.accion_cotizada),
+                            horas_chapa_cotizadas=item.horas_chapa_cotizadas,
+                            panos_pintura_cotizados=item.panos_pintura_cotizados,
+                            costo_repuesto_cotizado=item.costo_repuesto_cotizado,
+                            costo_mano_obra_cotizado=item.costo_mano_obra_cotizado,
+                            subtotal_item_cotizado=item.subtotal_item_cotizado,
+                        )
+                        for item in presupuesto.items
+                    ]
+                    if presupuesto is not None
+                    else []
+                ),
+                baremo_by_key=baremo_by_key,
+                vin_parts_by_piece=vin_parts_by_piece,
+                preexisting_piece_codes=_extract_preexisting_pieces(vehiculo),
+                flag_sospecha_fraude=False,
+                max_cosine_similarity=Decimal("0.0000"),
+            )
+        )
+        current_lines = list(baseline.desglose_auditoria)
+    else:
+        current_lines = _parse_audit_lines_from_json(raw_lines)
+
     recalculated = apply_manual_adjustments(
         current_lines=current_lines,
         ajustes=payload.ajustes,
@@ -1415,6 +1562,7 @@ async def adjust_settlement_with_audit(
         tarifa_hora_chapa_ars=baremo_ref.tarifa_hora_chapa_ars,
         tarifa_pano_pintura_ars=baremo_ref.tarifa_pano_pintura_ars,
         total_presupuesto_taller=liq.total_presupuesto_taller,
+        baremo_by_key=baremo_by_key,
     )
 
     liq.estado = recalculated.estado_liquidacion.value
@@ -1434,6 +1582,7 @@ async def adjust_settlement_with_audit(
 
     await db.flush()
 
+    clean_motivo = mask_pii(payload.motivo)
     audit_entry = AuditLog(
         id=uuid4(),
         tenant_id=tenant_id,
@@ -1442,7 +1591,7 @@ async def adjust_settlement_with_audit(
         entidad="liquidaciones_oficiales",
         entidad_id=str(liq.id),
         accion="SETTLEMENT_MANUAL_ADJUST",
-        motivo=payload.motivo,
+        motivo=clean_motivo,
         valores_anteriores_json=prev_snapshot,
         valores_nuevos_json=_settlement_snapshot(liq, siniestro),
         request_id=request_id,
@@ -1580,7 +1729,11 @@ async def sign_off_settlement_with_erp(
         entidad="liquidaciones_oficiales",
         entidad_id=str(liq.id),
         accion="SETTLEMENT_SIGN_OFF",
-        motivo=payload.motivo or f"Sign-off humano: {payload.decision.value}",
+        motivo=(
+            mask_pii(payload.motivo)
+            if payload.motivo
+            else f"Sign-off humano: {payload.decision.value}"
+        ),
         valores_anteriores_json=prev_snapshot,
         valores_nuevos_json={
             **_settlement_snapshot(liq, siniestro),

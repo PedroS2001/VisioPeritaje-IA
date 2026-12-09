@@ -25,6 +25,8 @@ _QUANT_2 = Decimal("0.01")
 
 def _quantize_decimal(value: Decimal) -> Decimal:
     """Cuantiza importes, horas, paños y porcentajes a 2 decimales con ROUND_HALF_UP."""
+    if not value.is_finite():
+        raise ValueError("El valor numérico debe ser finito (no se admite Infinity ni NaN).")
     return value.quantize(_QUANT_2, rounding=ROUND_HALF_UP)
 
 
@@ -117,14 +119,32 @@ class SettlementItemAdjustmentInput(BaseModel):
 
     codigo_pieza: PieceCode
     horas_chapa_baremo: Decimal | None = Field(
-        default=None, ge=Decimal("0.00"), le=Decimal("200.00")
+        default=None, ge=Decimal("0.00"), le=Decimal("200.00"), allow_inf_nan=False
     )
     panos_pintura_baremo: Decimal | None = Field(
-        default=None, ge=Decimal("0.00"), le=Decimal("30.00")
+        default=None, ge=Decimal("0.00"), le=Decimal("30.00"), allow_inf_nan=False
     )
-    costo_repuesto_oem_ars: Decimal | None = Field(default=None, ge=Decimal("0.00"))
+    costo_repuesto_oem_ars: Decimal | None = Field(
+        default=None,
+        ge=Decimal("0.00"),
+        le=Decimal("1000000000.00"),
+        allow_inf_nan=False,
+    )
     excluir_item: bool = False
     nota_ajuste: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def _ensure_at_least_one_change(self) -> SettlementItemAdjustmentInput:
+        if (
+            self.horas_chapa_baremo is None
+            and self.panos_pintura_baremo is None
+            and self.costo_repuesto_oem_ars is None
+            and not self.excluir_item
+        ):
+            raise ValueError(
+                "Cada ajuste de pieza debe modificar horas, paños, repuesto o marcar excluir_item."
+            )
+        return self
 
     @field_validator("horas_chapa_baremo", "panos_pintura_baremo", "costo_repuesto_oem_ars")
     @classmethod

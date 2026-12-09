@@ -40,6 +40,12 @@ _STRUCTURED_FIELDS = (
     "client_ip",
     "error_code",
     "event",
+    "claim_id",
+    "settlement_id",
+    "audit_log_id",
+    "decision",
+    "estado_liquidacion",
+    "estado_siniestro",
 )
 
 

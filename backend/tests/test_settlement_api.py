@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
@@ -23,6 +24,8 @@ from app.models import (
     DictamenPericialIA,
     FranquiciaTipo,
     ItemPresupuestoTaller,
+    LiquidacionEstado,
+    LiquidacionOficial,
     PhysicalSeverity,
     PieceCode,
     Poliza,
@@ -656,16 +659,192 @@ async def test_finops_analytics_metrics_and_redis_offline_fallback() -> None:
                 assert len(data["tier_breakdown"]) >= 1
                 assert "VERDE" in data["sla_art56_summary"]
 
-                # Simular Redis caído en app.state
+                # Simular Redis caído en app.state + DLQ de otro tenant (aislamiento cross-tenant)
                 original_redis = app.state.redis_client
                 app.state.redis_client = _BrokenRedis()
+                other_tenant_dlq = {
+                    "dlq_id": str(uuid4()),
+                    "tenant_id": str(uuid4()),
+                    "claim_id": str(uuid4()),
+                }
+                app.state.vlm_orchestrator.in_memory_dlq.append(other_tenant_dlq)
                 try:
                     r_fallback = await client.get("/v1/analytics/finops", headers=hdr_perito)
                     assert r_fallback.status_code == 200, r_fallback.text
                     fb = r_fallback.json()
                     assert fb["circuit_breaker_state"] in ("CLOSED", "OPEN")
-                    assert fb["dlq_vlm_failed_count"] >= 0
+                    assert fb["dlq_vlm_failed_count"] == 0
                 finally:
+                    app.state.vlm_orchestrator.in_memory_dlq.pop()
                     app.state.redis_client = original_redis
     finally:
+        await engine.dispose()
+
+
+async def test_redteam_hardening_adjust_infinity_hydration_pii_and_concurrent_signoff() -> None:
+    """Regresión Red Team: 422 en Infinity, hidratación seed, mask_pii, SLA DT y concurrencia."""
+    engine = create_db_engine()
+    session_factory = create_session_factory(engine)
+    await seed_demo_data(session_factory)
+    app = _make_test_app()
+    temp_claim_id: UUID | None = None
+    dt_claim_id: UUID | None = None
+
+    try:
+        temp_claim_id = await _create_temp_claim_fixture(session_factory)
+        # Insertar una liquidación resumida (estilo seed) para probar hidratación en adjust
+        async with session_factory() as s, s.begin():
+            await set_tenant_context(s, DEMO_TENANT_ID)
+            dict_id = (
+                await s.execute(
+                    select(DictamenPericialIA.id).where(
+                        DictamenPericialIA.siniestro_id == temp_claim_id
+                    )
+                )
+            ).scalar_one()
+            pres_id = (
+                await s.execute(
+                    select(PresupuestoTaller.id).where(
+                        PresupuestoTaller.siniestro_id == temp_claim_id
+                    )
+                )
+            ).scalar_one()
+            s.add(
+                LiquidacionOficial(
+                    id=uuid4(),
+                    tenant_id=DEMO_TENANT_ID,
+                    siniestro_id=temp_claim_id,
+                    dictamen_ia_id=dict_id,
+                    presupuesto_taller_id=pres_id,
+                    estado=LiquidacionEstado.PENDIENTE_SIGN_OFF.value,
+                    total_presupuesto_taller=Decimal("1500000.00"),
+                    total_baremo_cesvi=Decimal("250000.00"),
+                    ahorro_sobreprecio_detectado=Decimal("1250000.00"),
+                    monto_franquicia_aplicada=Decimal("120000.00"),
+                    monto_a_indemnizar_neto=Decimal("130000.00"),
+                    suma_asegurada_referencia=Decimal("10000000.00"),
+                    ratio_destruccion_total_pct=Decimal("2.50"),
+                    es_destruccion_total=False,
+                    bloqueada_por_fraude=False,
+                    desglose_auditoria_json=[
+                        {
+                            "codigo_pieza": PieceCode.PIEZA_GUARDABARROS_DEL_IZQ.value,
+                            "status": "OBJECION_AUTOMATICA_BAREMO",
+                            "cotizado_ars": "1500000.00",
+                            "homologado_ars": "250000.00",
+                        }
+                    ],
+                )
+            )
+
+        dt_claim_id = await _create_temp_claim_fixture(
+            session_factory,
+            vin_prefix="8AP359A2",
+            suma_asegurada=Decimal("10000000.00"),
+            severidad=PhysicalSeverity.PLIEGUE_ESTRUCTURAL_O_ROTURA,
+            accion_ia=TechnicalAction.REEMPLAZAR,
+            requiere_reemplazo=True,
+            pieces_override=[
+                PieceCode.PIEZA_CAPOT,
+                PieceCode.PIEZA_PARAGOLPES_DEL,
+                PieceCode.PIEZA_GUARDABARROS_DEL_IZQ,
+                PieceCode.PIEZA_GUARDABARROS_DEL_DER,
+                PieceCode.PIEZA_OPTICA_DEL_IZQ,
+                PieceCode.PIEZA_OPTICA_DEL_DER,
+                PieceCode.PIEZA_PUERTA_DEL_IZQ,
+            ],
+        )
+
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                hdr_perito = await _login(client, "perito@visioperitaje.ar", "Perito2026!")
+
+                # 1. Infinity -> HTTP 422 (no 500)
+                r_inf = await client.patch(
+                    f"/v1/claims/{temp_claim_id}/settlement/adjust",
+                    headers=hdr_perito,
+                    json={
+                        "motivo": "Intento de inyección Infinity",
+                        "ajustes": [
+                            {
+                                "codigo_pieza": "PIEZA_GUARDABARROS_DEL_IZQ",
+                                "costo_repuesto_oem_ars": "Infinity",
+                            }
+                        ],
+                    },
+                )
+                assert r_inf.status_code == 422, r_inf.text
+
+                # 2. Ajuste sobre liquidación resumida hidrata panos_pintura_baremo=1.00 ($290.000)
+                r_adj = await client.patch(
+                    f"/v1/claims/{temp_claim_id}/settlement/adjust",
+                    headers=hdr_perito,
+                    json={
+                        "motivo": "Ajuste DNI 30111222 contacto cliente@ejemplo.com",
+                        "ajustes": [
+                            {
+                                "codigo_pieza": "PIEZA_GUARDABARROS_DEL_IZQ",
+                                "horas_chapa_baremo": "5.00",
+                            }
+                        ],
+                    },
+                )
+                assert r_adj.status_code == 200, r_adj.text
+                assert r_adj.json()["total_baremo_cesvi"] == "290000.00"
+                assert r_adj.json()["desglose_auditoria"][0]["panos_pintura_baremo"] == "1.00"
+
+                # 3. Sign-off concurrente (SELECT ... FOR UPDATE): solo uno 200, el otro 409
+                r_a, r_b = await asyncio.gather(
+                    client.post(
+                        f"/v1/claims/{temp_claim_id}/sign-off",
+                        headers=hdr_perito,
+                        json={
+                            "decision": "APROBAR",
+                            "motivo": "Contacto asegurado +54 9 11 5555-4444",
+                        },
+                    ),
+                    client.post(
+                        f"/v1/claims/{temp_claim_id}/sign-off",
+                        headers=hdr_perito,
+                        json={
+                            "decision": "APROBAR",
+                            "motivo": "Segundo intento paralelo",
+                        },
+                    ),
+                )
+                statuses = sorted([r_a.status_code, r_b.status_code])
+                assert statuses == [200, 409], (r_a.text, r_b.text)
+                winner = r_a if r_a.status_code == 200 else r_b
+                if winner.json()["erp_payload_json"]["motivo"]:
+                    assert "5555-4444" not in winner.json()["erp_payload_json"]["motivo"]
+
+                # 4. DT confirmada sale de sla_urgent_claims en /analytics/finops
+                assert (
+                    await client.post(
+                        f"/v1/claims/{dt_claim_id}/settlement/calculate",
+                        headers=hdr_perito,
+                    )
+                ).status_code == 200
+                r_dt_before = await client.get("/v1/analytics/finops", headers=hdr_perito)
+                assert any(
+                    item["claim_id"] == str(dt_claim_id)
+                    for item in r_dt_before.json()["sla_urgent_claims"]
+                )
+                assert (
+                    await client.post(
+                        f"/v1/claims/{dt_claim_id}/sign-off",
+                        headers=hdr_perito,
+                        json={"decision": "CONFIRMAR_DESTRUCCION_TOTAL"},
+                    )
+                ).status_code == 200
+                r_dt_after = await client.get("/v1/analytics/finops", headers=hdr_perito)
+                assert all(
+                    item["claim_id"] != str(dt_claim_id)
+                    for item in r_dt_after.json()["sla_urgent_claims"]
+                )
+    finally:
+        for cid in (temp_claim_id, dt_claim_id):
+            if cid is not None:
+                await _cleanup_temp_claim(session_factory, cid)
         await engine.dispose()

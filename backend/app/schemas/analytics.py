@@ -18,14 +18,20 @@ _QUANT_6 = Decimal("0.000001")
 
 
 def _q2(value: Decimal) -> Decimal:
+    if not value.is_finite():
+        raise ValueError("El valor numérico debe ser finito.")
     return value.quantize(_QUANT_2, rounding=ROUND_HALF_UP)
 
 
 def _q4(value: Decimal) -> Decimal:
+    if not value.is_finite():
+        raise ValueError("El valor numérico debe ser finito.")
     return value.quantize(_QUANT_4, rounding=ROUND_HALF_UP)
 
 
 def _q6(value: Decimal) -> Decimal:
+    if not value.is_finite():
+        raise ValueError("El valor numérico debe ser finito.")
     return value.quantize(_QUANT_6, rounding=ROUND_HALF_UP)
 
 

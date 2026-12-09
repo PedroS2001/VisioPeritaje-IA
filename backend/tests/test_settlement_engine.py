@@ -42,6 +42,7 @@ from app.services.settlement_engine import (
     DetectionInput,
     PolicyTermsInput,
     SettlementComputationInput,
+    SettlementConflictError,
     SettlementValidationError,
     VinPartInput,
     apply_manual_adjustments,
@@ -91,6 +92,7 @@ def test_zero_float_usage_in_settlement_and_analytics_modules() -> None:
         _BACKEND_ROOT / "app" / "services" / "settlement_engine.py",
         _BACKEND_ROOT / "app" / "schemas" / "settlement.py",
         _BACKEND_ROOT / "app" / "schemas" / "analytics.py",
+        _BACKEND_ROOT / "app" / "api" / "v1" / "settlement.py",
         _BACKEND_ROOT / "app" / "api" / "v1" / "analytics.py",
     )
     pattern = re.compile(r"\bfloat\b")
@@ -669,3 +671,87 @@ def test_settlement_schemas_reject_extra_fields_and_invalid_signoff() -> None:
                 ),
             ],
         )
+
+
+def test_manual_adjustment_blocks_excluded_or_intact_and_rejects_infinity() -> None:
+    """Impide reactivar preexistencias/piezas intactas y rechaza Infinity/NaN/ajustes vacíos."""
+    baremo = _build_seeded_baremo()
+    vin_parts = _build_vin_parts("8AJBA3CD")
+
+    # Rechazo de Infinity, NaN y ajuste vacío en Pydantic (HTTP 422)
+    with pytest.raises(ValidationError):
+        SettlementItemAdjustmentInput(
+            codigo_pieza=PieceCode.PIEZA_CAPOT,
+            costo_repuesto_oem_ars=Decimal("Infinity"),
+        )
+    with pytest.raises(ValidationError):
+        SettlementItemAdjustmentInput(
+            codigo_pieza=PieceCode.PIEZA_CAPOT,
+            horas_chapa_baremo=Decimal("NaN"),
+        )
+    with pytest.raises(ValidationError):
+        SettlementItemAdjustmentInput(codigo_pieza=PieceCode.PIEZA_CAPOT)
+
+    # Caso con preexistencia + pieza intacta
+    computed = compute_deterministic_settlement(
+        SettlementComputationInput(
+            policy=PolicyTermsInput(
+                suma_asegurada=Decimal("42000000.00"),
+                tipo_franquicia=FranquiciaTipo.FIJA,
+                valor_franquicia=Decimal("150000.00"),
+            ),
+            detections=[
+                DetectionInput(
+                    codigo_pieza=PieceCode.PIEZA_PARAGOLPES_TRAS,
+                    severidad_fisica=PhysicalSeverity.ABOLLADURA_LEVE_SIN_PLIEGUE,
+                    accion_tecnica_prescrita=TechnicalAction.REPARAR_Y_PINTAR,
+                    requiere_reemplazo=False,
+                    presente_en_inspeccion_previa=True,
+                ),
+            ],
+            budget_items=[
+                BudgetItemInput(
+                    codigo_pieza=PieceCode.PIEZA_PARAGOLPES_TRAS,
+                    descripcion_taller="Paragolpes tras",
+                    accion_cotizada=TechnicalAction.REPARAR_Y_PINTAR,
+                    horas_chapa_cotizadas=Decimal("4.00"),
+                    panos_pintura_cotizados=Decimal("2.00"),
+                    costo_repuesto_cotizado=Decimal("0.00"),
+                    costo_mano_obra_cotizado=Decimal("340000.00"),
+                    subtotal_item_cotizado=Decimal("340000.00"),
+                ),
+                BudgetItemInput(
+                    codigo_pieza=PieceCode.PIEZA_OPTICA_DEL_IZQ,
+                    descripcion_taller="Optica intacta",
+                    accion_cotizada=TechnicalAction.REEMPLAZAR,
+                    horas_chapa_cotizadas=Decimal("1.00"),
+                    panos_pintura_cotizados=Decimal("0.00"),
+                    costo_repuesto_cotizado=Decimal("500000.00"),
+                    costo_mano_obra_cotizado=Decimal("40000.00"),
+                    subtotal_item_cotizado=Decimal("540000.00"),
+                ),
+            ],
+            baremo_by_key=baremo,
+            vin_parts_by_piece=vin_parts,
+        )
+    )
+
+    for protected_piece in (PieceCode.PIEZA_PARAGOLPES_TRAS, PieceCode.PIEZA_OPTICA_DEL_IZQ):
+        with pytest.raises(SettlementConflictError):
+            apply_manual_adjustments(
+                current_lines=computed.desglose_auditoria,
+                ajustes=[
+                    SettlementItemAdjustmentInput(
+                        codigo_pieza=protected_piece,
+                        horas_chapa_baremo=Decimal("4.00"),
+                    )
+                ],
+                policy=PolicyTermsInput(
+                    suma_asegurada=Decimal("42000000.00"),
+                    tipo_franquicia=FranquiciaTipo.FIJA,
+                    valor_franquicia=Decimal("150000.00"),
+                ),
+                tarifa_hora_chapa_ars=TARIFA_HORA_CHAPA_ARS,
+                tarifa_pano_pintura_ars=TARIFA_PANO_PINTURA_ARS,
+                total_presupuesto_taller=computed.total_presupuesto_taller,
+            )

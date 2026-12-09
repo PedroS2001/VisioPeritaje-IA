@@ -2,20 +2,22 @@
 
 from __future__ import annotations
 
+import json
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Literal
+from typing import Any, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.core.security import get_tenant_db_session, require_roles
 from app.models.ai_assessment import DictamenPericialIA
 from app.models.claim import Siniestro
-from app.models.enums import SiniestroEstado, UserRole, VlmModelTier
+from app.models.enums import LiquidacionEstado, SiniestroEstado, UserRole, VlmModelTier
 from app.models.identity import User
 from app.models.settlement import LiquidacionOficial
 from app.schemas.analytics import (
@@ -39,11 +41,13 @@ _QUANT_2 = Decimal("0.01")
 _QUANT_4 = Decimal("0.0001")
 _QUANT_6 = Decimal("0.000001")
 
-_CLOSED_CLAIM_STATES = frozenset(
-    {
-        SiniestroEstado.LIQUIDADO_OFICIAL.value,
-        SiniestroEstado.RECHAZADO.value,
-    }
+_CLOSED_CLAIM_STATES = (
+    SiniestroEstado.LIQUIDADO_OFICIAL.value,
+    SiniestroEstado.RECHAZADO.value,
+)
+_FINAL_LIQ_STATES = (
+    LiquidacionEstado.APROBADA_OFICIAL.value,
+    LiquidacionEstado.RECHAZADA.value,
 )
 
 
@@ -65,13 +69,35 @@ def _to_dec(raw: object, *, default: Decimal) -> Decimal:
     return Decimal(str(raw))
 
 
+def _count_tenant_dlq_entries(entries: list[Any], tenant_id_str: str) -> int:
+    """Cuenta entradas DLQ pertenecientes estrictamente al tenant autenticado."""
+    count = 0
+    for item in entries:
+        if isinstance(item, dict):
+            if str(item.get("tenant_id", "")) == tenant_id_str:
+                count += 1
+            continue
+        if isinstance(item, (bytes, bytearray)):
+            item = item.decode("utf-8", errors="ignore")
+        if isinstance(item, str):
+            try:
+                parsed = json.loads(item)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(parsed, dict) and str(parsed.get("tenant_id", "")) == tenant_id_str:
+                count += 1
+    return count
+
+
 async def _read_resilience_telemetry(
     request: Request,
     settings: Settings,
+    tenant_id: UUID,
 ) -> tuple[Literal["CLOSED", "OPEN"], int]:
-    """Consulta estado del Circuit Breaker y largo de DLQ con fallback seguro ante caída Redis."""
+    """Consulta Circuit Breaker y DLQ filtrada por tenant con fallback seguro ante caída Redis."""
     orchestrator = getattr(request.app.state, "vlm_orchestrator", None)
     redis_client = getattr(request.app.state, "redis_client", None)
+    tenant_id_str = str(tenant_id)
 
     cb_state: Literal["CLOSED", "OPEN"] = "CLOSED"
     if orchestrator is not None and hasattr(orchestrator, "circuit_breaker"):
@@ -87,16 +113,19 @@ async def _read_resilience_telemetry(
     dlq_count = 0
     if redis_client is not None:
         try:
-            dlq_count = int(await redis_client.llen(DLQ_VLM_FAILED_KEY))
+            raw_entries = await redis_client.lrange(DLQ_VLM_FAILED_KEY, 0, -1)
+            dlq_count = _count_tenant_dlq_entries(list(raw_entries or ()), tenant_id_str)
         except Exception:
             logger.warning(
                 "Redis no disponible al consultar DLQ en analytics; usando fallback en memoria",
                 extra={"event": "analytics_dlq_fallback"},
             )
             if orchestrator is not None and hasattr(orchestrator, "in_memory_dlq"):
-                dlq_count = len(orchestrator.in_memory_dlq)
+                dlq_count = _count_tenant_dlq_entries(
+                    list(orchestrator.in_memory_dlq), tenant_id_str
+                )
     elif orchestrator is not None and hasattr(orchestrator, "in_memory_dlq"):
-        dlq_count = len(orchestrator.in_memory_dlq)
+        dlq_count = _count_tenant_dlq_entries(list(orchestrator.in_memory_dlq), tenant_id_str)
 
     return cb_state, dlq_count
 
@@ -119,7 +148,111 @@ async def get_finops_analytics(
     now_utc = datetime.now(UTC)
     day_start_utc = now_utc.replace(hour=0, minute=0, second=0, microsecond=0)
 
-    claims_rows = (
+    status_rows = (
+        await db.execute(
+            select(Siniestro.estado, func.count(Siniestro.id))
+            .where(Siniestro.tenant_id == tenant_id)
+            .group_by(Siniestro.estado)
+        )
+    ).all()
+    claims_by_status = {str(row[0]): int(row[1]) for row in status_rows}
+    total_claims = sum(claims_by_status.values())
+
+    flags_agg = (
+        await db.execute(
+            select(
+                func.coalesce(
+                    func.sum(case((Siniestro.flag_sospecha_fraude.is_(True), 1), else_=0)), 0
+                ),
+                func.coalesce(
+                    func.sum(case((Siniestro.flag_alerta_exif.is_(True), 1), else_=0)), 0
+                ),
+                func.coalesce(
+                    func.sum(case((Siniestro.flag_destruccion_total.is_(True), 1), else_=0)), 0
+                ),
+            ).where(Siniestro.tenant_id == tenant_id)
+        )
+    ).one()
+    fraud_alerts_count = int(flags_agg[0] or 0)
+    exif_alerts_count = int(flags_agg[1] or 0)
+    total_loss_claims_count = int(flags_agg[2] or 0)
+
+    open_claim_filter = (
+        Siniestro.tenant_id == tenant_id,
+        ~Siniestro.estado.in_(_CLOSED_CLAIM_STATES),
+        or_(
+            LiquidacionOficial.id.is_(None),
+            ~LiquidacionOficial.estado.in_(_FINAL_LIQ_STATES),
+        ),
+    )
+
+    # Misma semántica de (sla_vencimiento_art56 - now_utc).days en PostgreSQL
+    cutoff_expired = now_utc
+    cutoff_rojo = now_utc + timedelta(days=4)
+    cutoff_amarillo = now_utc + timedelta(days=11)
+
+    sla_agg = (
+        await db.execute(
+            select(
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (Siniestro.sla_vencimiento_art56 < cutoff_expired, 1),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                (Siniestro.sla_vencimiento_art56 >= cutoff_expired)
+                                & (Siniestro.sla_vencimiento_art56 < cutoff_rojo),
+                                1,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                (Siniestro.sla_vencimiento_art56 >= cutoff_rojo)
+                                & (Siniestro.sla_vencimiento_art56 < cutoff_amarillo),
+                                1,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (Siniestro.sla_vencimiento_art56 >= cutoff_amarillo, 1),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+            )
+            .select_from(Siniestro)
+            .outerjoin(LiquidacionOficial, LiquidacionOficial.siniestro_id == Siniestro.id)
+            .where(*open_claim_filter)
+        )
+    ).one()
+
+    sla_summary: dict[SlaSemaphoreStatus, int] = {
+        SlaSemaphoreStatus.VERDE: int(sla_agg[3] or 0),
+        SlaSemaphoreStatus.AMARILLO: int(sla_agg[2] or 0),
+        SlaSemaphoreStatus.ROJO: int(sla_agg[1] or 0),
+        SlaSemaphoreStatus.VENCIDO: int(sla_agg[0] or 0),
+    }
+
+    urgent_rows = (
         await db.execute(
             select(
                 Siniestro.id,
@@ -127,55 +260,28 @@ async def get_finops_analytics(
                 Siniestro.estado,
                 Siniestro.fecha_denuncia,
                 Siniestro.sla_vencimiento_art56,
-                Siniestro.flag_sospecha_fraude,
-                Siniestro.flag_alerta_exif,
-                Siniestro.flag_destruccion_total,
-            ).where(Siniestro.tenant_id == tenant_id)
+            )
+            .select_from(Siniestro)
+            .outerjoin(LiquidacionOficial, LiquidacionOficial.siniestro_id == Siniestro.id)
+            .where(*open_claim_filter)
+            .order_by(Siniestro.sla_vencimiento_art56.asc(), Siniestro.numero_siniestro.asc())
+            .limit(10)
         )
     ).all()
 
-    total_claims = len(claims_rows)
-    claims_by_status: dict[str, int] = {}
-    fraud_alerts_count = 0
-    exif_alerts_count = 0
-    total_loss_claims_count = 0
-    sla_summary: dict[SlaSemaphoreStatus, int] = {
-        SlaSemaphoreStatus.VERDE: 0,
-        SlaSemaphoreStatus.AMARILLO: 0,
-        SlaSemaphoreStatus.ROJO: 0,
-        SlaSemaphoreStatus.VENCIDO: 0,
-    }
-    urgent_candidates: list[SlaUrgentClaimItem] = []
-
-    for row in claims_rows:
-        claims_by_status[row.estado] = claims_by_status.get(row.estado, 0) + 1
-        if row.flag_sospecha_fraude:
-            fraud_alerts_count += 1
-        if row.flag_alerta_exif:
-            exif_alerts_count += 1
-        if row.flag_destruccion_total:
-            total_loss_claims_count += 1
-
-        if row.estado not in _CLOSED_CLAIM_STATES:
-            sla = evaluate_sla_art56(
-                row.fecha_denuncia,
-                row.sla_vencimiento_art56,
-                now=now_utc,
+    sla_urgent_claims: list[SlaUrgentClaimItem] = []
+    for row in urgent_rows:
+        sla = evaluate_sla_art56(row.fecha_denuncia, row.sla_vencimiento_art56, now=now_utc)
+        sla_urgent_claims.append(
+            SlaUrgentClaimItem(
+                claim_id=row.id,
+                numero_siniestro=row.numero_siniestro,
+                estado=SiniestroEstado(row.estado),
+                sla_vencimiento_art56=sla.sla_vencimiento_art56,
+                dias_restantes=sla.dias_restantes,
+                semaforo=sla.semaforo,
             )
-            sla_summary[sla.semaforo] += 1
-            urgent_candidates.append(
-                SlaUrgentClaimItem(
-                    claim_id=row.id,
-                    numero_siniestro=row.numero_siniestro,
-                    estado=SiniestroEstado(row.estado),
-                    sla_vencimiento_art56=sla.sla_vencimiento_art56,
-                    dias_restantes=sla.dias_restantes,
-                    semaforo=sla.semaforo,
-                )
-            )
-
-    urgent_candidates.sort(key=lambda item: (item.dias_restantes, item.numero_siniestro))
-    sla_urgent_claims = urgent_candidates[:10]
+        )
 
     ai_agg = (
         await db.execute(
@@ -276,7 +382,7 @@ async def get_finops_analytics(
     else:
         porcentaje_ahorro_promedio = _ZERO_ARS
 
-    cb_state, dlq_count = await _read_resilience_telemetry(request, settings)
+    cb_state, dlq_count = await _read_resilience_telemetry(request, settings, tenant_id)
 
     return FinOpsAnalyticsResponse(
         generated_at_utc=now_utc,
