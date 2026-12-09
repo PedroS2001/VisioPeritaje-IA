@@ -196,7 +196,7 @@ export function DamageCanvas({
       ) : null}
 
       <div className="relative overflow-hidden rounded-xl border border-slate-800 bg-[#070c17]">
-        <div className="relative mx-auto aspect-[16/11] w-full max-w-[640px]">
+        <div className="relative mx-auto aspect-square w-full max-w-[380px]">
           {loadedImageUrl ? (
             <img
               src={loadedImageUrl}
@@ -206,7 +206,7 @@ export function DamageCanvas({
           ) : (
             <svg
               viewBox="0 0 1000 1000"
-              preserveAspectRatio="none"
+              preserveAspectRatio="xMidYMid meet"
               className="h-full w-full"
               aria-label="Esquema técnico vehicular de referencia 1024×1024"
             >
@@ -285,7 +285,9 @@ export function DamageCanvas({
               const labelText = confPct
                 ? `Box ${index + 1}: ${confPct}% Confianza`
                 : `Box ${index + 1}: ${det.display_name}`;
-              const labelY = y > 70 ? y - 34 : y + h + 8;
+              const pillWidth = Math.min(340, Math.max(245, labelText.length * 14.5));
+              const pillX = Math.min(x, 1000 - pillWidth - 12);
+              const labelY = y > 62 ? y - 48 : y + h + 10;
 
               return (
                 <g
@@ -309,24 +311,24 @@ export function DamageCanvas({
                     y={y}
                     width={w}
                     height={h}
-                    rx={10}
+                    rx={12}
                     fill={palette.fill}
                     stroke={palette.stroke}
-                    strokeWidth={isSelected ? 7 : 4.5}
+                    strokeWidth={isSelected ? 8 : 5}
                   />
                   <rect
-                    x={Math.min(x, 700)}
+                    x={pillX}
                     y={labelY}
-                    width={Math.min(285, Math.max(190, labelText.length * 10.5))}
-                    height={28}
-                    rx={8}
+                    width={pillWidth}
+                    height={38}
+                    rx={10}
                     fill={palette.pillBg}
                   />
                   <text
-                    x={Math.min(x, 700) + 12}
-                    y={labelY + 19}
+                    x={pillX + 14}
+                    y={labelY + 25}
                     fill={palette.pillText}
-                    fontSize="16"
+                    fontSize="21"
                     fontWeight="700"
                   >
                     {labelText}

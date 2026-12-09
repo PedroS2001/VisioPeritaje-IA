@@ -165,16 +165,16 @@ export function AppShell({
       </a>
 
       <header className="sticky top-0 z-30 border-b border-slate-800 bg-[#111827]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-sky-500/30 bg-sky-500/10 text-sky-400">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-6 sm:py-3">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-sky-500/30 bg-sky-500/10 text-sky-400 sm:h-10 sm:w-10">
               <ShieldCheck className="h-5 w-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold tracking-tight text-slate-100 sm:text-base">
                 VisioPeritaje IA
               </p>
-              <p className="truncate text-xs text-slate-400">
+              <p className="hidden truncate text-xs text-slate-400 sm:block">
                 AutoClaim Vision AR · Consola Técnica Enterprise
               </p>
             </div>
@@ -261,21 +261,21 @@ export function AppShell({
 
         <nav
           aria-label="Navegación móvil"
-          className="border-t border-slate-800/80 px-4 py-2 lg:hidden"
+          className="border-t border-slate-800/80 px-3 py-1.5 lg:hidden"
         >
-          <ul className="flex flex-wrap gap-2">
+          <ul className="flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const isActive = activeView === item.id;
               const isLocked = Boolean(item.restrictedForTaller && isTaller);
               return (
-                <li key={item.id}>
+                <li key={item.id} className="shrink-0">
                   <button
                     type="button"
                     disabled={!onNavigate || isLocked}
                     aria-current={isActive ? "page" : undefined}
                     onClick={() => onNavigate?.(item.id)}
-                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                    className={`inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
                       isActive
                         ? "border-sky-500/45 bg-sky-500/15 text-sky-300"
                         : isLocked || !onNavigate

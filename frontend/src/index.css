@@ -108,7 +108,7 @@ dialog::backdrop {
   z-index: 1;
 }
 
-@container (width < 640px) {
+@container (width < 480px) {
   .responsive-table table,
   .responsive-table thead,
   .responsive-table tbody,
