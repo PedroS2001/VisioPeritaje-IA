@@ -1,5 +1,10 @@
 """Esquemas Pydantic v2 para contratos públicos de la API."""
 
+from app.schemas.analytics import (
+    FinOpsAnalyticsResponse,
+    SlaUrgentClaimItem,
+    TierUsageBreakdown,
+)
 from app.schemas.auth import AuthenticatedUserResponse, LoginRequest, TokenResponse
 from app.schemas.claim import (
     BudgetItemCreateRequest,
@@ -62,6 +67,7 @@ __all__ = [
     "ClaimVehicleResponse",
     "DetectedDamageItem",
     "EvidenceUploadPackResponse",
+    "FinOpsAnalyticsResponse",
     "FraudAndDuplicateScreening",
     "LoginRequest",
     "OnboardingPhotoResponse",
@@ -76,6 +82,8 @@ __all__ = [
     "SignOffDecision",
     "SlaArt56StatusResponse",
     "SlaSemaphoreStatus",
+    "SlaUrgentClaimItem",
+    "TierUsageBreakdown",
     "TokenResponse",
     "TokensUsage",
     "VisionDamageAssessmentResponse",

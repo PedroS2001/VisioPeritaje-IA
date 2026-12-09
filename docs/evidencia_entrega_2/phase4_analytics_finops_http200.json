@@ -1,0 +1,99 @@
+{
+  "endpoint": "GET /v1/analytics/finops",
+  "http_status": 200,
+  "x_request_id": "1a873ae0f88c40348d7972dc198a7dbf",
+  "latency_ms": 10.75,
+  "rbac_verified": {
+    "unauthenticated": 401,
+    "taller": 403,
+    "gerente_antifraude": 200,
+    "perito_auditor": 200
+  },
+  "response": {
+    "generated_at_utc": "2026-12-09T00:08:22.894148Z",
+    "active_llm_backend": "mock",
+    "total_claims": 4,
+    "claims_by_status": {
+      "PENDIENTE_AUDITORIA_HUMANA": 2,
+      "DESTRUCCION_TOTAL": 1,
+      "BLOQUEADO_ANTIFRAUDE": 1
+    },
+    "ai_analyses_count": 4,
+    "total_prompt_tokens": 7560,
+    "total_completion_tokens": 1920,
+    "total_tokens": 9480,
+    "total_ai_cost_usd": "0.017630",
+    "avg_ai_cost_per_analysis_usd": "0.004408",
+    "daily_ai_cost_usd": "0.000000",
+    "daily_budget_usd": "5.000000",
+    "max_cost_per_claim_usd": "0.025000",
+    "avg_latency_ms": "1672.50",
+    "tier_breakdown": [
+      {
+        "vlm_model_tier": "TIER_1_FLASH_V25",
+        "analyses_count": 3,
+        "total_tokens": 6690,
+        "estimated_cost_usd": "0.006230",
+        "avg_latency_ms": "1436.67"
+      },
+      {
+        "vlm_model_tier": "TIER_2_PRO_V25",
+        "analyses_count": 1,
+        "total_tokens": 2790,
+        "estimated_cost_usd": "0.011400",
+        "avg_latency_ms": "2380.00"
+      }
+    ],
+    "circuit_breaker_state": "CLOSED",
+    "dlq_vlm_failed_count": 0,
+    "total_presupuesto_taller_ars": "13000000.00",
+    "total_baremo_cesvi_ars": "9615000.00",
+    "total_ahorro_sobreprecio_ars": "3385000.00",
+    "total_indemnizacion_neta_ars": "10360000.00",
+    "porcentaje_ahorro_promedio": "26.04",
+    "fraud_alerts_count": 1,
+    "exif_alerts_count": 1,
+    "total_loss_claims_count": 1,
+    "max_cosine_similarity_observed": "0.9600",
+    "sla_art56_summary": {
+      "VERDE": 4,
+      "AMARILLO": 0,
+      "ROJO": 0,
+      "VENCIDO": 0
+    },
+    "sla_urgent_claims": [
+      {
+        "claim_id": "99e14ed9-179a-5af9-b0b3-2aadfa0803d8",
+        "numero_siniestro": "#2026-088419",
+        "estado": "PENDIENTE_AUDITORIA_HUMANA",
+        "sla_vencimiento_art56": "2026-12-26T21:05:27.195519Z",
+        "dias_restantes": 17,
+        "semaforo": "VERDE"
+      },
+      {
+        "claim_id": "7c372914-94eb-51b9-bf9f-6132c67f7cd2",
+        "numero_siniestro": "#2026-088412",
+        "estado": "PENDIENTE_AUDITORIA_HUMANA",
+        "sla_vencimiento_art56": "2026-12-31T21:05:27.195519Z",
+        "dias_restantes": 22,
+        "semaforo": "VERDE"
+      },
+      {
+        "claim_id": "389a6365-a9a6-5384-b26a-7a181a10ef39",
+        "numero_siniestro": "#2026-088415",
+        "estado": "DESTRUCCION_TOTAL",
+        "sla_vencimiento_art56": "2027-01-02T21:05:27.195519Z",
+        "dias_restantes": 24,
+        "semaforo": "VERDE"
+      },
+      {
+        "claim_id": "05d56f4a-1152-54cd-ae7d-24a268b2dfd8",
+        "numero_siniestro": "#2026-088422",
+        "estado": "BLOQUEADO_ANTIFRAUDE",
+        "sla_vencimiento_art56": "2027-01-05T21:05:27.195519Z",
+        "dias_restantes": 27,
+        "semaforo": "VERDE"
+      }
+    ]
+  }
+}
