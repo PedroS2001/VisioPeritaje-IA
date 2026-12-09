@@ -5,6 +5,7 @@ import { AppShell, type ApiConnectionPhase } from "./components/AppShell";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ClaimsListPage } from "./pages/ClaimsListPage";
 import { LoginPage } from "./pages/LoginPage";
+import { MobileCapturePage } from "./pages/MobileCapturePage";
 import { SystemHealthPage } from "./pages/SystemHealthPage";
 import type { AppView, HealthProbeResult } from "./types/domain";
 
@@ -130,6 +131,13 @@ function AuthenticatedWorkspace() {
           onOpenConsole={handleOpenConsole}
           onOpenCapture={handleOpenCapture}
         />
+      ) : activeView === "mobile-capture" ? (
+        <MobileCapturePage
+          userRole={user.rol}
+          initialClaimId={selectedClaimId}
+          onOpenConsole={handleOpenConsole}
+          onBackToInbox={() => setActiveView("claims-inbox")}
+        />
       ) : activeView === "system-health" ? (
         <SystemHealthPage
           probe={probe}
@@ -143,7 +151,9 @@ function AuthenticatedWorkspace() {
             Módulo en construcción progresiva ({activeView})
           </p>
           <p className="mt-1 text-xs text-slate-400">
-            {selectedClaimId ? `Expediente seleccionado: ${selectedClaimId}` : "Seleccione un expediente desde la Bandeja SLA."}
+            {selectedClaimId
+              ? `Expediente seleccionado: ${selectedClaimId}`
+              : "Seleccione un expediente desde la Bandeja SLA."}
           </p>
         </section>
       )}
