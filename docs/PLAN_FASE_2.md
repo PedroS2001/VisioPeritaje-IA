@@ -24,7 +24,7 @@ Documento de referencia y seguimiento para la construcción, verificación y des
 1. **Frontera quirúrgica IA vs. Determinismo:** El VLM únicamente percibe y devuelve un JSON Pydantic cerrado (`VisionDamageAssessmentResponse`: pieza, severidad física, acción técnica, bounding box y preexistencia). **Tiene estrictamente prohibido manejar dinero, precios o sumas.** El 100% de horas de chapa, paños de pintura (Baremo CESVI), repuestos por VIN, franquicias y cláusula de Destrucción Total (80%) se calcula en Python con `Decimal` y PostgreSQL ACID.
 2. **Barrera Forense a Costo USD 0:** El backend valida nitidez (`OpenCV` Laplaciano > 100), iluminación (> 30), MIME/tamaño, `SHA-256`, metadatos EXIF y ELA antes de consumir un solo token de IA. Las fotos inválidas retornan `HTTP 422`.
 3. **Arquitectura "Local-Ready" real:** El adaptador de inferencia permite conmutar entre nube (`gemini`) y ejecución local (`local_ollama`) para validar el análisis de SLMs (20% de la rúbrica).
-4. **Commits progresivos reales:** Construcción incremental en **8 fases y 30 sub-tareas atómicas (0.1 → 7.3, desdoblando 1.1 en 1.1a/1.1b y Fase 4 en 4.1a–4.3b)** con commits pequeños y descriptivos en `PedroS2001/VisioPeritaje-IA` (requisito eliminatorio contra el "commit único").
+4. **Commits progresivos reales:** Construcción incremental en **8 fases y 37 sub-tareas atómicas (0.1 → 7.3, desdoblando 1.1 en 1.1a/1.1b, Fase 4 en 4.1a–4.3b y Fase 5 en 5.1a–5.5 con 1 pantalla/funcionalidad por commit)** con commits pequeños y descriptivos en `PedroS2001/VisioPeritaje-IA` (requisito eliminatorio contra el "commit único").
 
 ---
 
@@ -134,7 +134,7 @@ VisioPeritaje-IA/
 
 ---
 
-## 5. Hoja de Ruta Detallada (8 Fases · 30 Sub-tareas)
+## 5. Hoja de Ruta Detallada (8 Fases · 37 Sub-tareas)
 
 ### Fase 0 · Esqueleto del Proyecto, Infraestructura Local y Skills Co-Work
 
@@ -262,25 +262,60 @@ VisioPeritaje-IA/
 
 ### Fase 5 · Frontend Web y Asistente Móvil (Wireframes 1 y 2 + Heurísticas de Nielsen)
 
-- [ ] **5.1 · Login JWT y Bandeja de Siniestros**
-  - **Entregables:** `LoginPage` (JWT real + accesos rápidos 1-clic de demo por rol), `ClaimsListPage` con filtros, semáforo SLA Art. 56, badges de fraude/DT y componente `ErrorAlert` amigable sin tracebacks (Nielsen #2 y #9).
-  - **Verificación:** Login por rol, listado real desde API y manejo limpio de errores HTTP.
-  - **Commit:** `feat(ui): login JWT con roles demo y bandeja de siniestros con semaforo SLA`
+- [x] **5.1a · Contratos TS Espejados, Cliente API JWT, `AuthContext`, `ErrorAlert` y `AppShell` Navegable**
+  - **Entregables:** `frontend/src/index.css` (`<dialog:modal>` + `.table-wrapper` `@container`), `src/types/domain.ts` (contratos Pydantic v2 con `Decimal` como `string`, mapas en español asegurador y detección de hashes sintéticos), `src/api/client.ts` (Bearer JWT, `AbortController`, `FormData`, `Blob`), `src/context/AuthContext.tsx`, `src/components/ErrorAlert.tsx` (Nielsen #2 y #9) y `src/components/AppShell.tsx` con navegación desktop/móvil RBAC.
+  - **Verificación:** `npm run typecheck && npm run build` verde.
+  - **Commit:** `feat(ui): contratos TS espejados, cliente API JWT, AuthContext y ErrorAlert Nielsen`
 
-- [ ] **5.2 · Asistente Móvil + Compresión WebP Cliente (Wireframe 1)**
-  - **Entregables:** `frontend/src/utils/imageCompressor.ts` (pre-escalado `1024x1024` WebP en Canvas API + ahorro de peso y chequeo de nitidez preliminar Nielsen #5), `MobileCapturePage` + `GuidedCamera` con silueta SVG en 5 pasos, formulario de presupuesto, progreso por etapas (Nielsen #1) y botón cancelar con `AbortController` (Nielsen #3).
-  - **Verificación:** Subida de foto 4K comprimida en navegador (`MB → KB`), rechazo claro de foto borrosa (`422`) y cancelación funcional.
-  - **Commit:** `feat(ui): asistente movil Wireframe 1 con compresion WebP en cliente y validacion edge`
+- [x] **5.1b · Pantalla de Login JWT con Accesos Rápidos Demo (`LoginPage`)**
+  - **Entregables:** `frontend/src/pages/LoginPage.tsx` (formulario accesible `autocomplete="username"` / `current-password"`, toggle contraseña, cancelación `AbortController` y 3 tarjetas de acceso rápido 1-clic por rol) y extracción de `SystemHealthPage.tsx`.
+  - **Verificación:** `npm run typecheck && npm run build` verde y login real contra `POST /v1/auth/login`.
+  - **Commit:** `feat(ui): pantalla LoginPage JWT con accesos rapidos demo por rol`
 
-- [ ] **5.3 · Consola del Perito Liquidador (Wireframe 2)**
-  - **Entregables:** `AdjusterConsolePage`, `DamageCanvas` (Bounding Boxes SVG interactivos sobre WebP `1024x1024`), `OnboardingCompare` (Alta de Póliza vs. Siniestro + badge `pgvector`), `CesviAuditPanel` (3 KPIs de sobreprecio, desglose pieza × pieza, liquidación final homologada, barra DT 80%, modal de ajuste manual y botones aprobar/rechazar).
-  - **Verificación:** Recorrido completo del caso `#2026-088412` coincidiendo 1:1 con el Wireframe 2.
-  - **Commit:** `feat(ui): consola de perito Wireframe 2 con bounding boxes, cotejo pgvector y auditoria CESVI`
+- [x] **5.1c · Bandeja Principal de Siniestros con Semáforo SLA Art. 56 y Filtros (`ClaimsListPage`)**
+  - **Entregables:** `frontend/src/pages/ClaimsListPage.tsx` con 4 KPIs, búsqueda en vivo, filtros por estado/alertas, tabla responsiva accesible y semáforo SLA Art. 56 (`VERDE`/`AMARILLO`/`ROJO`/`VENCIDO`).
+  - **Verificación:** Listado real de los 4 casos demo desde `GET /v1/claims` y filtrado en vivo.
+  - **Commit:** `feat(ui): bandeja principal de siniestros con semaforo SLA Art 56 y filtros`
 
-- [ ] **5.4 · Dashboard FinOps, Antifraude y Estado IA**
-  - **Entregables:** `FinOpsDashboardPage` con tokens/USD consumidos, ahorro en sobreprecios, alertas `pgvector`, estado del Circuit Breaker e indicador de proveedor activo (`Gemini Cloud` vs. `Ollama Local`).
-  - **Verificación:** `npm run build` limpio y verificación visual en desktop y viewport móvil (`390x844`).
-  - **Commit:** `feat(ui): dashboard FinOps, antifraude y telemetria de proveedor IA`
+- [x] **5.2a · Compresor WebP `1024x1024` y Pre-validación Óptica Edge en Cliente (`imageCompressor.ts`)**
+  - **Entregables:** `frontend/src/utils/imageCompressor.ts` (Canvas API `1024×1024` WebP calidad `0.85` con letterbox, cálculo en cliente de varianza Laplaciana `> 100` y brillo `> 30` Nielsen #5, y generadores demo nítida/borrosa).
+  - **Verificación:** `npm run typecheck && npm run build` verde y reducción `2.09 MB → 30.9 KB` (`-99%`) en navegador.
+  - **Commit:** `feat(ui): compresor WebP 1024x1024 en cliente y prevalidacion optica edge`
+
+- [x] **5.2b · Componente `GuidedCamera` con Silueta Guía SVG en 5 Pasos (Wireframe 1)**
+  - **Entregables:** `frontend/src/components/GuidedCamera.tsx` fiel a Wireframe 1 con siluetas SVG diferenciadas en 5 pasos, telemetría de luz/distancia/nitidez, tarjeta `VALIDACIÓN EDGE EN DISPOSITIVO` y botón cámara/reemplazo (Nielsen #3 y #5).
+  - **Verificación:** Bloqueo local ante foto borrosa (`Lapl. 0.4`) y aprobación con foto nítida (`Lapl. 882.7`).
+  - **Commit:** `feat(ui): componente GuidedCamera con silueta SVG en 5 pasos y validacion edge`
+
+- [x] **5.2c · Pantalla `MobileCapturePage` (Alta, Presupuesto, `upload-pack` y `AbortController`)**
+  - **Entregables:** `frontend/src/pages/MobileCapturePage.tsx` con asociación a siniestro existente o alta + presupuesto de taller (`POST /v1/claims`), stepper de 4 etapas (Nielsen #1), envío `upload-pack` (`HTTP 202`), cancelación `AbortController` (Nielsen #3) y análisis VLM.
+  - **Verificación:** `npm run typecheck && npm run build` verde y flujo integrado en `App.tsx`.
+  - **Commit:** `feat(ui): pantalla MobileCapturePage con presupuesto, upload-pack y cancelacion AbortController`
+
+- [x] **5.3a · Visor `DamageCanvas` con Bounding Boxes SVG Interactivos sobre WebP `1024x1024`**
+  - **Entregables:** `frontend/src/components/DamageCanvas.tsx` con descarga autenticada por `Blob` (y esquema técnico SVG 1:1 para hashes sintéticos seedeados evitando 404 en consola), Bounding Boxes SVG interactivos sincronizados y lista de detecciones físicas sin montos.
+  - **Verificación:** `npm run typecheck && npm run build` verde y cero errores 404 en navegador.
+  - **Commit:** `feat(ui): visor DamageCanvas con Bounding Boxes SVG interactivos sobre WebP 1024x1024`
+
+- [x] **5.3b · Panel `OnboardingCompare` (Alta de Póliza vs. Siniestro + Similitud `pgvector`)**
+  - **Entregables:** `frontend/src/components/OnboardingCompare.tsx` con comparativa lado a lado de inspección previa, alertas `EXC-02` (EXIF) / `EXC-06` (fosa mecánica) y barra de similitud `pgvector` (umbral `0.88`, salto a expediente gemelo `EXC-03`).
+  - **Verificación:** Validación visual sobre `#2026-088412` (`0.04` inédita) y `#2026-088422` (`0.96 >= 0.88` fraude).
+  - **Commit:** `feat(ui): panel OnboardingCompare de alta de poliza y similitud antifraude pgvector`
+
+- [x] **5.3c · Panel `CesviAuditPanel`, Modales `<dialog>` Nativos y Pantalla `AdjusterConsolePage` (Wireframe 2)**
+  - **Entregables:** `frontend/src/components/CesviAuditPanel.tsx` (3 KPIs de sobreprecio, desglose pieza × pieza, liquidación homologada, barra DT `80%`, modales `<dialog>` nativos para ajuste manual auditado y sign-off ERP) y `frontend/src/pages/AdjusterConsolePage.tsx`.
+  - **Verificación:** Recorrido 1:1 del caso `#2026-088412` (`$1.420.000` vs. `$340.000`, neto `$220.000`), `#2026-088415` (`89.85%` DT) y `#2026-088422` (bloqueo `EXC-03`).
+  - **Commit:** `feat(ui): consola del perito Wireframe 2 con auditoria CESVI, ajuste manual y sign-off ERP`
+
+- [x] **5.4 · Dashboard FinOps, Antifraude, SLA Art. 56 y Telemetría IA (`FinOpsDashboardPage`)**
+  - **Entregables:** `frontend/src/pages/FinOpsDashboardPage.tsx` con proveedor VLM activo, Circuit Breaker + cola DLQ, presupuesto diario FinOps, ahorro CESVI (`$ 3.385.000` / `26.04%`), tabla por tier VLM, alertas `pgvector`/EXIF y semáforo SLA Art. 56.
+  - **Verificación:** `npm run typecheck && npm run build` verde y consumo real de `GET /v1/analytics/finops`.
+  - **Commit:** `feat(ui): dashboard FinOps, antifraude, SLA Art 56 y telemetria de proveedor IA`
+
+- [x] **5.5 · Auditoría E2E Desktop/Móvil (`browser`), Pulido Responsive y Evidencia Nielsen**
+  - **Entregables:** Reconstrucción `visio-frontend`, recorrido E2E completo en desktop (`1440×900`) y móvil (`390×844`) con `0` errores de consola/CORS y `0` desborde horizontal, pulido responsive (`fix(ui)`), 5 capturas en `docs/evidencia_entrega_2/phase5_*.png` y matriz `docs/evidencia_entrega_2/phase5_nielsen_audit.md`.
+  - **Verificación:** Inspección visual de las 5 capturas, `npm run build` verde y suite backend `pytest` (`135 passed`).
+  - **Commit:** `docs(fase5): evidencia E2E desktop/movil, auditoria Nielsen y actualizacion de plan`
 
 ---
 
