@@ -372,3 +372,19 @@ def test_mask_pii_extended_argentina_formats_without_false_positives() -> None:
     assert "011-4555-1234" not in sanitized.sanitized_body
     assert "#2026-088412" in sanitized.sanitized_body
     assert "$1.420.000" in sanitized.sanitized_body
+
+
+def test_prompt_embeds_photo_manifest_and_per_photo_binding_rule() -> None:
+    """build_sanitized_vlm_prompt incluye manifiesto de fotos y regla estricta por foto."""
+    id1 = str(uuid4())
+    id2 = str(uuid4())
+    bundle = build_sanitized_vlm_prompt(
+        claim_number="#2026-088499",
+        vehiculo_descripcion="Peugeot 208 2023",
+        relato_denuncia="Impacto frontal y trasero.",
+        photo_manifest=[(id1, "FRONTAL"), (id2, "TRASERA")],
+    )
+    assert "foto_siniestro_id" in SYSTEM_PROMPT_PERITAJE_VISUAL
+    assert "No dupliques bounding boxes" in SYSTEM_PROMPT_PERITAJE_VISUAL
+    assert f"- Imagen 1: foto_siniestro_id={id1} | angulo=FRONTAL" in bundle.user_prompt
+    assert f"- Imagen 2: foto_siniestro_id={id2} | angulo=TRASERA" in bundle.user_prompt

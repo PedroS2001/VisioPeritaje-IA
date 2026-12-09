@@ -6,6 +6,7 @@ import json
 import math
 import re
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
@@ -21,6 +22,25 @@ from app.services.vlm.sanitizer import SanitizedPromptBundle
 
 _USD_QUANT = Decimal("0.000001")
 _FENCED_JSON_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)\s*```", re.IGNORECASE)
+_PHOTO_INDEX_LABEL_RE = re.compile(
+    r"^(?:(?:foto(?:graf[ií]a)?|imagen|image|img)[\s_-]*)?(\d+)$",
+    re.IGNORECASE,
+)
+
+_PIECE_PREFERRED_ANGLES: dict[PieceCode, tuple[str, ...]] = {
+    PieceCode.PIEZA_PARAGOLPES_DEL: ("FRONTAL", "DETALLE_DANO", "LATERAL_IZQ", "LATERAL_DER"),
+    PieceCode.PIEZA_CAPOT: ("FRONTAL", "DETALLE_DANO", "LATERAL_IZQ", "LATERAL_DER"),
+    PieceCode.PIEZA_OPTICA_DEL_IZQ: ("FRONTAL", "DETALLE_DANO", "LATERAL_IZQ", "LATERAL_DER"),
+    PieceCode.PIEZA_OPTICA_DEL_DER: ("FRONTAL", "DETALLE_DANO", "LATERAL_IZQ", "LATERAL_DER"),
+    PieceCode.PIEZA_GUARDABARROS_DEL_IZQ: ("LATERAL_IZQ", "DETALLE_DANO", "FRONTAL"),
+    PieceCode.PIEZA_PUERTA_DEL_IZQ: ("LATERAL_IZQ", "DETALLE_DANO", "FRONTAL"),
+    PieceCode.PIEZA_PUERTA_TRAS_IZQ: ("LATERAL_IZQ", "DETALLE_DANO", "FRONTAL"),
+    PieceCode.PIEZA_PANEL_TRAS_IZQ: ("LATERAL_IZQ", "DETALLE_DANO", "FRONTAL"),
+    PieceCode.PIEZA_GUARDABARROS_DEL_DER: ("LATERAL_DER", "DETALLE_DANO", "FRONTAL"),
+    PieceCode.PIEZA_PUERTA_DEL_DER: ("LATERAL_DER", "DETALLE_DANO", "FRONTAL"),
+    PieceCode.PIEZA_PUERTA_TRAS_DER: ("LATERAL_DER", "DETALLE_DANO", "FRONTAL"),
+    PieceCode.PIEZA_PARAGOLPES_TRAS: ("TRASERA", "DETALLE_DANO"),
+}
 
 
 def quantize_usd(value: Decimal) -> Decimal:
@@ -319,9 +339,95 @@ def extract_json_object(raw_text: str) -> dict[str, Any]:
     raise VLMInvalidResponseError("No se pudo extraer un objeto JSON válido de la respuesta VLM.")
 
 
-def parse_vlm_perception(raw_text: str) -> VlmPerceptionOutput:
+def resolve_foto_id_for_piece(
+    piece: PieceCode,
+    photos: Sequence[tuple[UUID | None, str]],
+) -> UUID | None:
+    """Resuelve determinísticamente la foto más afín al ángulo anatómico de la pieza."""
+    preferred_angles = _PIECE_PREFERRED_ANGLES.get(piece, ())
+    for angle in preferred_angles:
+        for foto_id, foto_angle in photos:
+            if foto_id is not None and str(foto_angle).strip().upper() == angle:
+                return foto_id
+    for foto_id, _ in photos:
+        if foto_id is not None:
+            return foto_id
+    return None
+
+
+def format_photo_manifest(images: Sequence[VLMImageInput]) -> str:
+    """Formatea un manifiesto numerado Imagen N -> foto_siniestro_id | angulo."""
+    if not images:
+        return ""
+    lines = [
+        (
+            f"- Imagen {idx}: "
+            f"foto_siniestro_id={img.foto_id if img.foto_id is not None else f'imagen_{idx}'} | "
+            f"angulo={img.angulo}"
+        )
+        for idx, img in enumerate(images, start=1)
+    ]
+    return "\n".join(lines)
+
+
+def _resolve_raw_foto_id(
+    raw_fid: Any,
+    images: Sequence[VLMImageInput],
+) -> str | None:
+    """Normaliza foto_siniestro_id validando UUIDs adjuntos o resolviendo índice/ángulo."""
+    if raw_fid is None:
+        return None
+    text = str(raw_fid).strip()
+    if not text:
+        return None
+
+    valid_ids = {img.foto_id for img in images if img.foto_id is not None}
+    try:
+        parsed_uuid = UUID(text)
+    except (ValueError, TypeError, AttributeError):
+        parsed_uuid = None
+
+    if parsed_uuid is not None:
+        if images and parsed_uuid not in valid_ids:
+            return None
+        return str(parsed_uuid)
+
+    if not images:
+        return None
+
+    idx_match = _PHOTO_INDEX_LABEL_RE.match(text)
+    if idx_match:
+        idx = int(idx_match.group(1))
+        if 1 <= idx <= len(images) and images[idx - 1].foto_id is not None:
+            return str(images[idx - 1].foto_id)
+
+    upper_text = text.upper()
+    angle_matches = [
+        img.foto_id
+        for img in images
+        if img.foto_id is not None and img.angulo.strip().upper() == upper_text
+    ]
+    if len(angle_matches) == 1:
+        return str(angle_matches[0])
+
+    return None
+
+
+def parse_vlm_perception(
+    raw_text: str,
+    *,
+    images: Sequence[VLMImageInput] = (),
+) -> VlmPerceptionOutput:
     """Valida estrictamente la salida VLM contra VlmPerceptionOutput (extra='forbid')."""
     payload = extract_json_object(raw_text)
+    damages = payload.get("detected_damages")
+    if isinstance(damages, list):
+        for item in damages:
+            if isinstance(item, dict) and "foto_siniestro_id" in item:
+                item["foto_siniestro_id"] = _resolve_raw_foto_id(
+                    item["foto_siniestro_id"],
+                    images,
+                )
     try:
         return VlmPerceptionOutput.model_validate(payload)
     except ValidationError as exc:

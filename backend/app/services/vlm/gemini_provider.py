@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import time
 from decimal import Decimal
 from typing import Any, Literal
@@ -130,9 +131,36 @@ class GeminiVLMProvider(VLMProviderInterface):
         ) / _ONE_MILLION
         return quantize_usd(raw_cost)
 
+    def _build_response_schema(self, request: VLMAnalysisRequest) -> dict[str, Any]:
+        schema = copy.deepcopy(_GEMINI_RESPONSE_SCHEMA)
+        valid_foto_ids = list(
+            dict.fromkeys(
+                str(img.foto_id) for img in request.images if img.foto_id is not None
+            )
+        )
+        if valid_foto_ids:
+            items_schema = schema["properties"]["detected_damages"]["items"]
+            items_schema["properties"]["foto_siniestro_id"] = {
+                "type": "STRING",
+                "enum": valid_foto_ids,
+            }
+            if "foto_siniestro_id" not in items_schema["required"]:
+                items_schema["required"].append("foto_siniestro_id")
+        return schema
+
     def _build_payload(self, request: VLMAnalysisRequest) -> dict[str, Any]:
         parts: list[dict[str, Any]] = [{"text": request.prompt_bundle.user_prompt}]
-        for image in request.images:
+        total_images = len(request.images)
+        for idx, image in enumerate(request.images, start=1):
+            foto_label = str(image.foto_id) if image.foto_id is not None else f"imagen_{idx}"
+            parts.append(
+                {
+                    "text": (
+                        f"[Fotografía {idx} de {total_images} | "
+                        f"foto_siniestro_id: {foto_label} | angulo: {image.angulo}]"
+                    )
+                }
+            )
             parts.append(
                 {
                     "inlineData": {
@@ -157,7 +185,7 @@ class GeminiVLMProvider(VLMProviderInterface):
                 "maxOutputTokens": 2048,
                 "thinkingConfig": {"thinkingBudget": 0},
                 "responseMimeType": "application/json",
-                "responseSchema": _GEMINI_RESPONSE_SCHEMA,
+                "responseSchema": self._build_response_schema(request),
             },
         }
 
@@ -251,7 +279,7 @@ class GeminiVLMProvider(VLMProviderInterface):
             raise VLMInvalidResponseError("La respuesta JSON de Gemini debe ser un objeto.")
 
         candidate_text = self._extract_candidate_text(raw_json)
-        perception = parse_vlm_perception(candidate_text)
+        perception = parse_vlm_perception(candidate_text, images=request.images)
         tokens_usage = self._extract_tokens_usage(raw_json)
         estimated_cost = self.estimate_cost_usd(
             tokens_usage.prompt_tokens,

@@ -187,7 +187,9 @@ async def test_gemini_tier1_and_tier2_structured_output_and_cost() -> None:
     )
     provider = GeminiVLMProvider(settings=settings, transport=httpx.MockTransport(handler))
 
-    res_t1 = await provider.analyze_damage(_sample_request(tier="TIER_1"))
+    req_t1_input = _sample_request(tier="TIER_1")
+    foto_t1_id = str(req_t1_input.images[0].foto_id)
+    res_t1 = await provider.analyze_damage(req_t1_input)
     assert res_t1.vlm_backend == "gemini"
     assert res_t1.vlm_model_tier == VlmModelTier.TIER_1_FLASH_V25
     assert res_t1.vlm_model_name == "gemini-2.5-flash"
@@ -212,7 +214,13 @@ async def test_gemini_tier1_and_tier2_structured_output_and_cost() -> None:
     schema = sent_payload["generationConfig"]["responseSchema"]
     assert not _has_forbidden_schema_keys(schema)
     assert schema["type"] == "OBJECT"
-    inline_part = sent_payload["contents"][0]["parts"][1]["inlineData"]
+    item_schema = schema["properties"]["detected_damages"]["items"]
+    assert item_schema["properties"]["foto_siniestro_id"]["enum"] == [foto_t1_id]
+    assert "foto_siniestro_id" in item_schema["required"]
+    label_part = sent_payload["contents"][0]["parts"][1]["text"]
+    assert foto_t1_id in label_part
+    assert "FRONTAL" in label_part
+    inline_part = sent_payload["contents"][0]["parts"][2]["inlineData"]
     assert inline_part["mimeType"] == "image/webp"
     assert base64.b64decode(inline_part["data"]) == b"RIFF\x00\x00\x00\x00WEBPfakebytes"
 
@@ -492,3 +500,247 @@ async def test_mock_provider_immune_to_prompt_injection() -> None:
         assert forbidden not in dumped
     assert res.perception.requires_mechanical_pit_inspection is False
     assert len(res.perception.detected_damages) == 2
+
+
+async def test_gemini_multi_image_labels_schema_enum_and_exact_foto_ids() -> None:
+    """En múltiples fotos, Gemini etiqueta cada imagen, restringe enum y preserva foto_id."""
+    foto_1_id = uuid4()
+    foto_2_id = uuid4()
+    captured_requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_requests.append(request)
+        body = {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {
+                                "text": json.dumps(
+                                    {
+                                        "detected_damages": [
+                                            {
+                                                "piece_id": PieceCode.PIEZA_PARAGOLPES_DEL.value,
+                                                "display_name": "Paragolpes Delantero",
+                                                "physical_severity": (
+                                                    PhysicalSeverity.RAYON_SUPERFICIAL.value
+                                                ),
+                                                "technical_action_prescribed": (
+                                                    TechnicalAction.REPARAR_Y_PINTAR.value
+                                                ),
+                                                "requires_piece_replacement": False,
+                                                "bounding_box_normalized": [0.5, 0.2, 0.8, 0.7],
+                                                "preexistence_check": {
+                                                    "present_in_onboarding_photos": False
+                                                },
+                                                "confidence": 0.95,
+                                                "foto_siniestro_id": str(foto_1_id),
+                                            },
+                                            {
+                                                "piece_id": PieceCode.PIEZA_PARAGOLPES_TRAS.value,
+                                                "display_name": "Paragolpes Trasero",
+                                                "physical_severity": (
+                                                    PhysicalSeverity.ABOLLADURA_LEVE_SIN_PLIEGUE.value
+                                                ),
+                                                "technical_action_prescribed": (
+                                                    TechnicalAction.REPARAR_Y_PINTAR.value
+                                                ),
+                                                "requires_piece_replacement": False,
+                                                "bounding_box_normalized": [0.55, 0.15, 0.85, 0.8],
+                                                "preexistence_check": {
+                                                    "present_in_onboarding_photos": False
+                                                },
+                                                "confidence": 0.91,
+                                                "foto_siniestro_id": str(foto_2_id),
+                                            },
+                                        ],
+                                        "requires_mechanical_pit_inspection": False,
+                                    }
+                                )
+                            }
+                        ]
+                    }
+                }
+            ],
+            "usageMetadata": {"promptTokenCount": 500, "candidatesTokenCount": 200},
+        }
+        return httpx.Response(200, json=body)
+
+    provider = GeminiVLMProvider(
+        settings=Settings(llm_backend="gemini", gemini_api_key="test-gemini-key"),
+        transport=httpx.MockTransport(handler),
+    )
+    req = VLMAnalysisRequest(
+        claim_id=uuid4(),
+        prompt_bundle=_sample_prompt_bundle(),
+        images=(
+            VLMImageInput(
+                foto_id=foto_1_id,
+                angulo="FRONTAL",
+                webp_bytes=b"WEBP_1",
+                mime_type="image/webp",
+            ),
+            VLMImageInput(
+                foto_id=foto_2_id,
+                angulo="TRASERA",
+                webp_bytes=b"WEBP_2",
+                mime_type="image/webp",
+            ),
+        ),
+        tier="TIER_1",
+    )
+    res = await provider.analyze_damage(req)
+    assert res.perception.detected_damages[0].foto_siniestro_id == foto_1_id
+    assert res.perception.detected_damages[1].foto_siniestro_id == foto_2_id
+
+    sent = json.loads(captured_requests[0].content.decode("utf-8"))
+    parts = sent["contents"][0]["parts"]
+    assert len(parts) == 5
+    assert str(foto_1_id) in parts[1]["text"]
+    assert "FRONTAL" in parts[1]["text"]
+    assert base64.b64decode(parts[2]["inlineData"]["data"]) == b"WEBP_1"
+    assert str(foto_2_id) in parts[3]["text"]
+    assert "TRASERA" in parts[3]["text"]
+    assert base64.b64decode(parts[4]["inlineData"]["data"]) == b"WEBP_2"
+
+    schema = sent["generationConfig"]["responseSchema"]
+    assert not _has_forbidden_schema_keys(schema)
+    item_schema = schema["properties"]["detected_damages"]["items"]
+    assert item_schema["properties"]["foto_siniestro_id"]["enum"] == [
+        str(foto_1_id),
+        str(foto_2_id),
+    ]
+    assert "foto_siniestro_id" in item_schema["required"]
+
+
+def test_parse_vlm_perception_resolves_foto_ids_and_rejects_hallucinations() -> None:
+    """Resuelve UUID exacto, índice de imagen o ángulo único, y descarta UUIDs alucinados."""
+    foto_1_id = uuid4()
+    foto_2_id = uuid4()
+    unknown_id = uuid4()
+    images = (
+        VLMImageInput(foto_id=foto_1_id, angulo="FRONTAL", webp_bytes=b"1"),
+        VLMImageInput(foto_id=foto_2_id, angulo="TRASERA", webp_bytes=b"2"),
+    )
+
+    def _item(piece: PieceCode, fid: Any) -> dict[str, Any]:
+        return {
+            "piece_id": piece.value,
+            "display_name": piece.value,
+            "physical_severity": PhysicalSeverity.RAYON_SUPERFICIAL.value,
+            "technical_action_prescribed": TechnicalAction.REPARAR_Y_PINTAR.value,
+            "requires_piece_replacement": False,
+            "bounding_box_normalized": [0.1, 0.1, 0.5, 0.5],
+            "preexistence_check": {"present_in_onboarding_photos": False},
+            "foto_siniestro_id": fid,
+        }
+
+    raw = json.dumps(
+        {
+            "detected_damages": [
+                _item(PieceCode.PIEZA_PARAGOLPES_DEL, str(foto_1_id)),
+                _item(PieceCode.PIEZA_PARAGOLPES_TRAS, "Foto 2"),
+                _item(PieceCode.PIEZA_CAPOT, "2"),
+                _item(PieceCode.PIEZA_OPTICA_DEL_IZQ, "TRASERA"),
+                _item(PieceCode.PIEZA_OPTICA_DEL_DER, str(unknown_id)),
+            ],
+            "requires_mechanical_pit_inspection": False,
+        }
+    )
+    parsed = parse_vlm_perception(raw, images=images)
+    assert [d.foto_siniestro_id for d in parsed.detected_damages] == [
+        foto_1_id,
+        foto_2_id,
+        foto_2_id,
+        foto_2_id,
+        None,
+    ]
+
+    with pytest.raises(VLMInvalidResponseError):
+        parse_vlm_perception(
+            json.dumps({"detected_damages": [], "precio": 100}),
+            images=images,
+        )
+
+
+async def test_ollama_multi_image_appends_photo_manifest() -> None:
+    """OllamaLocalVLMProvider inyecta el manifiesto de fotos si falta en el user_prompt."""
+    foto_1_id = uuid4()
+    foto_2_id = uuid4()
+    captured: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        payload = {
+            "detected_damages": [
+                {
+                    "piece_id": PieceCode.PIEZA_PARAGOLPES_TRAS.value,
+                    "display_name": "Paragolpes Trasero",
+                    "physical_severity": PhysicalSeverity.RAYON_SUPERFICIAL.value,
+                    "technical_action_prescribed": TechnicalAction.REPARAR_Y_PINTAR.value,
+                    "requires_piece_replacement": False,
+                    "bounding_box_normalized": [0.5, 0.2, 0.85, 0.8],
+                    "preexistence_check": {"present_in_onboarding_photos": False},
+                    "foto_siniestro_id": str(foto_2_id),
+                }
+            ],
+            "requires_mechanical_pit_inspection": False,
+        }
+        return httpx.Response(
+            200,
+            json={
+                "model": "qwen2.5vl:7b",
+                "message": {"role": "assistant", "content": json.dumps(payload)},
+                "prompt_eval_count": 400,
+                "eval_count": 120,
+            },
+        )
+
+    provider = OllamaLocalVLMProvider(
+        settings=Settings(llm_backend="local_ollama", ollama_base_url="http://ollama:11434"),
+        transport=httpx.MockTransport(handler),
+    )
+    req = VLMAnalysisRequest(
+        claim_id=uuid4(),
+        prompt_bundle=_sample_prompt_bundle(),
+        images=(
+            VLMImageInput(foto_id=foto_1_id, angulo="FRONTAL", webp_bytes=b"1"),
+            VLMImageInput(foto_id=foto_2_id, angulo="TRASERA", webp_bytes=b"2"),
+        ),
+    )
+    res = await provider.analyze_damage(req)
+    assert res.perception.detected_damages[0].foto_siniestro_id == foto_2_id
+
+    sent = json.loads(captured[0].content.decode("utf-8"))
+    user_msg = sent["messages"][1]
+    assert len(user_msg["images"]) == 2
+    assert f"Imagen 1: foto_siniestro_id={foto_1_id} | angulo=FRONTAL" in user_msg["content"]
+    assert f"Imagen 2: foto_siniestro_id={foto_2_id} | angulo=TRASERA" in user_msg["content"]
+
+
+async def test_mock_provider_assigns_damages_to_matching_angle_photos() -> None:
+    """MockVLMProvider asigna cada pieza al foto_id del ángulo afín y no siempre images[0]."""
+    foto_frontal = uuid4()
+    foto_trasera = uuid4()
+    foto_lat_izq = uuid4()
+
+    provider = MockVLMProvider(Settings(llm_backend="mock"))
+    req = VLMAnalysisRequest(
+        claim_id=uuid4(),
+        prompt_bundle=_sample_prompt_bundle(),
+        images=(
+            VLMImageInput(foto_id=foto_frontal, angulo="FRONTAL", webp_bytes=b"1"),
+            VLMImageInput(foto_id=foto_trasera, angulo="TRASERA", webp_bytes=b"2"),
+            VLMImageInput(foto_id=foto_lat_izq, angulo="LATERAL_IZQ", webp_bytes=b"3"),
+        ),
+        budget_piece_hints=(
+            PieceCode.PIEZA_PARAGOLPES_DEL,
+            PieceCode.PIEZA_PARAGOLPES_TRAS,
+            PieceCode.PIEZA_PUERTA_DEL_IZQ,
+        ),
+    )
+    res = await provider.analyze_damage(req)
+    by_piece = {d.piece_id: d.foto_siniestro_id for d in res.perception.detected_damages}
+    assert by_piece[PieceCode.PIEZA_PARAGOLPES_DEL] == foto_frontal
+    assert by_piece[PieceCode.PIEZA_PARAGOLPES_TRAS] == foto_trasera
+    assert by_piece[PieceCode.PIEZA_PUERTA_DEL_IZQ] == foto_lat_izq

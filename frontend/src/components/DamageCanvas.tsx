@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Camera, Eye, ShieldCheck } from "lucide-react";
 
 import { fetchEvidenceImageBlob } from "../api/client";
@@ -84,16 +84,72 @@ export function DamageCanvas({
   );
   const [loadedImageUrl, setLoadedImageUrl] = useState<string | null>(null);
   const [isLoadingBlob, setIsLoadingBlob] = useState(false);
+  const prevSelectedPieceRef = useRef<PieceCode | null>(null);
+
+  const allDetections = useMemo(
+    () => latestAssessment?.detecciones ?? [],
+    [latestAssessment],
+  );
+
+  const detectionCountByPhotoId = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const det of allDetections) {
+      if (det.foto_siniestro_id) {
+        counts.set(
+          det.foto_siniestro_id,
+          (counts.get(det.foto_siniestro_id) ?? 0) + 1,
+        );
+      }
+    }
+    return counts;
+  }, [allDetections]);
+
+  useEffect(() => {
+    prevSelectedPieceRef.current = null;
+  }, [claimId]);
 
   useEffect(() => {
     if (photos.length === 0) {
       setSelectedPhotoId("");
       return;
     }
-    setSelectedPhotoId((prev) =>
-      photos.some((p) => p.id === prev) ? prev : photos[0].id,
+    setSelectedPhotoId((prev) => {
+      if (photos.some((p) => p.id === prev)) {
+        return prev;
+      }
+      const firstWithDetections = photos.find(
+        (p) => (detectionCountByPhotoId.get(p.id) ?? 0) > 0,
+      );
+      return (firstWithDetections ?? photos[0]).id;
+    });
+  }, [photos, detectionCountByPhotoId]);
+
+  useEffect(() => {
+    if (selectedPieceCode === prevSelectedPieceRef.current) {
+      return;
+    }
+    prevSelectedPieceRef.current = selectedPieceCode;
+    if (!selectedPieceCode) {
+      return;
+    }
+    const alreadyVisibleOnCurrent = allDetections.some(
+      (d) =>
+        d.codigo_pieza === selectedPieceCode &&
+        d.foto_siniestro_id === selectedPhotoId,
     );
-  }, [photos]);
+    if (alreadyVisibleOnCurrent) {
+      return;
+    }
+    const targetDetection = allDetections.find(
+      (d) =>
+        d.codigo_pieza === selectedPieceCode &&
+        Boolean(d.foto_siniestro_id) &&
+        photos.some((p) => p.id === d.foto_siniestro_id),
+    );
+    if (targetDetection?.foto_siniestro_id) {
+      setSelectedPhotoId(targetDetection.foto_siniestro_id);
+    }
+  }, [selectedPieceCode, allDetections, photos, selectedPhotoId]);
 
   const activePhoto = useMemo(
     () => photos.find((p) => p.id === selectedPhotoId) ?? photos[0] ?? null,
@@ -140,16 +196,17 @@ export function DamageCanvas({
     };
   }, [claimId, activePhoto, isSeedSynthetic]);
 
-  const allDetections = latestAssessment?.detecciones ?? [];
   const visibleDetections = useMemo(() => {
     if (!activePhoto || allDetections.length === 0) {
-      return allDetections;
+      return [];
     }
-    const matched = allDetections.filter(
-      (d) => !d.foto_siniestro_id || d.foto_siniestro_id === activePhoto.id,
-    );
-    return matched.length > 0 ? matched : allDetections;
-  }, [allDetections, activePhoto]);
+    return allDetections.filter((d) => {
+      if (d.foto_siniestro_id) {
+        return d.foto_siniestro_id === activePhoto.id;
+      }
+      return photos.length === 1;
+    });
+  }, [allDetections, activePhoto, photos.length]);
 
   const laplacianDisplay = activePhoto
     ? parseDecimalDisplay(activePhoto.varianza_laplaciano, 0).toFixed(1)
@@ -178,20 +235,36 @@ export function DamageCanvas({
 
       {photos.length > 1 ? (
         <div className="flex flex-wrap gap-1.5">
-          {photos.map((photo, idx) => (
-            <button
-              key={photo.id}
-              type="button"
-              onClick={() => setSelectedPhotoId(photo.id)}
-              className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                photo.id === activePhoto?.id
-                  ? "border-sky-500/50 bg-sky-500/20 text-sky-200"
-                  : "border-slate-700 bg-[#0b1120] text-slate-300 hover:border-slate-600"
-              }`}
-            >
-              Foto {idx + 1}: {ANGLE_LABELS[photo.angulo]}
-            </button>
-          ))}
+          {photos.map((photo, idx) => {
+            const count = detectionCountByPhotoId.get(photo.id) ?? 0;
+            return (
+              <button
+                key={photo.id}
+                type="button"
+                onClick={() => setSelectedPhotoId(photo.id)}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  photo.id === activePhoto?.id
+                    ? "border-sky-500/50 bg-sky-500/20 text-sky-200"
+                    : "border-slate-700 bg-[#0b1120] text-slate-300 hover:border-slate-600"
+                }`}
+              >
+                <span>
+                  Foto {idx + 1}: {ANGLE_LABELS[photo.angulo]}
+                </span>
+                {count > 0 ? (
+                  <span
+                    className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold tabular-nums ${
+                      photo.id === activePhoto?.id
+                        ? "bg-sky-400/25 text-sky-100"
+                        : "bg-emerald-500/20 text-emerald-300"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
         </div>
       ) : null}
 
@@ -350,10 +423,15 @@ export function DamageCanvas({
 
       {/* Lista de detecciones físicas VLM (Cero montos monetarios) */}
       <div className="space-y-2">
-        {visibleDetections.length === 0 ? (
+        {allDetections.length === 0 ? (
           <div className="rounded-lg border border-dashed border-slate-700 bg-[#0b1120] p-3 text-xs text-slate-400">
             Este expediente aún no posee detecciones perceptuales VLM registradas. Ejecute el
             análisis de daños para visualizar los bounding boxes.
+          </div>
+        ) : visibleDetections.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-slate-700 bg-[#0b1120] p-3 text-xs text-slate-400">
+            Sin daños detectados en esta fotografía. Seleccione otra fotografía con detecciones
+            para visualizar sus bounding boxes.
           </div>
         ) : (
           visibleDetections.map((det, idx) => {

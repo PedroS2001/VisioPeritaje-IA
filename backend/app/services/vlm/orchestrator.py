@@ -56,6 +56,7 @@ from app.services.vlm.base import (
     VLMProviderResult,
     VLMTransientError,
     quantize_usd,
+    resolve_foto_id_for_piece,
 )
 from app.services.vlm.sanitizer import build_sanitized_vlm_prompt
 
@@ -819,7 +820,8 @@ class VLMOrchestrator:
             matched_photo_id=screening.matched_photo_id,
         )
 
-        # 3. Sanitización OWASP LLM01 + Ley 25.326
+        # 3. Sanitización OWASP LLM01 + Ley 25.326 + Manifiesto de fotografías
+        selected_photos = valid_photos[:_MAX_IMAGES_PER_REQUEST]
         (
             vehiculo_descripcion,
             budget_piece_hints,
@@ -839,6 +841,7 @@ class VLMOrchestrator:
             observaciones_taller=observaciones_taller,
             budget_descriptions=budget_descriptions,
             onboarding_notes=onboarding_notes,
+            photo_manifest=[(str(foto.id), foto.angulo) for foto in selected_photos],
         )
         if prompt_bundle.injection_detected:
             logger.warning(
@@ -886,7 +889,6 @@ class VLMOrchestrator:
         )
 
         # 6. Carga de WebP 1024x1024 anonimizados (hasta 6 fotos válidas)
-        selected_photos = valid_photos[:_MAX_IMAGES_PER_REQUEST]
         image_inputs: list[VLMImageInput] = []
         for foto in selected_photos:
             try:
@@ -1033,8 +1035,9 @@ class VLMOrchestrator:
 
         # 8. Post-procesamiento Determinístico + Persistencia ACID
         preexisting_set = set(onboarding_preexisting_pieces)
-        valid_photo_ids = {foto.id for foto in valid_photos}
-        default_foto_id = valid_photos[0].id
+        selected_photo_specs = [(foto.id, foto.angulo) for foto in selected_photos]
+        valid_photo_ids = {foto.id for foto in selected_photos}
+        default_foto_id = selected_photos[0].id
 
         processed_damages: list[DetectedDamageItem] = []
         for item in provider_result.perception.detected_damages:
@@ -1044,7 +1047,10 @@ class VLMOrchestrator:
                     item.foto_siniestro_id is not None
                     and item.foto_siniestro_id in valid_photo_ids
                 )
-                else default_foto_id
+                else (
+                    resolve_foto_id_for_piece(item.piece_id, selected_photo_specs)
+                    or default_foto_id
+                )
             )
             is_preexisting = (
                 item.preexistence_check.present_in_onboarding_photos

@@ -19,6 +19,7 @@ from app.services.vlm.base import (
     VLMProviderInterface,
     VLMProviderResult,
     quantize_usd,
+    resolve_foto_id_for_piece,
 )
 
 _DEFAULT_MOCK_PIECES: tuple[PieceCode, ...] = (
@@ -171,7 +172,7 @@ class MockVLMProvider(VLMProviderInterface):
         raw_pieces = request.budget_piece_hints or _DEFAULT_MOCK_PIECES
         selected_pieces = tuple(dict.fromkeys(raw_pieces))
         preexisting_set = set(request.onboarding_preexisting_pieces)
-        primary_foto_id = request.images[0].foto_id if request.images else None
+        photo_specs = tuple((img.foto_id, img.angulo) for img in request.images)
 
         detected_damages: list[DetectedDamageItem] = []
         for piece in selected_pieces:
@@ -190,7 +191,7 @@ class MockVLMProvider(VLMProviderInterface):
                         present_in_onboarding_photos=piece in preexisting_set
                     ),
                     confidence=confidence,
-                    foto_siniestro_id=primary_foto_id,
+                    foto_siniestro_id=resolve_foto_id_for_piece(piece, photo_specs),
                     physical_notes=notes,
                 )
             )

@@ -17,6 +17,7 @@ from app.services.vlm.base import (
     VLMInvalidResponseError,
     VLMProviderInterface,
     VLMProviderResult,
+    format_photo_manifest,
     map_http_status_error,
     parse_vlm_perception,
     post_vlm_json,
@@ -54,9 +55,23 @@ class OllamaLocalVLMProvider(VLMProviderInterface):
         return _ZERO_USD
 
     def _build_payload(self, request: VLMAnalysisRequest) -> dict[str, Any]:
+        content = request.prompt_bundle.user_prompt
+        if request.images and any(
+            img.foto_id is not None and str(img.foto_id) not in content
+            for img in request.images
+        ):
+            manifest = format_photo_manifest(request.images)
+            if manifest:
+                content = (
+                    f"{content}\n\n"
+                    "Manifiesto de fotografías adjuntas (en orden exacto de envío; asigna en "
+                    "foto_siniestro_id el UUID exacto de la fotografía donde sea visible cada "
+                    f"daño):\n{manifest}"
+                )
+
         user_message: dict[str, Any] = {
             "role": "user",
-            "content": request.prompt_bundle.user_prompt,
+            "content": content,
         }
         if request.images:
             user_message["images"] = [
@@ -127,7 +142,7 @@ class OllamaLocalVLMProvider(VLMProviderInterface):
                 "Falta message.content textual en la respuesta de Ollama."
             )
 
-        perception = parse_vlm_perception(message["content"])
+        perception = parse_vlm_perception(message["content"], images=request.images)
         tokens_usage = self._extract_tokens_usage(raw_json)
         model_name = str(raw_json.get("model") or self._settings.ollama_model).strip()
         if not model_name:

@@ -24,8 +24,12 @@ SYSTEM_PROMPT_PERITAJE_VISUAL: str = (
     f"   - piece_id (PieceCode): {_ALLOWED_PIECES}\n"
     f"   - physical_severity (PhysicalSeverity): {_ALLOWED_SEVERITIES}\n"
     f"   - technical_action_prescribed (TechnicalAction): {_ALLOWED_ACTIONS}\n"
-    "3. Las coordenadas bounding_box_normalized deben ser exactamente 4 números finitos en "
-    "[0.0, 1.0] con formato [ymin, xmin, ymax, xmax] cumpliendo ymin < ymax y xmin < xmax.\n"
+    "3. Cada elemento en detected_damages debe corresponder EXCLUSIVAMENTE a una fotografía "
+    "donde el daño sea claramente visible: asigna en foto_siniestro_id el UUID exacto de esa "
+    "fotografía según el manifiesto adjunto y calcula bounding_box_normalized como exactamente "
+    "4 números finitos en [0.0, 1.0] con formato [ymin, xmin, ymax, xmax] (ymin < ymax, "
+    "xmin < xmax) relativos a ESA fotografía específica. No dupliques bounding boxes en "
+    "fotografías donde el daño no sea visible.\n"
     "4. PROHIBICIÓN FINANCIERA ABSOLUTA: NO calcules, estimes ni devuelvas precios, costos, "
     "montos en ARS o USD, horas de chapa, paños de pintura, franquicias, porcentajes ni "
     "dictámenes de destrucción total (total_loss).\n"
@@ -243,6 +247,7 @@ def build_sanitized_vlm_prompt(
     observaciones_taller: str | None = None,
     budget_descriptions: Sequence[str] = (),
     onboarding_notes: Sequence[str] = (),
+    photo_manifest: Sequence[tuple[str, str]] = (),
 ) -> SanitizedPromptBundle:
     """Construye el bundle System/User Prompt encapsulando cada texto externo en XML."""
     results: list[SanitizationResult] = []
@@ -304,6 +309,17 @@ def build_sanitized_vlm_prompt(
     if onboarding_blocks:
         sections.append(
             "Notas de inspección previa (alta de póliza):\n" + "\n".join(onboarding_blocks)
+        )
+
+    if photo_manifest:
+        manifest_lines = [
+            f"- Imagen {idx}: foto_siniestro_id={foto_id} | angulo={angulo}"
+            for idx, (foto_id, angulo) in enumerate(photo_manifest, start=1)
+        ]
+        sections.append(
+            "Manifiesto de fotografías adjuntas (en orden exacto de envío; asigna en "
+            "foto_siniestro_id el UUID exacto de la fotografía donde sea visible cada daño):\n"
+            + "\n".join(manifest_lines)
         )
 
     all_patterns = tuple(
