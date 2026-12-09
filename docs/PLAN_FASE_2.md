@@ -24,7 +24,7 @@ Documento de referencia y seguimiento para la construcción, verificación y des
 1. **Frontera quirúrgica IA vs. Determinismo:** El VLM únicamente percibe y devuelve un JSON Pydantic cerrado (`VisionDamageAssessmentResponse`: pieza, severidad física, acción técnica, bounding box y preexistencia). **Tiene estrictamente prohibido manejar dinero, precios o sumas.** El 100% de horas de chapa, paños de pintura (Baremo CESVI), repuestos por VIN, franquicias y cláusula de Destrucción Total (80%) se calcula en Python con `Decimal` y PostgreSQL ACID.
 2. **Barrera Forense a Costo USD 0:** El backend valida nitidez (`OpenCV` Laplaciano > 100), iluminación (> 30), MIME/tamaño, `SHA-256`, metadatos EXIF y ELA antes de consumir un solo token de IA. Las fotos inválidas retornan `HTTP 422`.
 3. **Arquitectura "Local-Ready" real:** El adaptador de inferencia permite conmutar entre nube (`gemini`) y ejecución local (`local_ollama`) para validar el análisis de SLMs (20% de la rúbrica).
-4. **Commits progresivos reales:** Construcción incremental en **8 fases y 27 sub-tareas atómicas (0.1 → 7.3, desdoblando 1.1 en 1.1a y 1.1b)** con commits pequeños y descriptivos en `PedroS2001/VisioPeritaje-IA` (requisito eliminatorio contra el "commit único").
+4. **Commits progresivos reales:** Construcción incremental en **8 fases y 30 sub-tareas atómicas (0.1 → 7.3, desdoblando 1.1 en 1.1a/1.1b y Fase 4 en 4.1a–4.3b)** con commits pequeños y descriptivos en `PedroS2001/VisioPeritaje-IA` (requisito eliminatorio contra el "commit único").
 
 ---
 
@@ -134,7 +134,7 @@ VisioPeritaje-IA/
 
 ---
 
-## 5. Hoja de Ruta Detallada (8 Fases · 27 Sub-tareas)
+## 5. Hoja de Ruta Detallada (8 Fases · 30 Sub-tareas)
 
 ### Fase 0 · Esqueleto del Proyecto, Infraestructura Local y Skills Co-Work
 
@@ -228,20 +228,35 @@ VisioPeritaje-IA/
 
 ### Fase 4 · Motor Determinístico de Liquidación (Baremo CESVI, VIN, Franquicia y DT 80%)
 
-- [ ] **4.1 · Motor Determinístico CESVI, VIN, Franquicia y DT 80%**
-  - **Entregables:** `backend/app/services/settlement_engine.py` puro con `Decimal` (cero `float`): cruce contra `baremo_cesvi` y `catalogo_repuestos_vin`, exclusión de preexistencias/piezas intactas, comparador ítem por ítem vs. presupuesto del taller (`OBJECION_AUTOMATICA_BAREMO`, `AJUSTADO_PANOS`, `RECHAZADO_PIEZA_INTACTA`, `EXCLUIDO_PREEXISTENCIA`), franquicia fija/porcentual con piso `0.00`, regla Destrucción Total `>= 80%` (`EXC-07`), bloqueo por fraude `pgvector` y semáforo SLA Art. 56 Ley 17.418 (30 días).
-  - **Verificación:** Ejecución sobre el caso Peugeot 208 (`#2026-088412`) devolviendo exactamente `\$340.000` baremo y `\$220.000` neto.
-  - **Commit:** `feat(settlement): motor deterministico CESVI/VIN, franquicia, DT 80% y SLA Art 56`
+- [x] **4.1a · Esquemas Financieros Pydantic y Motor Puro `Decimal`**
+  - **Entregables:** `backend/app/schemas/settlement.py` (`SlaSemaphoreStatus`, `SignOffDecision`, `SlaArt56StatusResponse`, `SettlementAuditLineItem`, `SettlementCalculateRequest`, `SettlementAdjustRequest`, `SettlementSignOffRequest`, `SettlementResponse` con `extra="forbid"`, cuantización `ROUND_HALF_UP` y rechazo `Infinity`/`NaN`) y capa pura en `backend/app/services/settlement_engine.py` (cero `float`, cruce CESVI/VIN, exclusión preexistencias/piezas intactas, franquicia fija/porcentual con piso `0.00`, DT `>= 80.00%`, semáforo SLA Art. 56 Ley 17.418 y payload ERP con `sha256_integrity`).
+  - **Verificación:** Cero `\bfloat\b`, `ruff check` limpio y cálculo exacto sobre `#2026-088412` (`$340.000,00` baremo, `$220.000,00` neto, `$1.080.000,00` ahorro).
+  - **Commit:** `feat(settlement): esquemas financieros y motor puro Decimal CESVI/VIN/franquicia/DT 80%`
 
-- [ ] **4.2 · Endpoints de Liquidación, Sign-off Humano y FinOps**
-  - **Entregables:** `backend/app/api/v1/settlement.py` (`POST /v1/claims/{id}/settlement/calculate`, `PATCH /v1/claims/{id}/settlement/adjust` auditado en `audit_logs`, `POST /v1/claims/{id}/sign-off` con payload ERP) y `backend/app/api/v1/analytics.py` (`GET /v1/analytics/finops`).
-  - **Verificación:** Flujo completo en Swagger: calcular → ajustar horas manualmente → aprobar → verificar registro en `AuditLog`.
-  - **Commit:** `feat(api): endpoints de liquidacion, sign-off humano y metricas FinOps`
+- [x] **4.1b · Servicio ACID de Persistencia, Ajuste Auditado y Sign-off ERP**
+  - **Entregables:** Funciones ACID en `backend/app/services/settlement_engine.py` (`calculate_and_persist_settlement`, `adjust_settlement_with_audit`, `sign_off_settlement_with_erp`) con bloqueo `SELECT ... FOR UPDATE`, trazabilidad inmutable en `audit_logs`, bloqueo antifraude `EXC-03` (solo `GERENTE_ANTIFRAUDE` puede rechazar) y regla `EXC-07` (`CONFIRMAR_DESTRUCCION_TOTAL`), más exportaciones en `services/__init__.py` y handler global `SettlementError` en `main.py`.
+  - **Verificación:** `ruff check` limpio, `pytest` (`119 passed`) y verificación ACID contra los 4 siniestros demo en PostgreSQL.
+  - **Commit:** `feat(settlement): servicio ACID de liquidacion, ajuste auditado y sign-off ERP`
 
-- [ ] **4.3 · Suite de Tests Financieros al Centavo**
-  - **Entregables:** `backend/tests/test_settlement_engine.py` cubriendo caso Wireframe 2 exacto, borde `79.99%` vs. `80.00%`, franquicia mayor al daño (`$0.00`), exclusión por preexistencia y bloqueo por fraude `pgvector`.
-  - **Verificación:** `pytest tests/test_settlement_engine.py` 100% verde.
-  - **Commit:** `test(settlement): cobertura exhaustiva de reglas CESVI, franquicia y destruccion total`
+- [x] **4.2a · Endpoints de Liquidación y Sign-off Human-in-the-Loop**
+  - **Entregables:** `backend/app/api/v1/settlement.py` (`POST /v1/claims/{id}/settlement/calculate`, `PATCH /v1/claims/{id}/settlement/adjust`, `POST /v1/claims/{id}/sign-off`) con RBAC `PERITO_AUDITOR`/`GERENTE_ANTIFRAUDE` y registro en `router.py`, más evidencia real `HTTP 200` en `docs/evidencia_entrega_2/phase4_settlement_calculate_http200.json` y `phase4_signoff_erp_http200.json`.
+  - **Verificación:** `ruff check` limpio, `/openapi.json` actualizado y flujo completo en vivo `calculate → adjust → sign-off → AuditLog`.
+  - **Commit:** `feat(api): endpoints de liquidacion deterministica, ajuste auditado y sign-off ERP`
+
+- [x] **4.2b · Endpoint de Analítica FinOps, SLA Art. 56 y Antifraude**
+  - **Entregables:** `backend/app/schemas/analytics.py` (`FinOpsAnalyticsResponse`, `TierUsageBreakdown`, `SlaUrgentClaimItem`) y `backend/app/api/v1/analytics.py` (`GET /v1/analytics/finops`) con agregaciones SQL en `Decimal`, tokenomics por tier, ahorros CESVI, alertas fraude/EXIF, estado Circuit Breaker/DLQ filtrado por `tenant_id` con fallback Redis offline y semáforo SLA Art. 56, más evidencia `docs/evidencia_entrega_2/phase4_analytics_finops_http200.json`.
+  - **Verificación:** `GET /v1/analytics/finops` → `HTTP 200` (perito/gerente), `403` (`TALLER`), `401` (anónimo).
+  - **Commit:** `feat(analytics): endpoint FinOps con tokenomics, ahorros CESVI, antifraude y SLA Art 56`
+
+- [x] **4.3a · Suite Unitaria Exhaustiva del Motor Determinístico al Centavo**
+  - **Entregables:** `backend/tests/test_settlement_engine.py` validando AST/regex cero `float`, caso `#2026-088412` exacto, borde `79.99%`/`79.995%`/`80.00%`/`89.85%`, modalidades de franquicia y piso `$0.00`, preexistencias (`#2026-088419`), umbral `pgvector` `0.8799` vs. `0.8800`, anti-duplicación de ítems/piezas omitidas, fronteras SLA Art. 56, bloqueo de ajustes sobre piezas excluidas/intactas, rechazo `Infinity`/`NaN` y hash `sha256_integrity` ERP.
+  - **Verificación:** `ruff check` limpio y `pytest tests/test_settlement_engine.py -v` 100% verde.
+  - **Commit:** `test(settlement): suite unitaria al centavo de baremo CESVI, franquicia, DT 80% y SLA`
+
+- [x] **4.3b · Suite de Integración API/AuditLog/RLS/FinOps y Hardening Red Team**
+  - **Entregables:** `backend/tests/test_settlement_api.py` (flujo E2E con `AuditLog`, concurrencia `SELECT ... FOR UPDATE`, doble sign-off `409`, `EXC-03`/`EXC-07`, RBAC `TALLER` `403`, RLS `NOSUPERUSER NOBYPASSRLS`, hidratación de liquidaciones seedeadas, `HTTP 422` ante `Infinity`, aislamiento DLQ cross-tenant y fallback Redis offline) + auditoría `red-team-auditor` y commit `fix(settlement): hardening post-auditoria Red Team de Fase 4`.
+  - **Verificación:** `ruff check app tests alembic` limpio, `pytest -v` (`135 passed`) y `GET /v1/health` → `HTTP 200`.
+  - **Commit:** `test(api): integracion de liquidacion, ajustes AuditLog, sign-off ERP y FinOps` (+ `fix(settlement)` y `docs(plan)`)
 
 ---
 

@@ -196,3 +196,37 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
 - **Resultado implementado y verificado:**
   - `backend/app/services/vlm/orchestrator.py`, `backend/app/services/embeddings.py`, `backend/app/services/__init__.py`, `backend/app/services/vlm/gemini_provider.py`, `backend/app/services/vlm/ollama_provider.py`, `backend/app/core/logging.py`, y tests de regresión en `tests/test_vlm_resilience.py`, `tests/test_vlm_providers.py`, `tests/test_vision_contract.py` y `tests/test_pgvector_fraud.py`.
   - Verificación en vivo en `visio-backend`: `ruff check app tests alembic` sin errores y `pytest -v` completo con `119 passed` (`0 failed`).
+
+### Iteración #17 · Subdivisión Atómica de Fase 4 (`4.1a`–`4.3b`), Motor Puro `Decimal` y Servicio ACID (2026-12-08)
+
+- **Contexto / Sub-tareas:** Sub-tareas `4.1a` y `4.1b` (`PLAN_FASE_2.md`).
+- **Decisión humana / ajuste de alcance:** El equipo decidió subdividir las 3 sub-tareas originales de Fase 4 (`4.1`, `4.2`, `4.3`) en **6 sub-tareas atómicas (`4.1a`, `4.1b`, `4.2a`, `4.2b`, `4.3a`, `4.3b`)** para aislar el núcleo matemático puro en `Decimal`, la capa transaccional ACID/`AuditLog`, los endpoints de liquidación vs. analítica FinOps, y la suite unitaria al centavo vs. integración RLS/API.
+- **Decisiones técnicas e incidencias resueltas:**
+  - **Cero `float` estricto y borde `79.995%`:** Toda la aritmética financiera y porcentual se implementó en `Decimal` (`ROUND_HALF_UP`, `0.01`). En `compute_total_loss_ratio`, si el ratio exacto es `< 80.00%` (ej. `79.995%`) pero su redondeo a 2 decimales daría `80.00`, se fuerza visualización a `79.99` para impedir contradicciones entre el porcentaje mostrado y `es_destruccion_total = False`.
+  - **Anti-duplicación y bloqueos `EXC-03` / `EXC-07`:** `compute_deterministic_settlement` agrupa renglones repetidos del taller por `PieceCode` evitando doble pago por baremo, consolida múltiples detecciones por severidad máxima, cruza preexistencias contra `FotoInspeccionPrevia.danos_preexistentes_json`, bloquea mutaciones con `SELECT ... FOR UPDATE`, restringe el rechazo de casos `EXC-03` al rol `GERENTE_ANTIFRAUDE` y genera `erp_payload_json` con `sha256_integrity`.
+- **Resultado implementado y verificado:**
+  - `backend/app/schemas/settlement.py`, `backend/app/schemas/__init__.py`, `backend/app/services/settlement_engine.py`, `backend/app/services/__init__.py` y handler `SettlementError` en `backend/app/main.py`.
+  - Verificación en vivo: 0 ocurrencias de `\bfloat\b`, `ruff check app tests alembic` limpio, `pytest -q` (`119 passed`) y validación ACID sobre los 4 casos demo en PostgreSQL (`#2026-088412`: `$340.000,00`/`$220.000,00`; `#2026-088415`: DT `89.85%`/`$10.000.000,00`; `#2026-088419`: `$290.000,00`/`$140.000,00`; `#2026-088422`: `BLOQUEADA_ANTIFRAUDE`).
+
+### Iteración #18 · Endpoints de Liquidación, Sign-off ERP y Analítica FinOps (`4.2a` y `4.2b`) (2026-12-08)
+
+- **Contexto / Sub-tareas:** Sub-tareas `4.2a` y `4.2b` (`PLAN_FASE_2.md`).
+- **Decisiones técnicas y evidencia de silicio:**
+  - **Rutas de liquidación (`settlement.py`) y analítica (`analytics.py`):** Se expusieron `POST /v1/claims/{id}/settlement/calculate`, `PATCH /v1/claims/{id}/settlement/adjust`, `POST /v1/claims/{id}/sign-off` y `GET /v1/analytics/finops` bajo `get_tenant_db_session` (RLS activo) y `require_roles(PERITO_AUDITOR, GERENTE_ANTIFRAUDE)` (bloqueando `TALLER` con `HTTP 403`).
+  - **Evidencia real capturada en vivo (`http://localhost:8000`):**
+    - `docs/evidencia_entrega_2/phase4_settlement_calculate_http200.json`: `#2026-088412` en `74.45 ms` (`X-Request-ID: d2319b6b93054614954343f0bc770c6c`, `$340.000,00` baremo / `$220.000,00` neto / `$1.080.000,00` ahorro).
+    - `docs/evidencia_entrega_2/phase4_signoff_erp_http200.json`: ciclo completo `calculate → adjust → sign-off` (`24.67 ms`) verificando las 3 entradas en `audit_logs` y `erp_payload_json` firmado.
+    - `docs/evidencia_entrega_2/phase4_analytics_finops_http200.json`: `GET /v1/analytics/finops` (`10.75 ms`, RBAC `401`/`403`/`200`, `$3.385.000,00` ahorro total y `26.04%` ahorro promedio).
+
+### Iteración #19 · Suites al Centavo/Integración y Auditoría Adversarial `red-team-auditor` de Fase 4 (2026-12-08)
+
+- **Contexto / Sub-tareas:** Sub-tareas `4.3a`, `4.3b` y auditoría de cierre de Fase 4 (`PLAN_FASE_2.md`).
+- **Suites de prueba iniciales:** Se crearon `tests/test_settlement_engine.py` (`10 passed`, AST/regex cero `float`, Wireframe 2, `79.99%`/`79.995%`/`80.00%`, franquicias, preexistencia, `pgvector` `0.8799`/`0.8800`, SLA Art. 56) y `tests/test_settlement_api.py` (`4 passed`, `AuditLog`, doble sign-off `409`, `EXC-03`/`EXC-07`, RLS `NOSUPERUSER NOBYPASSRLS`, FinOps con Redis caído), alcanzando `133 passed` en `pytest -v`.
+- **Hallazgos detectados por `red-team-auditor` y mitigaciones aplicadas:**
+  1. **Bypass de exclusiones en ajuste manual (`HIGH`):** `apply_manual_adjustments` permitía asignar horas/montos positivos a piezas `EXCLUIDO_PREEXISTENCIA` o `RECHAZADO_PIEZA_INTACTA` y no preservaba objeciones por cambio de acción cuando `cotizado_ars <= homologado`. Se bloqueó con `SettlementConflictError` (`HTTP 409`) y se restauró la verificación de `accion_cotizada != accion_oficial`.
+  2. **Hidratación de liquidaciones seedeadas y orden determinístico CESVI (`HIGH`):** Al ajustar una liquidación seedeada con JSONB resumido, los campos omitidos caían a `0.00`, y `BaremoCesvi` se consultaba sin `ORDER BY`. Se incorporó hidratación determinística desde `DictamenPericialIA` + `PresupuestoTaller` + catálogos y ordenamiento estable (`version_baremo DESC, created_at DESC, id ASC`) con resolución por `(codigo_pieza, severidad_fisica)`.
+  3. **Fuga cross-tenant en conteo DLQ de FinOps (`HIGH`):** `analytics.py` leía `LLEN dlq:vlm_failed` global. Se filtró el conteo tanto en Redis (`LRANGE`) como en `in_memory_dlq` estrictamente por `tenant_id`.
+  4. **Inyección `"Infinity"`/`"NaN"` en `Decimal` (`MEDIUM`):** `costo_repuesto_oem_ars` sin `allow_inf_nan=False` disparaba `InvalidOperation` (`HTTP 500`). Se agregó `allow_inf_nan=False`, cota `le` y chequeo `is_finite()` en los validadores de `settlement.py` y `analytics.py` (`HTTP 422`).
+  5. **SLA Art. 56 en `CONFIRMAR_DESTRUCCION_TOTAL` y consultas SQL (`MEDIUM`):** `analytics.py` mantenía en SLA pendiente los casos DT ya firmados (`LiquidacionOficial.estado = APROBADA_OFICIAL`) y cargaba todos los siniestros en memoria Python. Se migró a agregación SQL + `LEFT JOIN LiquidacionOficial` + `LIMIT 10`. (El rate limiting global `rate_limit.py` permanece diferido a la sub-tarea `6.1` del plan).
+  6. **Privacidad `mask_pii()` y observabilidad JSON (`LOW`):** Se aplicó `mask_pii()` a `motivo`/`nota_ajuste` en `AuditLog` y `erp_payload_json`, y se agregaron `claim_id`, `settlement_id`, `audit_log_id`, `decision`, `estado_liquidacion` y `estado_siniestro` a `_STRUCTURED_FIELDS` en `core/logging.py`.
+- **Verificación final en `visio-backend`:** `ruff check app tests alembic` limpio, `pytest -v` completo con `135 passed` (`0 failed`, incluyendo regresión concurrente `asyncio.gather` para `SELECT ... FOR UPDATE`), `GET /v1/health` → `HTTP 200` y los 4 casos demo intactos en PostgreSQL.
