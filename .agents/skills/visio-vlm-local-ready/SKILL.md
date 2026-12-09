@@ -14,7 +14,7 @@ Guía para operar el plano de inferencia multimodal de VisioPeritaje IA con prov
 
 - Definir interfaz común en `backend/app/services/vlm/base.py` que reciba imagen WebP `1024x1024` + contexto sanitizado y retorne siempre `VisionDamageAssessmentResponse` (validado con Pydantic, cero campos monetarios) más telemetría (`latency_ms`, `tokens_usage`, `estimated_cost_usd`).
 - Conmutar proveedor exclusivamente mediante variable de entorno `LLM_BACKEND` (`gemini` | `local_ollama` | `mock`) sin tocar rutas ni el motor determinístico:
-  - `gemini_provider.py`: **Tier 1** (`gemini-2.5-flash`) por defecto; **Tier 2** (`gemini-2.5-pro`) para casos complejos/ambiguos, usando Structured Outputs JSON nativo y conteo real de tokens/USD.
+  - `gemini_provider.py`: **Tier 1 y Tier 2** (`gemini-3-flash-preview` por defecto, parametrizable vía `GEMINI_MODEL_TIER1` / `GEMINI_MODEL_TIER2`), usando Structured Outputs JSON nativo y conteo real de tokens/USD.
   - `ollama_provider.py`: llamadas asíncronas vía `httpx` contra `/api/chat` de Ollama local (ej. `qwen2.5-vl`, `gemma3`, `llama3.2-vision`) forzando salida JSON y parseo estricto Pydantic.
   - `mock_provider.py`: determinístico para CI y tests automatizados sin consumir cuota externa.
 

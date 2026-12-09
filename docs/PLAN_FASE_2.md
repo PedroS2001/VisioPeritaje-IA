@@ -13,7 +13,7 @@ Documento de referencia y seguimiento para la construcción, verificación y des
 | **Base de Datos Híbrida** | **PostgreSQL 16 + extensión `pgvector` (HNSW)** | Local en Docker Compose (`pgvector/pgvector:pg16`); producción en **Supabase** o **Neon**. Transacciones ACID + búsqueda por similitud de cosenos en el mismo motor. |
 | **Cola / Rate Limit / Resiliencia** | **Redis 7** | Local en Docker Compose (`redis:7-alpine`); producción en **Upstash Redis** (con fallback seguro en memoria para tests). |
 | **Storage de Evidencia** | `StorageAdapter` (**MinIO / S3 / Supabase Storage / Local**) | Separa `evidence-raw/` (original inmutable con `SHA-256`) y `evidence-webp/` (`1024x1024`). |
-| **VLM Principal ("Local-Ready")** | **Google Gemini 2.5 Flash (Tier 1) / Pro (Tier 2)** + **Ollama Local** (`LLM_BACKEND=local_ollama`) + **Mock** (CI) | Patrón Strategy (`VLMProviderInterface`) intercambiable por variable de entorno sin modificar el motor determinístico. |
+| **VLM Principal ("Local-Ready")** | **Google Gemini 3 Flash Preview (`gemini-3-flash-preview`, Tier 1 / Tier 2)** + **Ollama Local** (`LLM_BACKEND=local_ollama`) + **Mock** (CI) | Patrón Strategy (`VLMProviderInterface`) intercambiable por variable de entorno sin modificar el motor determinístico. |
 | **Embeddings Visuales (768d)** | `EmbeddingProviderInterface` (`perceptual_768` cloud-safe + opción `siglip_local`) | Vectores normalizados de 768 dimensiones en `pgvector` HNSW. Evita OOM en contenedores free-tier de 512 MB RAM manteniendo detección real de duplicados/recortes. |
 | **Pre-procesamiento Cliente** | **Pre-escalado y compresión WebP `1024x1024` en navegador** (Canvas API) | Incorporación directa de la devolución docente de Entrega 1 para evitar saturación de ancho de banda y reducir latencias de subida. |
 
@@ -46,7 +46,7 @@ flowchart TD
     end
 
     subgraph AI["Proveedores IA Intercambiables"]
-        GEM["Gemini 2.5 Flash / Pro<br/>(Structured Outputs JSON)"]
+        GEM["Gemini 3 Flash Preview<br/>(gemini-3-flash-preview · Structured Outputs JSON)"]
         OLL["Ollama Local (SLM/VLM)<br/>(Qwen2.5-VL / Gemma3 / Llama3.2)"]
         EMB["Embedding Visual 768d<br/>(SigLIP / Adaptador Cloud-Safe)"]
     end
@@ -210,7 +210,7 @@ VisioPeritaje-IA/
   - **Commit:** `feat(ai): contrato Pydantic sin montos y sanitizador OWASP LLM01`
 
 - [x] **3.2 · Adaptadores VLM (`Strategy` Cloud / Local / Mock)**
-  - **Entregables:** `backend/app/services/vlm/base.py` (`VLMProviderInterface`), `gemini_provider.py` (`gemini-2.5-flash` Tier 1 / `gemini-2.5-pro` Tier 2 con Structured Outputs + conteo de tokens/USD), `ollama_provider.py` (`LLM_BACKEND=local_ollama` vía `httpx` contra `/api/chat`) y `mock_provider.py` para CI/tests.
+  - **Entregables:** `backend/app/services/vlm/base.py` (`VLMProviderInterface`), `gemini_provider.py` (`gemini-3-flash-preview` en Tier 1 y Tier 2, parametrizable vía `GEMINI_MODEL_TIER1` / `GEMINI_MODEL_TIER2`, con Structured Outputs + conteo de tokens/USD), `ollama_provider.py` (`LLM_BACKEND=local_ollama` vía `httpx` contra `/api/chat`) y `mock_provider.py` para CI/tests.
   - **Verificación:** Conmutación de proveedor vía `LLM_BACKEND` sin tocar lógica de negocio.
   - **Commit:** `feat(ai): proveedores VLM intercambiables Gemini, Ollama local y Mock`
 
