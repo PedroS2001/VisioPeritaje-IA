@@ -290,3 +290,15 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
 - **Incidencia Docker y verificación en vivo:**
   - En la primera auditoría del subagente `browser`, `visio-frontend` servía el bundle anterior al no tener bind mount en `docker-compose.yml`; se reconstruyó con `docker compose up -d --build frontend`.
   - Verificación tras el rebuild: `npm run build` (`tsc -b && vite build`) sin errores, auditoría E2E en `http://localhost:5173` en **desktop `1440×900`** y **móvil `390×844`** con **0 errores de consola** y **0 errores CORS/HTTP**, actualizando las 5 capturas de `docs/evidencia_entrega_2/`.
+
+### Iteración #25 · Pulido UX de Navegación, Sidebar Animado y Drawer Lateral Móvil (2026-12-10)
+
+- **Contexto / Sub-tarea:** Post-Fase 5 · Ajustes de usabilidad y navegación tras revisión interactiva en vivo (`b767510`).
+- **Ajustes solicitados por el equipo humano y decisiones implementadas:**
+  1. **Flujo `"Nueva auditoría"` por defecto en Paso 1 (`Nuevo siniestro`):** se renombró `"Captura"` / `"Captura móvil"` a `"Nueva auditoría"` en `AppShell.tsx` y `MobileCapturePage.tsx`, y se desacopló `captureClaimId` + `captureSessionKey` + `handleNavigate` en `App.tsx` para iniciar siempre en el paso `1. Expediente` en modo `Nuevo siniestro` al entrar desde la navegación principal, sin alterar `selectedClaimId` de `AdjusterConsolePage` ni el acceso directo al Paso 2 al cargar fotos sobre un expediente existente.
+  2. **Logo del navbar navegable:** se convirtió el bloque `"VisioPeritaje IA"` de `AppShell.tsx` en botón interactivo con `cursor-pointer` que redirige al menú principal de `Siniestros` (`claims-inbox`).
+  3. **Toggle del sidebar integrado y animación simétrica:** se trasladó el botón de expandir/colapsar desde el header hacia la cabecera interna del `<aside>`, manteniendo geometría fija (`w-full gap-2.5 px-[13px]`) y etiquetas/candados montados con transición simétrica (`duration-200 ease-in-out`, `overflow-hidden` y opacidad `opacity-100` ↔ `opacity-0`) para evitar el cierre abrupto y el salto horizontal de íconos.
+  4. **Drawer lateral móvil:** se reemplazó el popover superior por un drawer lateral deslizable desde el costado izquierdo basado en `<dialog>` + CSS `scroll-snap` + `--drawer-backdrop` con fallbacks JS (patrón `navigation-drawer` de **Modern Web Guidance**), incorporando botón explícito de cierre (`X` con `autoFocus`), deslizamiento lateral, toque fuera del panel, tecla `Escape` y cierre automático al pasar a vista desktop (`>= 1024px`).
+- **Verificación en vivo:**
+  - `npm run typecheck` (`tsc --noEmit`) y `npm run build` (`tsc -b && vite build`) sin errores.
+  - Rebuild de `visio-frontend` mediante `docker compose up -d --build frontend` y comprobación HTTP `200` en `http://localhost:5173` y `http://localhost:8000/v1/health`.
