@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Activity,
   BarChart3,
@@ -59,7 +65,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     id: "mobile-capture",
-    label: "Captura",
+    label: "Nueva auditoría",
     icon: Camera,
   },
   {
@@ -134,8 +140,11 @@ export function AppShell({
       return false;
     }
   });
-  const [mobileFallbackOpen, setMobileFallbackOpen] = useState(false);
-  const mobileMenuRef = useRef<HTMLElement | null>(null);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const mobileDrawerRef = useRef<HTMLDialogElement | null>(null);
+  const mobileScrollerRef = useRef<HTMLDivElement | null>(null);
+  const mobileSheetRef = useRef<HTMLDivElement | null>(null);
+  const isDrawerOpeningRef = useRef(false);
 
   useEffect(() => {
     try {
@@ -149,30 +158,126 @@ export function AppShell({
   const isTaller = currentUser?.rol === "TALLER";
   const activeItem = NAV_ITEMS.find((item) => item.id === activeView);
 
-  const handleToggleMobileMenu = () => {
-    const el = mobileMenuRef.current as (HTMLElement & {
-      togglePopover?: () => void;
-    }) | null;
-    if (el && typeof el.togglePopover === "function") {
-      el.togglePopover();
+  const openMobileDrawer = useCallback(async () => {
+    const drawer = mobileDrawerRef.current;
+    const scroller = mobileScrollerRef.current;
+    if (!drawer || !scroller || drawer.open) {
       return;
     }
-    setMobileFallbackOpen((prev) => !prev);
-  };
+
+    isDrawerOpeningRef.current = true;
+    drawer.showModal();
+
+    if (!window.CSS?.supports?.("scroll-initial-target", "nearest")) {
+      scroller.scrollTo({ left: scroller.offsetWidth, behavior: "instant" });
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      if (!drawer.open) {
+        return;
+      }
+    }
+
+    scroller.scrollTo({ left: 0, behavior: "auto" });
+  }, []);
+
+  const closeMobileDrawer = useCallback(() => {
+    const drawer = mobileDrawerRef.current;
+    const scroller = mobileScrollerRef.current;
+    const sheet = mobileSheetRef.current;
+    if (!drawer || !scroller || !sheet || !drawer.open) {
+      return;
+    }
+
+    isDrawerOpeningRef.current = false;
+    if (sheet.offsetWidth > 0 && scroller.scrollLeft < sheet.offsetWidth - 1) {
+      scroller.scrollTo({ left: scroller.offsetWidth, behavior: "auto" });
+      return;
+    }
+
+    drawer.close();
+    setIsMobileMenuOpen(false);
+  }, []);
+
+  useEffect(() => {
+    const drawer = mobileDrawerRef.current;
+    const scroller = mobileScrollerRef.current;
+    const sheet = mobileSheetRef.current;
+    if (!drawer || !scroller || !sheet) {
+      return;
+    }
+
+    const visibleThreshold = 1 / Math.max(window.innerWidth, 1);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1);
+        if (!entry) {
+          return;
+        }
+        if (entry.intersectionRatio >= 0.98) {
+          isDrawerOpeningRef.current = false;
+          setIsMobileMenuOpen(true);
+        } else if (
+          drawer.open &&
+          !isDrawerOpeningRef.current &&
+          entry.intersectionRatio < visibleThreshold
+        ) {
+          drawer.close();
+          setIsMobileMenuOpen(false);
+        }
+      },
+      { root: drawer, threshold: [visibleThreshold, 0.98] },
+    );
+    observer.observe(sheet);
+
+    const handleCancel = (event: Event) => {
+      if (event.cancelable) {
+        event.preventDefault();
+        closeMobileDrawer();
+      }
+    };
+    const handleClose = () => {
+      isDrawerOpeningRef.current = false;
+      setIsMobileMenuOpen(false);
+    };
+
+    drawer.addEventListener("cancel", handleCancel);
+    drawer.addEventListener("close", handleClose);
+
+    let handleScroll: (() => void) | null = null;
+    if (!window.CSS?.supports?.("animation-timeline: scroll()")) {
+      handleScroll = () => {
+        const ratio =
+          sheet.offsetWidth > 0
+            ? Math.max(0, Math.min(1, 1 - scroller.scrollLeft / sheet.offsetWidth))
+            : 0;
+        drawer.style.setProperty("--drawer-backdrop", String(ratio));
+      };
+      scroller.addEventListener("scroll", handleScroll, { passive: true });
+    }
+
+    const desktopMedia = window.matchMedia("(min-width: 1024px)");
+    const handleDesktopChange = (event: MediaQueryListEvent) => {
+      if (event.matches && drawer.open) {
+        drawer.close();
+      }
+    };
+    desktopMedia.addEventListener("change", handleDesktopChange);
+
+    return () => {
+      observer.disconnect();
+      drawer.removeEventListener("cancel", handleCancel);
+      drawer.removeEventListener("close", handleClose);
+      if (handleScroll) {
+        scroller.removeEventListener("scroll", handleScroll);
+      }
+      desktopMedia.removeEventListener("change", handleDesktopChange);
+    };
+  }, [closeMobileDrawer]);
 
   const handleSelectView = (view: AppView) => {
     onNavigate?.(view);
-    const el = mobileMenuRef.current as (HTMLElement & {
-      hidePopover?: () => void;
-    }) | null;
-    if (el && typeof el.hidePopover === "function") {
-      try {
-        el.hidePopover();
-      } catch {
-        // Ignorar si ya estaba cerrado
-      }
-    }
-    setMobileFallbackOpen(false);
+    closeMobileDrawer();
   };
 
   return (
@@ -186,44 +291,31 @@ export function AppShell({
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
-              onClick={handleToggleMobileMenu}
+              onClick={() => void openMobileDrawer()}
               aria-label="Abrir navegación"
-              aria-controls="mobile-nav-popover"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-700/80 bg-slate-900/80 text-slate-200 transition-colors hover:bg-slate-800 lg:hidden"
+              aria-controls="mobile-nav-drawer"
+              aria-expanded={isMobileMenuOpen}
+              className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-700/80 bg-slate-900/80 text-slate-200 transition-colors hover:bg-slate-800 lg:hidden"
             >
               <Menu className="h-4 w-4" aria-hidden="true" />
             </button>
 
-            <button
-              type="button"
-              onClick={() => setIsSidebarExpanded((prev) => !prev)}
-              aria-expanded={isSidebarExpanded}
-              aria-label={
-                isSidebarExpanded
-                  ? "Colapsar menú lateral"
-                  : "Expandir menú lateral"
-              }
-              title={
-                isSidebarExpanded
-                  ? "Colapsar menú lateral"
-                  : "Expandir menú lateral"
-              }
-              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-700/80 bg-slate-900/80 text-slate-300 transition-colors hover:border-slate-600 hover:bg-slate-800 hover:text-white lg:inline-flex"
-            >
-              {isSidebarExpanded ? (
-                <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
-              )}
-            </button>
-
             <div className="flex min-w-0 items-center gap-2">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-sky-500/30 bg-sky-500/10 text-sky-400">
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-              </div>
-              <span className="truncate text-sm font-semibold tracking-tight text-slate-100">
-                VisioPeritaje IA
-              </span>
+              <button
+                type="button"
+                disabled={!onNavigate}
+                onClick={() => handleSelectView("claims-inbox")}
+                aria-label="Ir a Siniestros"
+                title="Ir a Siniestros"
+                className="inline-flex min-w-0 cursor-pointer items-center gap-2 rounded-md text-left transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 disabled:cursor-default"
+              >
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-sky-500/30 bg-sky-500/10 text-sky-400">
+                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <span className="truncate text-sm font-semibold tracking-tight text-slate-100">
+                  VisioPeritaje IA
+                </span>
+              </button>
               {activeItem ? (
                 <span className="hidden items-center gap-2 text-xs text-slate-400 sm:inline-flex">
                   <span aria-hidden="true" className="text-slate-600">
@@ -299,65 +391,144 @@ export function AppShell({
         </div>
       </header>
 
-      {/* Menú móvil nativo con Popover API (+ fallback seguro si falta soporte) */}
-      <nav
-        id="mobile-nav-popover"
-        ref={mobileMenuRef}
+      {/* Drawer lateral móvil deslizable desde el costado con <dialog> + scroll-snap */}
+      <dialog
+        id="mobile-nav-drawer"
+        ref={mobileDrawerRef}
         aria-label="Navegación móvil"
-        {...({ popover: "auto" } as Record<string, string>)}
-        className={`mobile-nav-popover lg:hidden ${
-          mobileFallbackOpen ? ":popover-open block" : ""
-        }`}
+        onClick={(event) => {
+          if (
+            mobileSheetRef.current &&
+            !mobileSheetRef.current.contains(event.target as Node)
+          ) {
+            closeMobileDrawer();
+          }
+        }}
+        className="mobile-drawer lg:hidden"
       >
-        <ul className="space-y-1">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeView === item.id;
-            const isLocked = Boolean(item.restrictedForTaller && isTaller);
-            return (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  disabled={!onNavigate || isLocked}
-                  aria-current={isActive ? "page" : undefined}
-                  onClick={() => handleSelectView(item.id)}
-                  className={`flex min-h-10 w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                    isActive
-                      ? "border-sky-500/40 bg-sky-500/15 font-medium text-sky-200"
-                      : isLocked || !onNavigate
-                        ? "cursor-not-allowed border-transparent text-slate-500 opacity-65"
-                        : "border-transparent text-slate-200 hover:bg-slate-800/80"
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon
-                      className={`h-4 w-4 shrink-0 ${
-                        isActive ? "text-sky-400" : "text-slate-400"
-                      }`}
-                      aria-hidden="true"
-                    />
-                    <span>{item.label}</span>
-                  </span>
-                  {isLocked ? (
-                    <Lock className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-                  ) : isActive ? (
-                    <span className="h-2 w-2 rounded-full bg-sky-400" aria-hidden="true" />
-                  ) : null}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
+        <div ref={mobileScrollerRef} className="mobile-drawer-scroller">
+          <div ref={mobileSheetRef} className="mobile-drawer-sheet">
+            <div className="flex items-center justify-between border-b border-slate-800 px-3 py-3">
+              <button
+                type="button"
+                disabled={!onNavigate}
+                onClick={() => handleSelectView("claims-inbox")}
+                aria-label="Ir a Siniestros"
+                title="Ir a Siniestros"
+                className="inline-flex min-w-0 cursor-pointer items-center gap-2 rounded-md text-left transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 disabled:cursor-default"
+              >
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-sky-500/30 bg-sky-500/10 text-sky-400">
+                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <span className="truncate text-sm font-semibold tracking-tight text-slate-100">
+                  VisioPeritaje IA
+                </span>
+              </button>
+
+              <button
+                type="button"
+                autoFocus
+                onClick={closeMobileDrawer}
+                aria-label="Cerrar menú lateral"
+                title="Cerrar menú"
+                className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-700/80 bg-slate-900/80 text-slate-300 transition-colors hover:border-slate-600 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <nav aria-label="Navegación móvil" className="flex-1 p-2">
+              <ul className="space-y-1">
+                {NAV_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeView === item.id;
+                  const isLocked = Boolean(item.restrictedForTaller && isTaller);
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        disabled={!onNavigate || isLocked}
+                        aria-current={isActive ? "page" : undefined}
+                        onClick={() => handleSelectView(item.id)}
+                        className={`flex min-h-10 w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                          isActive
+                            ? "cursor-pointer border-sky-500/40 bg-sky-500/15 font-medium text-sky-200"
+                            : isLocked || !onNavigate
+                              ? "cursor-not-allowed border-transparent text-slate-500 opacity-65"
+                              : "cursor-pointer border-transparent text-slate-200 hover:bg-slate-800/80"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Icon
+                            className={`h-4 w-4 shrink-0 ${
+                              isActive ? "text-sky-400" : "text-slate-400"
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span>{item.label}</span>
+                        </span>
+                        {isLocked ? (
+                          <Lock className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                        ) : isActive ? (
+                          <span className="h-2 w-2 rounded-full bg-sky-400" aria-hidden="true" />
+                        ) : null}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </nav>
+          </div>
+        </div>
+      </dialog>
 
       <div className="mx-auto flex w-full max-w-[1440px] flex-1 gap-4 px-4 py-5 sm:px-6">
         <aside
-          className={`hidden shrink-0 transition-[width] duration-200 lg:flex lg:flex-col ${
+          className={`hidden shrink-0 transition-[width] duration-200 ease-in-out lg:flex lg:flex-col ${
             isSidebarExpanded ? "w-56" : "w-16"
           }`}
         >
-          <div className="sticky top-[68px] rounded-xl border border-slate-800 bg-[#111827] p-2">
-            <nav aria-label="Navegación principal">
+          <div className="sticky top-[68px] overflow-hidden rounded-xl border border-slate-800 bg-[#111827] p-2">
+            <div className="mb-2 border-b border-slate-800/80 pb-2">
+              <button
+                type="button"
+                onClick={() => setIsSidebarExpanded((prev) => !prev)}
+                aria-expanded={isSidebarExpanded}
+                aria-controls="sidebar-nav"
+                aria-label={
+                  isSidebarExpanded
+                    ? "Colapsar menú lateral"
+                    : "Expandir menú lateral"
+                }
+                title={
+                  isSidebarExpanded
+                    ? "Colapsar menú lateral"
+                    : "Expandir menú lateral"
+                }
+                className="flex min-h-10 w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-lg border border-transparent px-[13px] py-2 text-left text-xs font-medium text-slate-400 transition-colors hover:border-slate-800 hover:bg-slate-800/70 hover:text-white"
+              >
+                {isSidebarExpanded ? (
+                  <PanelLeftClose
+                    className="h-[18px] w-[18px] shrink-0"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <PanelLeftOpen
+                    className="h-[18px] w-[18px] shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+                <span
+                  aria-hidden={!isSidebarExpanded}
+                  className={`truncate whitespace-nowrap transition-opacity duration-200 ease-in-out ${
+                    isSidebarExpanded ? "opacity-100" : "opacity-0"
+                  }`}
+                >
+                  Colapsar
+                </span>
+              </button>
+            </div>
+            <nav id="sidebar-nav" aria-label="Navegación principal">
               <ul className="space-y-1">
                 {NAV_ITEMS.map((item) => {
                   const Icon = item.icon;
@@ -376,16 +547,12 @@ export function AppShell({
                         title={tooltip}
                         aria-current={isActive ? "page" : undefined}
                         onClick={() => handleSelectView(item.id)}
-                        className={`relative flex min-h-11 items-center rounded-lg border transition-colors ${
-                          isSidebarExpanded
-                            ? "w-full justify-between px-3 py-2 text-left text-sm"
-                            : "mx-auto w-11 justify-center"
-                        } ${
+                        className={`relative flex min-h-11 w-full items-center gap-2.5 overflow-hidden rounded-lg border px-[13px] py-2 text-left text-sm transition-colors ${
                           isActive
-                            ? "border-sky-500/40 bg-sky-500/15 font-medium text-sky-200"
+                            ? "cursor-pointer border-sky-500/40 bg-sky-500/15 font-medium text-sky-200"
                             : isLocked || !onNavigate
                               ? "cursor-not-allowed border-transparent text-slate-500 opacity-60"
-                              : "border-transparent text-slate-300 hover:border-slate-800 hover:bg-slate-800/70 hover:text-white"
+                              : "cursor-pointer border-transparent text-slate-300 hover:border-slate-800 hover:bg-slate-800/70 hover:text-white"
                         }`}
                       >
                         {isActive ? (
@@ -395,22 +562,27 @@ export function AppShell({
                           />
                         ) : null}
 
-                        <span className="flex min-w-0 items-center gap-2.5">
-                          <Icon
-                            className={`h-[18px] w-[18px] shrink-0 ${
-                              isActive ? "text-sky-400" : "text-slate-400"
-                            }`}
-                            aria-hidden="true"
-                          />
-                          {isSidebarExpanded ? (
-                            <span className="truncate">{item.label}</span>
-                          ) : null}
+                        <Icon
+                          className={`h-[18px] w-[18px] shrink-0 ${
+                            isActive ? "text-sky-400" : "text-slate-400"
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span
+                          aria-hidden={!isSidebarExpanded}
+                          className={`min-w-0 flex-1 truncate whitespace-nowrap transition-opacity duration-200 ease-in-out ${
+                            isSidebarExpanded ? "opacity-100" : "opacity-0"
+                          }`}
+                        >
+                          {item.label}
                         </span>
 
-                        {isSidebarExpanded && isLocked ? (
+                        {isLocked ? (
                           <Lock
-                            className="h-3.5 w-3.5 shrink-0 text-slate-500"
                             aria-hidden="true"
+                            className={`ml-auto h-3.5 w-3.5 shrink-0 text-slate-500 transition-opacity duration-200 ease-in-out ${
+                              isSidebarExpanded ? "opacity-100" : "opacity-0"
+                            }`}
                           />
                         ) : null}
                       </button>

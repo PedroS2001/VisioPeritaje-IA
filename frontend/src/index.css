@@ -237,28 +237,92 @@ dialog::backdrop {
   }
 }
 
-/* Modern Web Guidance: Native Popover mobile menu with dark theme & fallback */
-.mobile-nav-popover[popover] {
-  position: fixed;
-  inset: 3.5rem 0.75rem auto 0.75rem;
-  margin: 0;
+/* Modern Web Guidance: Slide-out Mobile Navigation Drawer (<dialog> + scroll-snap) */
+@property --drawer-backdrop {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+dialog.mobile-drawer,
+dialog.mobile-drawer:modal {
+  --drawer-width: min(18rem, 82dvw, calc(100dvw - 24px));
+  --drawer-backdrop: 0;
+  inset: 0;
   width: auto;
-  max-block-size: calc(100dvh - 4.5rem);
-  overflow-y: auto;
-  border-radius: 0.875rem;
-  border: 1px solid #1e293b;
-  background-color: #111827;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  max-inline-size: none;
+  max-block-size: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   color: #f1f5f9;
-  padding: 0.5rem;
-  box-shadow: 0 20px 44px -10px rgba(2, 6, 23, 0.9);
+  overflow: visible;
 }
 
-.mobile-nav-popover[popover]::backdrop {
-  background: rgba(2, 6, 23, 0.55);
+dialog.mobile-drawer::backdrop {
+  background: #020617;
+  backdrop-filter: none;
+  opacity: calc(var(--drawer-backdrop) * 0.65);
 }
 
-@supports not selector(:popover-open) {
-  [popover]:not(.\:popover-open) {
-    display: none;
+.mobile-drawer-scroller {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--drawer-width) 100%;
+  overflow-x: scroll;
+  overscroll-behavior: none;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mobile-drawer-scroller {
+    scroll-behavior: smooth;
+  }
+}
+
+.mobile-drawer-scroller::after {
+  content: "";
+  scroll-snap-align: end;
+  scroll-initial-target: nearest;
+}
+
+.mobile-drawer-sheet {
+  display: flex;
+  flex-direction: column;
+  height: 100svh;
+  background-color: #111827;
+  border-inline-end: 1px solid #1e293b;
+  color: #f1f5f9;
+  overflow-y: auto;
+  scroll-snap-align: start;
+  scrollbar-width: none;
+  box-shadow: 0 24px 48px -12px rgba(2, 6, 23, 0.9);
+}
+
+@supports (animation-timeline: scroll()) {
+  dialog.mobile-drawer {
+    timeline-scope: --drawer-fade;
+    animation: fade-drawer-backdrop linear both;
+    animation-timeline: --drawer-fade;
+  }
+
+  .mobile-drawer-scroller {
+    scroll-timeline: --drawer-fade x;
+  }
+
+  @keyframes fade-drawer-backdrop {
+    0% {
+      --drawer-backdrop: 1;
+    }
+    100% {
+      --drawer-backdrop: 0;
+    }
   }
 }

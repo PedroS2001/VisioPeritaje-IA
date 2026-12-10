@@ -15,6 +15,8 @@ function AuthenticatedWorkspace() {
   const { user, isBootstrapping, logout } = useAuth();
   const [activeView, setActiveView] = useState<AppView>("claims-inbox");
   const [selectedClaimId, setSelectedClaimId] = useState<string | null>(null);
+  const [captureClaimId, setCaptureClaimId] = useState<string | null>(null);
+  const [captureSessionKey, setCaptureSessionKey] = useState<number>(0);
   const [probe, setProbe] = useState<HealthProbeResult | null>(null);
   const [error, setError] = useState<ApiClientError | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -72,8 +74,17 @@ function AuthenticatedWorkspace() {
   }, []);
 
   const handleOpenCapture = useCallback((claimId?: string) => {
-    setSelectedClaimId(claimId ?? null);
+    setCaptureClaimId(claimId ?? null);
+    setCaptureSessionKey((prev) => prev + 1);
     setActiveView("mobile-capture");
+  }, []);
+
+  const handleNavigate = useCallback((view: AppView) => {
+    if (view === "mobile-capture") {
+      setCaptureClaimId(null);
+      setCaptureSessionKey((prev) => prev + 1);
+    }
+    setActiveView(view);
   }, []);
 
   const health = probe?.data ?? null;
@@ -115,11 +126,12 @@ function AuthenticatedWorkspace() {
       isLoading={isLoading}
       onCancel={handleCancelProbe}
       activeView={activeView}
-      onNavigate={setActiveView}
+      onNavigate={handleNavigate}
       currentUser={user}
       onLogout={() => {
         logout();
         setSelectedClaimId(null);
+        setCaptureClaimId(null);
         setActiveView("claims-inbox");
       }}
     >
@@ -131,8 +143,9 @@ function AuthenticatedWorkspace() {
         />
       ) : activeView === "mobile-capture" ? (
         <MobileCapturePage
+          key={captureSessionKey}
           userRole={user.rol}
-          initialClaimId={selectedClaimId}
+          initialClaimId={captureClaimId}
           onOpenConsole={handleOpenConsole}
           onBackToInbox={() => setActiveView("claims-inbox")}
         />

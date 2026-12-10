@@ -98,7 +98,9 @@ export function MobileCapturePage({
     initialClaimId ? 2 : 1,
   );
   const [claims, setClaims] = useState<ClaimSummaryResponse[]>([]);
-  const [mode, setMode] = useState<"existing" | "new">("existing");
+  const [mode, setMode] = useState<"existing" | "new">(
+    initialClaimId ? "existing" : "new",
+  );
   const [selectedClaimId, setSelectedClaimId] = useState<string>(
     initialClaimId ?? "",
   );
@@ -444,7 +446,7 @@ export function MobileCapturePage({
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Siniestros</span>
           </button>
-          <h1 className="text-lg font-semibold text-white">Captura móvil</h1>
+          <h1 className="text-lg font-semibold text-white">Nueva auditoría</h1>
         </div>
 
         <nav aria-label="Pasos de captura" className="flex items-center gap-1.5 text-xs">
