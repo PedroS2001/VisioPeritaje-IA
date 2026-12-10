@@ -151,3 +151,114 @@ dialog::backdrop {
     color: #94a3b8;
   }
 }
+
+/* Modern Web Guidance: Accessible Tabs (WCAG 1.4.1 shape + color indicator) */
+.ui-tablist {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  overflow-x: auto;
+  border-bottom: 1px solid #1e293b;
+}
+
+.ui-tab[role="tab"] {
+  position: relative;
+  flex: none;
+  white-space: nowrap;
+  padding: 0.55rem 0.875rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: #94a3b8;
+  transition: color 0.15s ease;
+}
+
+.ui-tab[role="tab"]:hover {
+  color: #f1f5f9;
+}
+
+.ui-tab[role="tab"][aria-selected="true"] {
+  color: #38bdf8;
+}
+
+.ui-tab[role="tab"][aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 2px solid #38bdf8;
+}
+
+/* Modern Web Guidance: Native <details> progressive disclosure */
+.ui-details > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.ui-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ui-details > summary::before {
+  content: "";
+  inline-size: 0.45rem;
+  block-size: 0.45rem;
+  flex-shrink: 0;
+  border-inline-end: 1.75px solid currentColor;
+  border-block-end: 1.75px solid currentColor;
+  transform: rotate(-45deg);
+  margin-inline-end: 0.125rem;
+}
+
+.ui-details[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-details > summary::before {
+    transition: transform 0.2s ease;
+  }
+}
+
+.ui-details::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+}
+
+.ui-details:not([open])::details-content {
+  block-size: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-details::details-content {
+    transition: block-size 0.22s ease, content-visibility 0.22s ease;
+    transition-behavior: allow-discrete;
+  }
+}
+
+/* Modern Web Guidance: Native Popover mobile menu with dark theme & fallback */
+.mobile-nav-popover[popover] {
+  position: fixed;
+  inset: 3.5rem 0.75rem auto 0.75rem;
+  margin: 0;
+  width: auto;
+  max-block-size: calc(100dvh - 4.5rem);
+  overflow-y: auto;
+  border-radius: 0.875rem;
+  border: 1px solid #1e293b;
+  background-color: #111827;
+  color: #f1f5f9;
+  padding: 0.5rem;
+  box-shadow: 0 20px 44px -10px rgba(2, 6, 23, 0.9);
+}
+
+.mobile-nav-popover[popover]::backdrop {
+  background: rgba(2, 6, 23, 0.55);
+}
+
+@supports not selector(:popover-open) {
+  [popover]:not(.\:popover-open) {
+    display: none;
+  }
+}

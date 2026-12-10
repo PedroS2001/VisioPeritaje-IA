@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Camera, Eye, ShieldCheck } from "lucide-react";
+import { Camera } from "lucide-react";
 
 import { fetchEvidenceImageBlob } from "../api/client";
 import {
@@ -24,7 +24,7 @@ interface DamageCanvasProps {
   onSelectPiece: (pieceCode: PieceCode | null) => void;
 }
 
-function getBoxPalette(
+export function getDetectionBoxPalette(
   det: ClaimAiDetectionResponse,
   index: number,
   isSelected: boolean,
@@ -64,11 +64,6 @@ function getBoxPalette(
     pillBg: "#0ea5e9",
     pillText: "#082f49",
   };
-}
-
-function formatActionPill(det: ClaimAiDetectionResponse): string {
-  const base = ACTION_LABELS[det.accion_tecnica_prescrita].toUpperCase();
-  return det.requiere_reemplazo ? `ACCIÓN IA: ${base}` : `ACCIÓN IA: ${base} (NO CAMBIO)`;
 }
 
 export function DamageCanvas({
@@ -208,28 +203,46 @@ export function DamageCanvas({
     });
   }, [allDetections, activePhoto, photos.length]);
 
-  const laplacianDisplay = activePhoto
-    ? parseDecimalDisplay(activePhoto.varianza_laplaciano, 0).toFixed(1)
-    : "—";
+  const selectedDetectionIndex = useMemo(
+    () =>
+      selectedPieceCode
+        ? visibleDetections.findIndex((d) => d.codigo_pieza === selectedPieceCode)
+        : -1,
+    [visibleDetections, selectedPieceCode],
+  );
+
+  const selectedDetection =
+    selectedDetectionIndex >= 0
+      ? visibleDetections[selectedDetectionIndex]
+      : selectedPieceCode
+        ? allDetections.find((d) => d.codigo_pieza === selectedPieceCode) ?? null
+        : null;
+
+  const selectedPalette = selectedDetection
+    ? getDetectionBoxPalette(
+        selectedDetection,
+        Math.max(0, selectedDetectionIndex),
+        true,
+      )
+    : null;
 
   return (
     <section
       aria-labelledby="damage-canvas-heading"
-      className="rounded-xl border border-slate-800 bg-[#111827] p-4 space-y-4"
+      className="rounded-xl border border-slate-800 bg-[#111827] p-4 space-y-3"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Camera className="h-4 w-4 text-sky-400" aria-hidden="true" />
           <h2
             id="damage-canvas-heading"
             className="text-xs font-semibold uppercase tracking-wider text-slate-200"
           >
-            Foto actual del siniestro ({formatDateAr(claimDateIso)})
+            Evidencia fotográfica
           </h2>
         </div>
-
-        <span className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-medium text-emerald-300">
-          1024×1024 WebP · Lapl: {laplacianDisplay}
+        <span className="text-xs text-slate-400">
+          {formatDateAr(claimDateIso)}
         </span>
       </div>
 
@@ -249,11 +262,11 @@ export function DamageCanvas({
                 }`}
               >
                 <span>
-                  Foto {idx + 1}: {ANGLE_LABELS[photo.angulo]}
+                  {idx + 1}. {ANGLE_LABELS[photo.angulo]}
                 </span>
                 {count > 0 ? (
                   <span
-                    className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold tabular-nums ${
+                    className={`rounded-full px-1.5 text-[10px] font-bold tabular-nums ${
                       photo.id === activePhoto?.id
                         ? "bg-sky-400/25 text-sky-100"
                         : "bg-emerald-500/20 text-emerald-300"
@@ -269,11 +282,11 @@ export function DamageCanvas({
       ) : null}
 
       <div className="relative overflow-hidden rounded-xl border border-slate-800 bg-[#070c17]">
-        <div className="relative mx-auto aspect-square w-full max-w-[380px]">
+        <div className="relative mx-auto aspect-square w-full max-w-[440px]">
           {loadedImageUrl ? (
             <img
               src={loadedImageUrl}
-              alt="Evidencia WebP 1024×1024 del siniestro"
+              alt="Fotografía del siniestro"
               className="h-full w-full object-contain"
             />
           ) : (
@@ -281,7 +294,7 @@ export function DamageCanvas({
               viewBox="0 0 1000 1000"
               preserveAspectRatio="xMidYMid meet"
               className="h-full w-full"
-              aria-label="Esquema técnico vehicular de referencia 1024×1024"
+              aria-label="Esquema vehicular de referencia"
             >
               <defs>
                 <radialGradient id="wf2-bg" cx="50%" cy="50%" r="70%">
@@ -298,8 +311,13 @@ export function DamageCanvas({
                   </g>
                 ))}
               </g>
-              <ellipse cx="500" cy="760" rx="340" ry="38" fill="rgba(2,6,23,0.75)" />
-              {/* Silueta vehicular estilo Wireframe 2 */}
+              <ellipse
+                cx="500"
+                cy="760"
+                rx="340"
+                ry="38"
+                fill="rgba(2,6,23,0.75)"
+              />
               <path
                 d="M150 675 L195 505 L350 455 L505 295 L745 295 L845 465 L875 675 Z"
                 fill="rgba(71,85,105,0.42)"
@@ -318,10 +336,38 @@ export function DamageCanvas({
                 stroke="#7dd3fc"
                 strokeWidth="2.5"
               />
-              <circle cx="295" cy="685" r="78" fill="#0f172a" stroke="#94a3b8" strokeWidth="7" />
-              <circle cx="295" cy="685" r="36" fill="#1e293b" stroke="#64748b" strokeWidth="3" />
-              <circle cx="725" cy="685" r="78" fill="#0f172a" stroke="#94a3b8" strokeWidth="7" />
-              <circle cx="725" cy="685" r="36" fill="#1e293b" stroke="#64748b" strokeWidth="3" />
+              <circle
+                cx="295"
+                cy="685"
+                r="78"
+                fill="#0f172a"
+                stroke="#94a3b8"
+                strokeWidth="7"
+              />
+              <circle
+                cx="295"
+                cy="685"
+                r="36"
+                fill="#1e293b"
+                stroke="#64748b"
+                strokeWidth="3"
+              />
+              <circle
+                cx="725"
+                cy="685"
+                r="78"
+                fill="#0f172a"
+                stroke="#94a3b8"
+                strokeWidth="7"
+              />
+              <circle
+                cx="725"
+                cy="685"
+                r="36"
+                fill="#1e293b"
+                stroke="#64748b"
+                strokeWidth="3"
+              />
               <circle
                 cx="315"
                 cy="605"
@@ -334,12 +380,12 @@ export function DamageCanvas({
             </svg>
           )}
 
-          {/* Overlay SVG interactivo de Bounding Boxes [ymin, xmin, ymax, xmax] */}
+          {/* Bounding Boxes interactivos [ymin, xmin, ymax, xmax] */}
           <svg
             viewBox="0 0 1000 1000"
             preserveAspectRatio="none"
             className="pointer-events-auto absolute inset-0 h-full w-full"
-            aria-label="Bounding boxes interactivos de daños detectados por IA"
+            aria-label="Zonas de daño detectadas"
           >
             {visibleDetections.map((det, index) => {
               if (det.bounding_box_normalized.length !== 4) {
@@ -351,14 +397,14 @@ export function DamageCanvas({
               const w = Math.max(20, (xmax - xmin) * 1000);
               const h = Math.max(20, (ymax - ymin) * 1000);
               const isSelected = selectedPieceCode === det.codigo_pieza;
-              const palette = getBoxPalette(det, index, isSelected);
+              const palette = getDetectionBoxPalette(det, index, isSelected);
               const confPct = det.confianza_perceptual
                 ? Math.round(parseDecimalDisplay(det.confianza_perceptual, 0) * 100)
                 : null;
               const labelText = confPct
-                ? `Box ${index + 1}: ${confPct}% Confianza`
-                : `Box ${index + 1}: ${det.display_name}`;
-              const pillWidth = Math.min(340, Math.max(245, labelText.length * 14.5));
+                ? `${index + 1} · ${confPct}%`
+                : `${index + 1} · ${det.display_name}`;
+              const pillWidth = Math.min(340, Math.max(140, labelText.length * 15));
               const pillX = Math.min(x, 1000 - pillWidth - 12);
               const labelY = y > 62 ? y - 48 : y + h + 10;
 
@@ -411,104 +457,57 @@ export function DamageCanvas({
             })}
           </svg>
 
-          <span className="absolute right-2.5 top-2.5 rounded bg-slate-950/85 px-2 py-0.5 text-[10px] font-medium text-slate-300">
-            {isLoadingBlob
-              ? "Cargando evidencia…"
-              : loadedImageUrl
-                ? "Evidencia WebP Real"
-                : "Esquema Técnico 1024×1024"}
-          </span>
+          {isLoadingBlob ? (
+            <span className="absolute right-2.5 top-2.5 rounded bg-slate-950/85 px-2 py-0.5 text-[10px] font-medium text-slate-300">
+              Cargando imagen…
+            </span>
+          ) : null}
         </div>
       </div>
 
-      {/* Lista de detecciones físicas VLM (Cero montos monetarios) */}
-      <div className="space-y-2">
-        {allDetections.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-700 bg-[#0b1120] p-3 text-xs text-slate-400">
-            Este expediente aún no posee detecciones perceptuales VLM registradas. Ejecute el
-            análisis de daños para visualizar los bounding boxes.
-          </div>
-        ) : visibleDetections.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-700 bg-[#0b1120] p-3 text-xs text-slate-400">
-            Sin daños detectados en esta fotografía. Seleccione otra fotografía con detecciones
-            para visualizar sus bounding boxes.
-          </div>
-        ) : (
-          visibleDetections.map((det, idx) => {
-            const isSelected = selectedPieceCode === det.codigo_pieza;
-            const palette = getBoxPalette(det, idx, isSelected);
-            return (
-              <button
-                key={det.id}
-                type="button"
-                onClick={() =>
-                  onSelectPiece(isSelected ? null : det.codigo_pieza)
-                }
-                className={`w-full rounded-lg border p-3 text-left transition-colors ${
-                  isSelected
-                    ? "border-sky-400 bg-sky-950/35"
-                    : "border-slate-800 bg-[#0b1120] hover:border-slate-700"
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="flex items-center gap-2 text-xs font-semibold text-white">
-                    <span
-                      className="h-2.5 w-2.5 rounded-full"
-                      style={{ backgroundColor: palette.stroke }}
-                      aria-hidden="true"
-                    />
-                    <span>
-                      PIEZA {idx + 1}: {det.display_name}
-                    </span>
-                  </span>
-
-                  <span
-                    className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${
-                      det.presente_en_inspeccion_previa
-                        ? "border-amber-500/45 bg-amber-500/15 text-amber-300"
-                        : det.requiere_reemplazo
-                          ? "border-rose-500/45 bg-rose-500/15 text-rose-300"
-                          : "border-emerald-500/45 bg-emerald-500/15 text-emerald-300"
-                    }`}
-                  >
-                    {formatActionPill(det)}
-                  </span>
-                </div>
-
-                <p className="mt-1 text-xs text-slate-300">
-                  Daño: {SEVERITY_LABELS[det.severidad_fisica]}
-                  {det.notas_fisicas ? ` · ${det.notas_fisicas}` : ""}
-                </p>
-
-                {det.presente_en_inspeccion_previa ? (
-                  <p className="mt-1 text-[11px] font-medium text-amber-300">
-                    ⚠ Presente en fotos de alta de póliza (Preexistencia)
-                  </p>
-                ) : null}
-              </button>
-            );
-          })
-        )}
-      </div>
-
-      {activePhoto ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0b1120] px-3 py-2 text-[11px] text-slate-400">
-          <span className="flex items-center gap-1.5">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-            <span className="font-mono">
-              SHA-256: {activePhoto.sha256_raw.slice(0, 16)}…
+      {/* Único recuadro contextual de la pieza seleccionada (sin duplicar la lista completa) */}
+      {selectedDetection && selectedPalette ? (
+        <div className="rounded-xl border border-sky-500/40 bg-sky-950/20 p-3 text-xs space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="flex items-center gap-2 font-semibold text-white">
+              <span
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: selectedPalette.stroke }}
+                aria-hidden="true"
+              />
+              <span>{selectedDetection.display_name}</span>
             </span>
-          </span>
-          <span className="flex items-center gap-2 tabular-nums">
-            <Eye className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
-            <span>
-              Brillo {parseDecimalDisplay(activePhoto.brillo_medio, 0).toFixed(1)} · ELA{" "}
-              {activePhoto.ela_score ?? "—"} · PII rostros difuminados:{" "}
-              {activePhoto.pii_rostros_difuminados}
+            <span
+              className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
+                selectedDetection.presente_en_inspeccion_previa
+                  ? "border-amber-500/45 bg-amber-500/15 text-amber-300"
+                  : selectedDetection.requiere_reemplazo
+                    ? "border-rose-500/45 bg-rose-500/15 text-rose-300"
+                    : "border-emerald-500/45 bg-emerald-500/15 text-emerald-300"
+              }`}
+            >
+              {ACTION_LABELS[selectedDetection.accion_tecnica_prescrita]}
             </span>
-          </span>
+          </div>
+          <p className="text-slate-300">
+            {SEVERITY_LABELS[selectedDetection.severidad_fisica]}
+            {selectedDetection.notas_fisicas
+              ? ` · ${selectedDetection.notas_fisicas}`
+              : ""}
+          </p>
+          {selectedDetection.presente_en_inspeccion_previa ? (
+            <p className="text-[11px] font-medium text-amber-300">
+              Daño preexistente ya registrado al alta de póliza.
+            </p>
+          ) : null}
         </div>
-      ) : null}
+      ) : (
+        <p className="text-center text-xs text-slate-400">
+          {allDetections.length === 0
+            ? "Sin detecciones automáticas registradas. Ejecutá Analizar IA para marcar los daños."
+            : "Tocá una zona marcada o una pieza del listado para ver el detalle físico."}
+        </p>
+      )}
     </section>
   );
 }

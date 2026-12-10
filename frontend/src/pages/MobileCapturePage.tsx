@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowLeft,
   ArrowRight,
   CheckCircle2,
   Cpu,
@@ -93,10 +94,11 @@ export function MobileCapturePage({
   onOpenConsole,
   onBackToInbox,
 }: MobileCapturePageProps) {
-  const [claims, setClaims] = useState<ClaimSummaryResponse[]>([]);
-  const [mode, setMode] = useState<"existing" | "new">(
-    initialClaimId ? "existing" : "existing",
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(
+    initialClaimId ? 2 : 1,
   );
+  const [claims, setClaims] = useState<ClaimSummaryResponse[]>([]);
+  const [mode, setMode] = useState<"existing" | "new">("existing");
   const [selectedClaimId, setSelectedClaimId] = useState<string>(
     initialClaimId ?? "",
   );
@@ -127,7 +129,6 @@ export function MobileCapturePage({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [activeStage, setActiveStage] = useState<1 | 2 | 3 | 4>(1);
   const [error, setError] = useState<ApiClientError | null>(null);
   const [uploadResult, setUploadResult] =
     useState<EvidenceUploadPackResponse | null>(null);
@@ -153,7 +154,7 @@ export function MobileCapturePage({
         }
       })
       .catch(() => {
-        // El flujo permite reintentar o usar modo creación
+        // Permite reintentar o usar modo creación
       });
     return () => {
       controller.abort();
@@ -217,7 +218,7 @@ export function MobileCapturePage({
     setUploadResult(null);
     setAiResult(null);
     setError(null);
-    setActiveStage(1);
+    setWizardStep(2);
   }, []);
 
   const capturedEntries = useMemo(
@@ -251,7 +252,7 @@ export function MobileCapturePage({
 
   const canUploadRole =
     userRole === "TALLER" || userRole === "PERITO_AUDITOR";
-  const isNewModeValid =
+  const isStep1Valid =
     mode === "existing"
       ? Boolean(selectedClaimId)
       : patente.trim().length >= 5 && relatoDenuncia.trim().length >= 5;
@@ -262,7 +263,7 @@ export function MobileCapturePage({
     !isAnalyzing &&
     capturedEntries.length > 0 &&
     (!hasInvalidPhotos || allowBypassEdgeBlock) &&
-    isNewModeValid;
+    isStep1Valid;
 
   const handleAddBudgetItem = () => {
     setBudgetItems((prev) => [
@@ -304,7 +305,6 @@ export function MobileCapturePage({
     setError(null);
     setUploadResult(null);
     setAiResult(null);
-    setActiveStage(2);
 
     try {
       let targetClaimId = selectedClaimId;
@@ -341,7 +341,7 @@ export function MobileCapturePage({
 
       if (!targetClaimId) {
         throw new ApiClientError(
-          "Debe seleccionar o crear un expediente antes de subir fotografías.",
+          "Seleccioná o creá un expediente antes de enviar fotografías.",
           { status: 422, code: "MISSING_CLAIM" },
         );
       }
@@ -357,17 +357,15 @@ export function MobileCapturePage({
 
       if (requestControllerRef.current === controller) {
         setUploadResult(uploaded.data);
-        setActiveStage(3);
       }
     } catch (err) {
       if (requestControllerRef.current === controller) {
-        setActiveStage(1);
         if (err instanceof ApiClientError) {
           setError(err);
         } else {
           setError(
             new ApiClientError(
-              "Error inesperado durante la carga forense de evidencia.",
+              "Error inesperado al cargar la evidencia fotográfica.",
               { code: "UPLOAD_ERROR" },
             ),
           );
@@ -391,7 +389,6 @@ export function MobileCapturePage({
 
     setIsAnalyzing(true);
     setError(null);
-    setActiveStage(3);
 
     try {
       const response = await analyzeClaimDamage(
@@ -401,7 +398,6 @@ export function MobileCapturePage({
       );
       if (requestControllerRef.current === controller) {
         setAiResult(response.data);
-        setActiveStage(4);
       }
     } catch (err) {
       if (requestControllerRef.current === controller) {
@@ -410,7 +406,7 @@ export function MobileCapturePage({
         } else {
           setError(
             new ApiClientError(
-              "No fue posible ejecutar el análisis perceptual VLM.",
+              "No fue posible completar el análisis automático de daños.",
               { code: "ANALYZE_ERROR" },
             ),
           );
@@ -424,239 +420,221 @@ export function MobileCapturePage({
     }
   };
 
-  const stageItems = [
-    { id: 1, label: "1. Compresión WebP 1024×1024 (Cliente)" },
-    { id: 2, label: "2. Validación Forense CPU (OpenCV · USD 0)" },
-    { id: 3, label: "3. Análisis Perceptual VLM" },
-    { id: 4, label: "4. Expediente Listo para Auditoría CESVI" },
-  ] as const;
+  const claimLabel =
+    mode === "existing"
+      ? selectedClaim?.numero_siniestro ?? "Siniestro"
+      : createdClaimNumber ?? "Nuevo siniestro";
+
+  const claimContextText =
+    mode === "existing" && selectedClaim
+      ? `${selectedClaim.numero_siniestro} · ${selectedClaim.patente}`
+      : `${createdClaimNumber ?? "Nuevo siniestro"} · ${patente}`;
 
   return (
-    <div className="space-y-6">
-      <section className="flex flex-col justify-between gap-4 rounded-xl border border-slate-800 bg-[#111827] p-5 sm:flex-row sm:items-center">
-        <div>
-          <span className="rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-xs font-semibold text-sky-300">
-            Wireframe 1 · Captura Asistida en Calle / Taller
-          </span>
-          <h1 className="mt-2 text-xl font-semibold tracking-tight text-white sm:text-2xl">
-            Asistente Guiado de Captura Móvil &amp; Compresión WebP
-          </h1>
-          <p className="mt-1 text-sm text-slate-300">
-            Pre-escala imágenes a <strong>1024×1024 WebP</strong> en el navegador y valida nitidez
-            óptica (Laplaciano &gt; 100) antes de consumir ancho de banda ni tokens IA.
-          </p>
+    <div className="mx-auto max-w-3xl space-y-4">
+      {/* Cabecera compacta + indicador de 3 pasos del Wizard */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onBackToInbox}
+            aria-label="Volver a Siniestros"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-slate-200 hover:bg-slate-700"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Siniestros</span>
+          </button>
+          <h1 className="text-lg font-semibold text-white">Captura móvil</h1>
         </div>
 
-        <button
-          type="button"
-          onClick={onBackToInbox}
-          className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
-        >
-          <span>Volver a Bandeja SLA</span>
-        </button>
-      </section>
+        <nav aria-label="Pasos de captura" className="flex items-center gap-1.5 text-xs">
+          {[
+            { id: 1 as const, label: "1. Expediente" },
+            { id: 2 as const, label: `2. Fotos (${capturedEntries.length})` },
+            { id: 3 as const, label: "3. Envío" },
+          ].map((step) => {
+            const isCurrent = wizardStep === step.id;
+            const isReachable =
+              step.id === 1 ||
+              (step.id === 2 && isStep1Valid) ||
+              (step.id === 3 && isStep1Valid && capturedEntries.length > 0);
+            return (
+              <button
+                key={step.id}
+                type="button"
+                disabled={!isReachable}
+                onClick={() => setWizardStep(step.id)}
+                className={`rounded-full border px-3 py-1 font-medium transition-colors ${
+                  isCurrent
+                    ? "border-sky-500/50 bg-sky-500/20 text-sky-200"
+                    : isReachable
+                      ? "border-slate-700 bg-[#111827] text-slate-300 hover:border-slate-600"
+                      : "cursor-not-allowed border-slate-800 bg-[#0b1120] text-slate-600"
+                }`}
+              >
+                {step.label}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
 
       {!canUploadRole ? (
         <div
           role="alert"
-          className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-950/35 p-4 text-sm text-amber-100"
+          className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-950/35 p-3.5 text-xs text-amber-100"
         >
-          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" aria-hidden="true" />
-          <div>
-            <p className="font-semibold text-amber-200">
-              Perfil de solo lectura para carga de evidencia ({userRole})
-            </p>
-            <p className="mt-0.5 text-xs text-amber-100/90">
-              El envío de <code>POST /v1/claims</code> y{" "}
-              <code>upload-pack</code> está habilitado para los roles{" "}
-              <strong>TALLER</strong> y <strong>PERITO_AUDITOR</strong>. Puede probar el
-              compresor WebP local en esta pantalla o cambiar de usuario en Login.
-            </p>
-          </div>
+          <ShieldAlert
+            className="mt-0.5 h-4 w-4 shrink-0 text-amber-400"
+            aria-hidden="true"
+          />
+          <span>
+            Perfil de solo lectura para carga de evidencia. Podés probar el asistente
+            de cámara, pero el envío requiere perfil <strong>Taller</strong> o{" "}
+            <strong>Perito</strong>.
+          </span>
         </div>
       ) : null}
-
-      <section
-        aria-label="Progreso por etapas del pipeline"
-        className="rounded-xl border border-slate-800 bg-[#111827] p-4"
-      >
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-          {stageItems.map((st) => {
-            const done = activeStage > st.id || (st.id === 1 && capturedEntries.length > 0 && !hasInvalidPhotos);
-            const active = activeStage === st.id;
-            return (
-              <div
-                key={st.id}
-                className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium ${
-                  done
-                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
-                    : active
-                      ? "border-sky-500/50 bg-sky-500/15 text-sky-200"
-                      : "border-slate-800 bg-[#0b1120] text-slate-400"
-                }`}
-              >
-                <CheckCircle2
-                  className={`h-4 w-4 shrink-0 ${
-                    done ? "text-emerald-400" : active ? "text-sky-400" : "text-slate-600"
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>{st.label}</span>
-              </div>
-            );
-          })}
-        </div>
-      </section>
 
       {error ? (
         <ErrorAlert error={error} onDismiss={() => setError(null)} />
       ) : null}
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        <div className="xl:col-span-5">
-          <GuidedCamera
-            claimLabel={
-              mode === "existing"
-                ? selectedClaim?.numero_siniestro ?? "Siniestro"
-                : createdClaimNumber ?? "Nuevo Alta"
-            }
-            capturedByAngle={capturedByAngle}
-            allowBypassEdgeBlock={allowBypassEdgeBlock}
-            onToggleBypassEdgeBlock={setAllowBypassEdgeBlock}
-            onCapturePhoto={handleCapturePhoto}
-            onRemovePhoto={handleRemovePhoto}
-            disabled={isSubmitting || isAnalyzing}
-          />
-        </div>
-
-        <div className="space-y-5 xl:col-span-7">
-          <section className="rounded-xl border border-slate-800 bg-[#111827] p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-white">
-                Datos del Siniestro y Presupuesto de Taller
-              </h2>
-              <div className="inline-flex rounded-lg border border-slate-700 bg-[#0b1120] p-1 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setMode("existing")}
-                  className={`rounded-md px-3 py-1.5 font-medium transition-colors ${
-                    mode === "existing"
-                      ? "bg-sky-500 text-slate-950"
-                      : "text-slate-300 hover:text-white"
-                  }`}
-                >
-                  Siniestro Existente
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMode("new")}
-                  className={`rounded-md px-3 py-1.5 font-medium transition-colors ${
-                    mode === "new"
-                      ? "bg-sky-500 text-slate-950"
-                      : "text-slate-300 hover:text-white"
-                  }`}
-                >
-                  Nuevo Siniestro + Presupuesto
-                </button>
-              </div>
+      {/* PASO 1 · Expediente y presupuesto */}
+      {wizardStep === 1 ? (
+        <section className="rounded-xl border border-slate-800 bg-[#111827] p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-white">
+              Seleccioná o creá un expediente
+            </h2>
+            <div className="inline-flex rounded-lg border border-slate-700 bg-[#0b1120] p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setMode("existing")}
+                className={`rounded-md px-3 py-1.5 font-medium transition-colors ${
+                  mode === "existing"
+                    ? "bg-sky-500 text-slate-950"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                Existente
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode("new")}
+                className={`rounded-md px-3 py-1.5 font-medium transition-colors ${
+                  mode === "new"
+                    ? "bg-sky-500 text-slate-950"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                Nuevo siniestro
+              </button>
             </div>
+          </div>
 
-            {mode === "existing" ? (
-              <div>
-                <label
-                  htmlFor="existing-claim-select"
-                  className="mb-1.5 block text-xs font-medium text-slate-300"
-                >
-                  Seleccionar expediente activo
-                </label>
-                <select
-                  id="existing-claim-select"
-                  value={selectedClaimId}
-                  onChange={(e) => setSelectedClaimId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-3 py-2.5 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-                >
-                  <option value="">Seleccione un expediente…</option>
-                  {claims.map((claim) => (
-                    <option key={claim.id} value={claim.id}>
-                      {claim.numero_siniestro} · {claim.patente} ·{" "}
-                      {claim.vehiculo_descripcion}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label
-                      htmlFor="claim-patente"
-                      className="mb-1 block text-xs font-medium text-slate-300"
-                    >
-                      Dominio / Patente del vehículo asegurado
-                    </label>
-                    <select
-                      id="claim-patente"
-                      value={patente}
-                      onChange={(e) => setPatente(e.target.value)}
-                      className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-3 py-2 text-sm text-slate-100"
-                    >
-                      {DEMO_VEHICLES.map((v) => (
-                        <option key={v.patente} value={v.patente}>
-                          {v.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="claim-occurrence-date"
-                      className="mb-1 block text-xs font-medium text-slate-300"
-                    >
-                      Fecha y hora de ocurrencia
-                    </label>
-                    <input
-                      id="claim-occurrence-date"
-                      type="datetime-local"
-                      value={fechaOcurrencia}
-                      onChange={(e) => setFechaOcurrencia(e.target.value)}
-                      className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-3 py-2 text-sm text-slate-100"
-                    />
-                  </div>
+          {mode === "existing" ? (
+            <div>
+              <label
+                htmlFor="existing-claim-select"
+                className="mb-1.5 block text-xs font-medium text-slate-300"
+              >
+                Expediente activo
+              </label>
+              <select
+                id="existing-claim-select"
+                value={selectedClaimId}
+                onChange={(e) => setSelectedClaimId(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-3 py-2.5 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+              >
+                <option value="">Seleccioná un expediente…</option>
+                {claims.map((claim) => (
+                  <option key={claim.id} value={claim.id}>
+                    {claim.numero_siniestro} · {claim.patente} ·{" "}
+                    {claim.vehiculo_descripcion}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="claim-patente"
+                    className="mb-1 block text-xs font-medium text-slate-300"
+                  >
+                    Vehículo asegurado
+                  </label>
+                  <select
+                    id="claim-patente"
+                    value={patente}
+                    onChange={(e) => setPatente(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-3 py-2 text-sm text-slate-100"
+                  >
+                    {DEMO_VEHICLES.map((v) => (
+                      <option key={v.patente} value={v.patente}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
                   <label
-                    htmlFor="claim-relato"
+                    htmlFor="claim-occurrence-date"
                     className="mb-1 block text-xs font-medium text-slate-300"
                   >
-                    Relato de denuncia del asegurado (protegido contra LLM01)
+                    Fecha y hora del siniestro
                   </label>
-                  <textarea
-                    id="claim-relato"
-                    rows={2}
-                    value={relatoDenuncia}
-                    onChange={(e) => setRelatoDenuncia(e.target.value)}
+                  <input
+                    id="claim-occurrence-date"
+                    type="datetime-local"
+                    value={fechaOcurrencia}
+                    onChange={(e) => setFechaOcurrencia(e.target.value)}
                     className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-3 py-2 text-sm text-slate-100"
                   />
                 </div>
+              </div>
 
-                <div className="rounded-xl border border-slate-800 bg-[#0b1120] p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-                      <input
-                        type="checkbox"
-                        checked={includeBudget}
-                        onChange={(e) => setIncludeBudget(e.target.checked)}
-                      />
-                      <span>Adjuntar Presupuesto Estructurado del Taller</span>
-                    </label>
-                    {includeBudget ? (
-                      <span className="font-mono text-xs font-semibold text-sky-300">
-                        Total cotizado: {formatArs(centsToDecimalString(totalBudgetCents))}
-                      </span>
-                    ) : null}
-                  </div>
+              <div>
+                <label
+                  htmlFor="claim-relato"
+                  className="mb-1 block text-xs font-medium text-slate-300"
+                >
+                  Relato del siniestro
+                </label>
+                <textarea
+                  id="claim-relato"
+                  rows={2}
+                  value={relatoDenuncia}
+                  onChange={(e) => setRelatoDenuncia(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-3 py-2 text-sm text-slate-100"
+                />
+              </div>
+
+              <details className="ui-details rounded-xl border border-slate-800 bg-[#0b1120] p-3.5">
+                <summary className="justify-between text-xs font-semibold text-slate-200">
+                  <span>
+                    Presupuesto del taller (
+                    {includeBudget
+                      ? formatArs(centsToDecimalString(totalBudgetCents), {
+                          decimals: 0,
+                        })
+                      : "Opcional"}
+                    )
+                  </span>
+                </summary>
+
+                <div className="mt-3 space-y-3">
+                  <label className="flex items-center gap-2 text-xs text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={includeBudget}
+                      onChange={(e) => setIncludeBudget(e.target.checked)}
+                    />
+                    <span>Adjuntar presupuesto estructurado del taller</span>
+                  </label>
 
                   {includeBudget ? (
                     <div className="space-y-3">
@@ -701,7 +679,7 @@ export function MobileCapturePage({
                           >
                             <div className="sm:col-span-5">
                               <label className="mb-1 block text-[10px] text-slate-400">
-                                Pieza CESVI
+                                Pieza
                               </label>
                               <select
                                 value={item.codigo_pieza}
@@ -722,7 +700,7 @@ export function MobileCapturePage({
 
                             <div className="sm:col-span-4">
                               <label className="mb-1 block text-[10px] text-slate-400">
-                                Acción cotizada
+                                Trabajo cotizado
                               </label>
                               <select
                                 value={item.accion_cotizada}
@@ -780,46 +758,121 @@ export function MobileCapturePage({
                         className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#111827] px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-slate-800"
                       >
                         <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Agregar pieza al presupuesto</span>
+                        <span>Agregar pieza</span>
                       </button>
                     </div>
                   ) : null}
                 </div>
-              </div>
-            )}
+              </details>
+            </div>
+          )}
 
-            <div className="rounded-xl border border-slate-800 bg-[#0b1120] p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-slate-200">
-                  Resumen de Lote WebP Listo para Subida ({capturedEntries.length} fotos)
-                </span>
-                {capturedEntries.length > 0 ? (
-                  <span className="font-mono text-emerald-300">
-                    {formatBytes(totalOriginalBytes)} →{" "}
-                    {formatBytes(totalCompressedBytes)}
-                  </span>
-                ) : null}
-              </div>
+          <div className="flex justify-end border-t border-slate-800 pt-3">
+            <button
+              type="button"
+              disabled={!isStep1Valid}
+              onClick={() => setWizardStep(2)}
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <span>Continuar a fotos</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </section>
+      ) : null}
 
-              {capturedEntries.length === 0 ? (
-                <p className="mt-2 text-xs text-slate-400">
-                  Capture al menos 1 fotografía en el asistente izquierdo para habilitar el envío
-                  forense.
+      {/* PASO 2 · Captura Guiada Limpia */}
+      {wizardStep === 2 ? (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#111827] px-4 py-2.5 text-xs">
+            <span className="truncate text-slate-300">
+              Expediente:{" "}
+              <strong className="font-mono text-white">{claimContextText}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => setWizardStep(1)}
+              className="shrink-0 font-medium text-sky-300 hover:text-sky-200"
+            >
+              Cambiar
+            </button>
+          </div>
+
+          <GuidedCamera
+            claimLabel={claimLabel}
+            capturedByAngle={capturedByAngle}
+            allowBypassEdgeBlock={allowBypassEdgeBlock}
+            onToggleBypassEdgeBlock={setAllowBypassEdgeBlock}
+            onCapturePhoto={handleCapturePhoto}
+            onRemovePhoto={handleRemovePhoto}
+            disabled={isSubmitting || isAnalyzing}
+          />
+
+          <div className="mx-auto flex max-w-md items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setWizardStep(1)}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Expediente</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={capturedEntries.length === 0}
+              onClick={() => setWizardStep(3)}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <span>Continuar a envío ({capturedEntries.length})</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* PASO 3 · Revisión y Envío */}
+      {wizardStep === 3 ? (
+        <div className="space-y-4">
+          <section className="rounded-xl border border-slate-800 bg-[#111827] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold text-white">
+                  Revisión y envío ({capturedEntries.length} fotos)
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Expediente <span className="font-mono text-slate-200">{claimContextText}</span>
                 </p>
-              ) : (
-                <ul className="mt-2 space-y-1.5 text-xs">
-                  {capturedEntries.map(({ angulo, result }) => (
-                    <li
-                      key={angulo}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#111827] px-3 py-1.5"
-                    >
-                      <span className="font-medium text-slate-200">
-                        {ANGLE_LABELS[angulo]}
-                      </span>
-                      <span className="font-mono text-[11px] text-slate-300">
+              </div>
+
+              {capturedEntries.length > 0 ? (
+                <span className="font-mono text-xs text-emerald-300">
+                  {formatBytes(totalOriginalBytes)} →{" "}
+                  {formatBytes(totalCompressedBytes)}
+                </span>
+              ) : null}
+            </div>
+
+            {capturedEntries.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-slate-700 bg-[#0b1120] p-4 text-xs text-slate-400">
+                No hay fotografías cargadas. Volvé al paso anterior para capturar al
+                menos una foto.
+              </p>
+            ) : (
+              <ul className="space-y-2 text-xs">
+                {capturedEntries.map(({ angulo, result }) => (
+                  <li
+                    key={angulo}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0b1120] px-3 py-2"
+                  >
+                    <span className="font-medium text-slate-200">
+                      {ANGLE_LABELS[angulo]}
+                    </span>
+                    <div className="flex items-center gap-2.5">
+                      <span className="font-mono text-[11px] text-slate-400">
                         {formatBytes(result.originalBytes)} →{" "}
-                        {formatBytes(result.compressedBytes)} (-{result.savingsPercent}%) ·
-                        Lapl. {result.laplacianVariance}
+                        {formatBytes(result.compressedBytes)} (-
+                        {result.savingsPercent}%)
                       </span>
                       <span
                         className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
@@ -828,49 +881,61 @@ export function MobileCapturePage({
                             : "bg-rose-500/15 text-rose-300"
                         }`}
                       >
-                        {result.edgePassed ? "OK Borde" : "Bloqueada en Borde"}
+                        {result.edgePassed ? "Lista" : "Revisar"}
                       </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                disabled={!canSubmitPack}
-                onClick={() => void handleSubmitEvidence()}
-                className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Send className="h-4 w-4" aria-hidden="true" />
-                <span>
-                  {isSubmitting
-                    ? "Validando en CPU y subiendo WebP…"
-                    : "Enviar Evidencia Forense (upload-pack)"}
-                </span>
-              </button>
-
-              {isSubmitting || isAnalyzing ? (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-800 pt-3">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => requestControllerRef.current?.abort()}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-rose-500/45 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
+                  disabled={isSubmitting || isAnalyzing}
+                  onClick={() => setWizardStep(2)}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
                 >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                  <span>Cancelar envío</span>
+                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Fotos</span>
                 </button>
-              ) : null}
 
-              <button
-                type="button"
-                disabled={isSubmitting || isAnalyzing}
-                onClick={handleResetAll}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Reiniciar captura</span>
-              </button>
+                <button
+                  type="button"
+                  disabled={isSubmitting || isAnalyzing}
+                  onClick={handleResetAll}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Reiniciar</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {isSubmitting || isAnalyzing ? (
+                  <button
+                    type="button"
+                    onClick={() => requestControllerRef.current?.abort()}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-rose-500/45 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                    <span>Cancelar</span>
+                  </button>
+                ) : null}
+
+                <button
+                  type="button"
+                  disabled={!canSubmitPack}
+                  onClick={() => void handleSubmitEvidence()}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {isSubmitting ? "Enviando evidencia…" : "Enviar evidencia"}
+                  </span>
+                </button>
+              </div>
             </div>
           </section>
 
@@ -879,59 +944,45 @@ export function MobileCapturePage({
               data-testid="upload-pack-confirmation"
               className="rounded-xl border border-emerald-500/40 bg-emerald-950/20 p-5 space-y-3"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-emerald-300">
-                  <FileCheck2 className="h-5 w-5" aria-hidden="true" />
-                  <h3 className="text-sm font-semibold">
-                    Evidencia Aprobada por Barrera Forense CPU (HTTP 202 · Job{" "}
-                    {uploadResult.job_id.slice(0, 8)})
-                  </h3>
-                </div>
-                <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-200">
-                  {uploadResult.queue_status}
-                </span>
+              <div className="flex items-center gap-2 text-emerald-300">
+                <FileCheck2 className="h-5 w-5" aria-hidden="true" />
+                <h3 className="text-sm font-semibold">
+                  Evidencia recibida y validada ({uploadResult.uploaded_count}{" "}
+                  {uploadResult.uploaded_count === 1 ? "foto" : "fotos"})
+                </h3>
               </div>
 
-              <div className="space-y-1.5 text-xs text-slate-200">
+              <ul className="space-y-1.5 text-xs text-slate-200">
                 {uploadResult.fotos.map((foto) => (
-                  <div
+                  <li
                     key={foto.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0b1120] px-3 py-2"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0b1120] px-3 py-2"
                   >
-                    <span>
-                      <strong>{ANGLE_LABELS[foto.angulo]}</strong> · Laplaciano OpenCV:{" "}
-                      <strong className="text-emerald-300">
-                        {foto.varianza_laplaciano}
-                      </strong>{" "}
-                      · Brillo: {foto.brillo_medio}
-                    </span>
+                    <span className="font-medium">{ANGLE_LABELS[foto.angulo]}</span>
                     <span className="font-mono text-[11px] text-slate-400">
-                      SHA-256: {foto.sha256_raw.slice(0, 14)}… · WebP{" "}
                       {formatBytes(foto.tamano_bytes_webp)}
                     </span>
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                   type="button"
                   disabled={isAnalyzing}
                   onClick={() => void handleRunVlmAnalysis()}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-sky-500/45 bg-sky-500/20 px-3.5 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/30 disabled:opacity-50"
+                  className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-sky-500/45 bg-sky-500/20 px-3.5 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/30 disabled:opacity-50"
                 >
                   <Cpu className="h-4 w-4" aria-hidden="true" />
                   <span>
-                    {isAnalyzing
-                      ? "Ejecutando VLM + pgvector…"
-                      : "Ejecutar Análisis VLM (analyze-damage)"}
+                    {isAnalyzing ? "Analizando daños…" : "Analizar daños con IA"}
                   </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => onOpenConsole(uploadResult.claim_id)}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
                 >
                   <span>Abrir en Consola Perito</span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -941,29 +992,32 @@ export function MobileCapturePage({
           ) : null}
 
           {aiResult ? (
-            <section className="rounded-xl border border-sky-500/40 bg-sky-950/20 p-4 text-xs text-slate-200 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-semibold text-sky-200">
-                  Dictamen Perceptual VLM Completado ({aiResult.ai_execution_telemetry.vlm_backend} ·{" "}
-                  {aiResult.ai_execution_telemetry.vlm_model_name})
-                </p>
-                <span className="font-mono text-sky-300">
-                  {aiResult.ai_execution_telemetry.latency_ms} ms ·{" "}
-                  {aiResult.ai_execution_telemetry.tokens_usage.total_tokens} tokens · USD{" "}
-                  {aiResult.ai_execution_telemetry.estimated_cost_usd}
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/40 bg-sky-950/20 p-4 text-xs text-slate-200">
+              <div className="flex items-center gap-2">
+                <CheckCircle2
+                  className="h-4 w-4 shrink-0 text-sky-400"
+                  aria-hidden="true"
+                />
+                <span>
+                  Análisis completado ·{" "}
+                  <strong>{aiResult.detected_damages.length}</strong>{" "}
+                  {aiResult.detected_damages.length === 1
+                    ? "pieza con daño detectada"
+                    : "piezas con daño detectadas"}
                 </span>
               </div>
-              <p className="text-slate-300">
-                Piezas detectadas: <strong>{aiResult.detected_damages.length}</strong> · Similitud
-                máxima pgvector:{" "}
-                <strong className="font-mono">
-                  {aiResult.fraud_and_duplicate_screening.max_cosine_similarity}
-                </strong>
-              </p>
+
+              <button
+                type="button"
+                onClick={() => onOpenConsole(aiResult.claim_id)}
+                className="font-semibold text-sky-300 hover:text-sky-200"
+              >
+                Ver dictamen en Consola →
+              </button>
             </section>
           ) : null}
         </div>
-      </div>
+      ) : null}
     </div>
   );
 }

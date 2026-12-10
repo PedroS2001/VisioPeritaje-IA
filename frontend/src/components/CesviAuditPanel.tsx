@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   Calculator,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Edit3,
   FileCheck,
   Flame,
@@ -18,15 +20,16 @@ import {
   calculateClaimSettlement,
   signOffClaimSettlement,
 } from "../api/client";
+import { getDetectionBoxPalette } from "./DamageCanvas";
 import { ErrorAlert } from "./ErrorAlert";
 import {
   ACTION_LABELS,
-  AUDIT_STATUS_LABELS,
   formatArs,
   formatDateTimeAr,
   LIQUIDATION_STATUS_LABELS,
   parseDecimalDisplay,
   PIECE_LABELS,
+  SEVERITY_LABELS,
   type ClaimDetailResponse,
   type ItemAuditStatus,
   type PieceCode,
@@ -52,6 +55,8 @@ interface DisplayAuditLine {
   status: ItemAuditStatus;
   tallerSummary: string;
   cesviSummary: string;
+  aiSeverityLabel: string | null;
+  dotColor: string;
   cotizado_ars: string;
   homologado_ars: string;
   numero_parte_oem: string | null;
@@ -61,6 +66,14 @@ interface DisplayAuditLine {
   costo_repuesto_oem_ars: string;
   editable: boolean;
 }
+
+const SHORT_AUDIT_STATUS: Record<ItemAuditStatus, string> = {
+  APROBADO_BAREMO: "Aprobada",
+  OBJECION_AUTOMATICA_BAREMO: "Objeción",
+  AJUSTADO_PANOS: "Ajustado",
+  RECHAZADO_PIEZA_INTACTA: "Rechazada",
+  EXCLUIDO_PREEXISTENCIA: "Preexistente",
+};
 
 function getAuditBadgeClass(status: ItemAuditStatus): string {
   switch (status) {
@@ -81,33 +94,47 @@ function buildDisplayLines(
   claim: ClaimDetailResponse,
   liveSettlement: SettlementResponse | null,
 ): DisplayAuditLine[] {
+  const detections = claim.dictamenes_ia[0]?.detecciones ?? [];
+  const getDotColor = (pieceCode: PieceCode): string => {
+    const detIndex = detections.findIndex((d) => d.codigo_pieza === pieceCode);
+    if (detIndex >= 0) {
+      return getDetectionBoxPalette(detections[detIndex], detIndex, false).stroke;
+    }
+    return "#64748b";
+  };
+
   if (liveSettlement) {
-    return liveSettlement.desglose_auditoria.map((item: SettlementAuditLineItem) => {
-      const isExcluded =
-        item.status === "EXCLUIDO_PREEXISTENCIA" ||
-        item.status === "RECHAZADO_PIEZA_INTACTA";
-      const tallerDetail = item.accion_cotizada
-        ? `${ACTION_LABELS[item.accion_cotizada]} · ${item.horas_chapa_cotizadas}h chapa · ${item.panos_pintura_cotizados} paños`
-        : "Sin ítem cotizado por taller";
-      const cesviDetail = isExcluded
-        ? item.nota
-        : `${item.accion_oficial ? ACTION_LABELS[item.accion_oficial] : "Baremo CESVI"} · ${item.horas_chapa_baremo}h chapa · ${item.panos_pintura_baremo} paños`;
-      return {
-        codigo_pieza: item.codigo_pieza,
-        display_name: item.display_name,
-        status: item.status,
-        tallerSummary: tallerDetail,
-        cesviSummary: cesviDetail,
-        cotizado_ars: item.cotizado_ars,
-        homologado_ars: item.homologado_ars,
-        numero_parte_oem: item.numero_parte_oem,
-        ajuste_manual_aplicado: item.ajuste_manual_aplicado,
-        horas_chapa_baremo: item.horas_chapa_baremo,
-        panos_pintura_baremo: item.panos_pintura_baremo,
-        costo_repuesto_oem_ars: item.costo_repuesto_oem_ars,
-        editable: !isExcluded,
-      };
-    });
+    return liveSettlement.desglose_auditoria.map(
+      (item: SettlementAuditLineItem) => {
+        const isExcluded =
+          item.status === "EXCLUIDO_PREEXISTENCIA" ||
+          item.status === "RECHAZADO_PIEZA_INTACTA";
+        const tallerDetail = item.accion_cotizada
+          ? `${ACTION_LABELS[item.accion_cotizada]} · ${item.horas_chapa_cotizadas}h chapa · ${item.panos_pintura_cotizados} paños`
+          : "Sin ítem cotizado por taller";
+        const cesviDetail = isExcluded
+          ? item.nota
+          : `${item.accion_oficial ? ACTION_LABELS[item.accion_oficial] : "Baremo CESVI"} · ${item.horas_chapa_baremo}h chapa · ${item.panos_pintura_baremo} paños`;
+        const det = detections.find((d) => d.codigo_pieza === item.codigo_pieza);
+        return {
+          codigo_pieza: item.codigo_pieza,
+          display_name: item.display_name,
+          status: item.status,
+          tallerSummary: tallerDetail,
+          cesviSummary: cesviDetail,
+          aiSeverityLabel: det ? SEVERITY_LABELS[det.severidad_fisica] : null,
+          dotColor: getDotColor(item.codigo_pieza),
+          cotizado_ars: item.cotizado_ars,
+          homologado_ars: item.homologado_ars,
+          numero_parte_oem: item.numero_parte_oem,
+          ajuste_manual_aplicado: item.ajuste_manual_aplicado,
+          horas_chapa_baremo: item.horas_chapa_baremo,
+          panos_pintura_baremo: item.panos_pintura_baremo,
+          costo_repuesto_oem_ars: item.costo_repuesto_oem_ars,
+          editable: !isExcluded,
+        };
+      },
+    );
   }
 
   const liq = claim.liquidacion_oficial;
@@ -116,7 +143,6 @@ function buildDisplayLines(
   }
 
   const budgetItems = claim.presupuestos[0]?.items ?? [];
-  const detections = claim.dictamenes_ia[0]?.detecciones ?? [];
 
   return liq.desglose_auditoria_json.map((raw) => {
     const pieceCode = String(
@@ -138,21 +164,20 @@ function buildDisplayLines(
         : PIECE_LABELS[pieceCode] ?? pieceCode;
 
     const tallerSummary = bItem
-      ? `Taller pide: ${bItem.descripcion_taller}`
-      : "Taller pide: Partida presupuestada";
+      ? bItem.descripcion_taller
+      : "Partida presupuestada por taller";
 
     let cesviSummary =
       typeof raw.nota === "string" && raw.nota
         ? raw.nota
-        : "Homologación determinística contra baremo CESVI";
+        : "Homologación contra baremo CESVI";
     if (!raw.nota) {
       if (status === "RECHAZADO_PIEZA_INTACTA") {
-        cesviSummary = "Análisis VLM: Pieza sin daño estructural ni óptico";
+        cesviSummary = "Pieza sin daño observable en evidencia fotográfica";
       } else if (status === "EXCLUIDO_PREEXISTENCIA") {
-        cesviSummary =
-          "Excluida: daño ya registrado en fotos de alta de póliza";
+        cesviSummary = "Excluida: daño ya registrado en inspección previa";
       } else if (det) {
-        cesviSummary = `Baremo CESVI: ${ACTION_LABELS[det.accion_tecnica_prescrita]} (homologado)`;
+        cesviSummary = `Baremo CESVI: ${ACTION_LABELS[det.accion_tecnica_prescrita]}`;
       }
     }
 
@@ -162,7 +187,11 @@ function buildDisplayLines(
       status,
       tallerSummary,
       cesviSummary,
-      cotizado_ars: String(raw.cotizado_ars ?? bItem?.subtotal_item_cotizado ?? "0.00"),
+      aiSeverityLabel: det ? SEVERITY_LABELS[det.severidad_fisica] : null,
+      dotColor: getDotColor(pieceCode),
+      cotizado_ars: String(
+        raw.cotizado_ars ?? bItem?.subtotal_item_cotizado ?? "0.00",
+      ),
       homologado_ars: String(raw.homologado_ars ?? "0.00"),
       numero_parte_oem:
         typeof raw.numero_parte_oem === "string" ? raw.numero_parte_oem : null,
@@ -188,7 +217,9 @@ export function CesviAuditPanel({
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
 
   const [adjustModalOpen, setAdjustModalOpen] = useState(false);
-  const [adjustPiece, setAdjustPiece] = useState<PieceCode>("PIEZA_GUARDABARROS_DEL_IZQ");
+  const [adjustPiece, setAdjustPiece] = useState<PieceCode>(
+    "PIEZA_GUARDABARROS_DEL_IZQ",
+  );
   const [adjustHours, setAdjustHours] = useState("4.00");
   const [adjustPanos, setAdjustPanos] = useState("1.00");
   const [adjustOem, setAdjustOem] = useState("0.00");
@@ -200,7 +231,9 @@ export function CesviAuditPanel({
     useState<SignOffDecision | null>(null);
   const [signOffMotivo, setSignOffMotivo] = useState("");
   const [signOffWorkshopCode, setSignOffWorkshopCode] = useState("TAL-CABA-01");
-  const [signOffLocalError, setSignOffLocalError] = useState<string | null>(null);
+  const [signOffLocalError, setSignOffLocalError] = useState<string | null>(
+    null,
+  );
 
   const adjustDialogRef = useRef<HTMLDialogElement | null>(null);
   const signOffDialogRef = useRef<HTMLDialogElement | null>(null);
@@ -301,9 +334,7 @@ export function CesviAuditPanel({
       const res = await calculateClaimSettlement(claim.id, {}, controller.signal);
       if (controllerRef.current === controller) {
         onSettlementUpdated(res.data);
-        setStatusFeedback(
-          "Liquidación determinística recalculada contra baremo oficial CESVI.",
-        );
+        setStatusFeedback("Liquidación recalculada contra baremo oficial CESVI.");
       }
     } catch (err) {
       if (controllerRef.current === controller) {
@@ -321,9 +352,10 @@ export function CesviAuditPanel({
     }
   };
 
-  const openAdjustModal = () => {
+  const openAdjustModalForPiece = (pieceOverride?: PieceCode) => {
+    const targetPiece = pieceOverride ?? selectedPieceCode;
     const defaultLine =
-      editableLines.find((l) => l.codigo_pieza === selectedPieceCode) ??
+      editableLines.find((l) => l.codigo_pieza === targetPiece) ??
       editableLines[0];
     if (defaultLine) {
       setAdjustPiece(defaultLine.codigo_pieza);
@@ -351,7 +383,7 @@ export function CesviAuditPanel({
     event.preventDefault();
     if (adjustMotivo.trim().length < 5) {
       setAdjustLocalError(
-        "Ingrese un motivo técnico de al menos 5 caracteres para el AuditLog.",
+        "Ingresá un motivo técnico de al menos 5 caracteres.",
       );
       return;
     }
@@ -383,9 +415,7 @@ export function CesviAuditPanel({
       if (controllerRef.current === controller) {
         onSettlementUpdated(res.data);
         setAdjustModalOpen(false);
-        setStatusFeedback(
-          `Ajuste manual auditado guardado en AuditLog (${res.data.audit_log_id?.slice(0, 8) ?? "OK"}).`,
-        );
+        setStatusFeedback("Ajuste manual registrado en el historial de auditoría.");
       }
     } catch (err) {
       if (controllerRef.current === controller) {
@@ -413,7 +443,7 @@ export function CesviAuditPanel({
       signOffMotivo.trim().length < 5
     ) {
       setSignOffLocalError(
-        "Debe informar un motivo de al menos 5 caracteres para rechazar el presupuesto.",
+        "Informá un motivo de al menos 5 caracteres para rechazar el presupuesto.",
       );
       return;
     }
@@ -443,7 +473,7 @@ export function CesviAuditPanel({
         onSettlementUpdated(res.data);
         setSignOffDialogDecision(null);
         setStatusFeedback(
-          `Sign-off ERP completado (${LIQUIDATION_STATUS_LABELS[res.data.estado_liquidacion]}).`,
+          `Resolución registrada (${LIQUIDATION_STATUS_LABELS[res.data.estado_liquidacion]}).`,
         );
       }
     } catch (err) {
@@ -451,7 +481,7 @@ export function CesviAuditPanel({
         setSignOffLocalError(
           err instanceof ApiClientError
             ? err.message
-            : "No se pudo completar el sign-off.",
+            : "No se pudo completar el cierre.",
         );
       }
     } finally {
@@ -469,20 +499,15 @@ export function CesviAuditPanel({
   return (
     <section
       aria-labelledby="cesvi-audit-heading"
-      className="rounded-xl border border-slate-800 bg-[#111827] p-4 space-y-4"
+      className="rounded-xl border border-slate-800 bg-[#111827] p-4 space-y-3.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2
-            id="cesvi-audit-heading"
-            className="text-xs font-semibold uppercase tracking-wider text-slate-200"
-          >
-            Auditoría Baremo CESVI vs Presupuesto Taller
-          </h2>
-          <p className="mt-0.5 text-[11px] text-sky-300">
-            Liquidación Determinística ACID (`Decimal` · Sin alucinación financiera IA)
-          </p>
-        </div>
+        <h2
+          id="cesvi-audit-heading"
+          className="text-xs font-semibold uppercase tracking-wider text-slate-200"
+        >
+          Auditoría CESVI
+        </h2>
 
         <div className="flex items-center gap-2">
           {isPeritoOrFraude ? (
@@ -490,10 +515,10 @@ export function CesviAuditPanel({
               type="button"
               disabled={!canCalculate}
               onClick={() => void handleCalculate()}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-medium text-sky-200 transition-colors hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 text-xs font-medium text-sky-200 transition-colors hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Calculator className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{liq ? "Recalcular Baremo" : "Calcular Baremo CESVI"}</span>
+              <span>{liq ? "Recalcular" : "Calcular Baremo"}</span>
             </button>
           ) : null}
 
@@ -501,7 +526,7 @@ export function CesviAuditPanel({
             <button
               type="button"
               onClick={() => controllerRef.current?.abort()}
-              className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1.5 text-xs font-medium text-rose-200"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 text-xs font-medium text-rose-200"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Cancelar</span>
@@ -519,46 +544,45 @@ export function CesviAuditPanel({
           role="status"
           className="flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-950/30 px-3 py-2 text-xs text-emerald-200"
         >
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+          <CheckCircle2
+            className="h-4 w-4 shrink-0 text-emerald-400"
+            aria-hidden="true"
+          />
           <span>{statusFeedback}</span>
         </div>
       ) : null}
 
-      {/* 3 KPIs superiores Wireframe 2 */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <article className="rounded-xl border border-slate-800 bg-[#0b1120] p-3.5">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-            Presupuesto Taller
-          </p>
+      {/* 3 KPIs compactos */}
+      <div className="grid grid-cols-3 gap-2.5">
+        <article className="rounded-xl border border-slate-800 bg-[#0b1120] p-3">
+          <p className="text-[11px] font-medium text-slate-400">Taller</p>
           <p
             data-testid="kpi-presupuesto-taller"
-            className="mt-1 text-xl font-bold tabular-nums text-white"
+            className="mt-0.5 text-base font-bold tabular-nums text-white sm:text-lg"
           >
             {liq
               ? formatArs(liq.total_presupuesto_taller, { decimals: 0 })
-              : formatArs(claim.presupuestos[0]?.total_presupuestado, { decimals: 0 })}
+              : formatArs(claim.presupuestos[0]?.total_presupuestado, {
+                  decimals: 0,
+                })}
           </p>
         </article>
 
-        <article className="rounded-xl border border-slate-800 bg-[#0b1120] p-3.5">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-            Baremo CESVI
-          </p>
+        <article className="rounded-xl border border-slate-800 bg-[#0b1120] p-3">
+          <p className="text-[11px] font-medium text-slate-400">Baremo CESVI</p>
           <p
             data-testid="kpi-baremo-cesvi"
-            className="mt-1 text-xl font-bold tabular-nums text-sky-300"
+            className="mt-0.5 text-base font-bold tabular-nums text-sky-300 sm:text-lg"
           >
             {liq ? formatArs(liq.total_baremo_cesvi, { decimals: 0 }) : "—"}
           </p>
         </article>
 
-        <article className="rounded-xl border border-rose-500/45 bg-rose-950/25 p-3.5">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-rose-300">
-            Sobreprecio Detectado
-          </p>
+        <article className="rounded-xl border border-rose-500/45 bg-rose-950/25 p-3">
+          <p className="text-[11px] font-medium text-rose-300">Sobreprecio</p>
           <p
             data-testid="kpi-sobreprecio"
-            className="mt-1 text-xl font-bold tabular-nums text-rose-300"
+            className="mt-0.5 text-base font-bold tabular-nums text-rose-300 sm:text-lg"
           >
             {liq
               ? `- ${formatArs(liq.ahorro_sobreprecio_detectado, { decimals: 0 }).replace("- ", "")} (${ahorroPct}%)`
@@ -567,96 +591,156 @@ export function CesviAuditPanel({
         </article>
       </div>
 
-      {/* Desglose pieza por pieza */}
-      <div className="space-y-2.5">
+      {/* Lista unificada de piezas (filas compactas expandibles, sincronizadas con el visor) */}
+      <div className="space-y-1.5">
         {displayLines.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-700 bg-[#0b1120] p-4 text-xs text-slate-400">
-            Presione <strong>Calcular Baremo CESVI</strong> para generar la auditoría línea por
-            línea contra el catálogo de mano de obra y repuestos OEM por VIN.
+            Presioná <strong>Calcular Baremo</strong> para generar la auditoría
+            pieza por pieza.
           </div>
         ) : (
           displayLines.map((line, index) => {
             const isSelected = selectedPieceCode === line.codigo_pieza;
+            const cotizadoNum = parseDecimalDisplay(line.cotizado_ars, 0);
+            const homologadoNum = parseDecimalDisplay(line.homologado_ars, 0);
+            const differs = Math.abs(cotizadoNum - homologadoNum) > 0.01;
+
             return (
               <div
                 key={`${line.codigo_pieza}-${index}`}
-                onClick={() =>
-                  onSelectPiece(isSelected ? null : line.codigo_pieza)
-                }
-                className={`cursor-pointer rounded-xl border p-3.5 transition-colors ${
+                className={`rounded-xl border transition-colors ${
                   isSelected
-                    ? "border-sky-400 bg-sky-950/25"
+                    ? "border-sky-500/60 bg-sky-950/20"
                     : "border-slate-800 bg-[#0b1120] hover:border-slate-700"
                 }`}
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-semibold text-white">
-                      Pieza {index + 1}: {line.display_name}
+                <button
+                  type="button"
+                  aria-expanded={isSelected}
+                  onClick={() =>
+                    onSelectPiece(isSelected ? null : line.codigo_pieza)
+                  }
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: line.dotColor }}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate text-xs font-semibold text-white">
+                      {line.display_name}
                     </span>
-                    {line.numero_parte_oem ? (
-                      <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                        OEM {line.numero_parte_oem}
-                      </span>
-                    ) : null}
+                    <span
+                      className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${getAuditBadgeClass(
+                        line.status,
+                      )}`}
+                    >
+                      {SHORT_AUDIT_STATUS[line.status]}
+                    </span>
                     {line.ajuste_manual_aplicado ? (
-                      <span className="rounded border border-sky-500/40 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
-                        Ajuste manual
+                      <span className="hidden rounded border border-sky-500/40 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300 sm:inline">
+                        Ajustada
                       </span>
                     ) : null}
                   </div>
 
-                  <span
-                    className={`rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase ${getAuditBadgeClass(
-                      line.status,
-                    )}`}
-                  >
-                    {AUDIT_STATUS_LABELS[line.status]}
-                  </span>
-                </div>
+                  <div className="flex shrink-0 items-center gap-2.5 font-mono text-xs tabular-nums">
+                    {differs ? (
+                      <span className="hidden text-[11px] text-slate-500 line-through sm:inline">
+                        {formatArs(line.cotizado_ars, { decimals: 0 })}
+                      </span>
+                    ) : null}
+                    <span className="font-semibold text-emerald-300">
+                      {formatArs(line.homologado_ars, { decimals: 0 })}
+                    </span>
+                    {isSelected ? (
+                      <ChevronDown
+                        className="h-3.5 w-3.5 text-sky-400"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <ChevronRight
+                        className="h-3.5 w-3.5 text-slate-500"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </div>
+                </button>
 
-                <div className="mt-2 space-y-1 text-xs">
-                  <div className="flex items-center justify-between gap-2 text-slate-300">
-                    <span className="truncate">• {line.tallerSummary}</span>
-                    <span className="shrink-0 font-mono font-medium tabular-nums text-slate-200">
-                      {formatArs(line.cotizado_ars)}
-                    </span>
+                {isSelected ? (
+                  <div className="border-t border-slate-800/80 px-3 py-2.5 text-xs space-y-1.5">
+                    {line.aiSeverityLabel ? (
+                      <p className="text-slate-400">
+                        Daño observado:{" "}
+                        <span className="text-slate-200">{line.aiSeverityLabel}</span>
+                      </p>
+                    ) : null}
+                    <div className="flex items-start justify-between gap-2 text-slate-300">
+                      <span>Taller: {line.tallerSummary}</span>
+                      <span className="shrink-0 font-mono tabular-nums text-slate-200">
+                        {formatArs(line.cotizado_ars)}
+                      </span>
+                    </div>
+                    <div className="flex items-start justify-between gap-2 text-emerald-300">
+                      <span>CESVI: {line.cesviSummary}</span>
+                      <span className="shrink-0 font-mono font-semibold tabular-nums">
+                        {formatArs(line.homologado_ars)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="text-[11px] text-slate-400">
+                        {line.horas_chapa_baremo}h chapa · {line.panos_pintura_baremo}{" "}
+                        paños
+                        {line.numero_parte_oem
+                          ? ` · Repuesto OEM ${line.numero_parte_oem}`
+                          : ""}
+                      </span>
+
+                      {canAdjust && line.editable ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openAdjustModalForPiece(line.codigo_pieza);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300 hover:text-sky-200"
+                        >
+                          <Edit3 className="h-3 w-3" aria-hidden="true" />
+                          <span>Ajustar esta pieza</span>
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2 text-emerald-300">
-                    <span className="truncate">• {line.cesviSummary}</span>
-                    <span className="shrink-0 font-mono font-semibold tabular-nums">
-                      {formatArs(line.homologado_ars)}
-                    </span>
-                  </div>
-                </div>
+                ) : null}
               </div>
             );
           })
         )}
       </div>
 
-      {/* Liquidación Final Homologada por Baremo */}
+      {/* Liquidación Final compacta */}
       {liq ? (
-        <div className="rounded-xl border border-sky-500/45 bg-sky-950/20 p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-xl border border-sky-500/40 bg-sky-950/20 p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-sky-300">
-              Liquidación Final Homologada por Baremo
+              Liquidación final
             </h3>
             <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
               {liqStatus ? LIQUIDATION_STATUS_LABELS[liqStatus] : "—"}
             </span>
           </div>
 
-          <dl className="space-y-1.5 text-xs">
+          <dl className="space-y-1 text-xs">
             <div className="flex items-center justify-between gap-2">
-              <dt className="text-slate-300">Total Homologado Baremo CESVI + VIN</dt>
+              <dt className="text-slate-300">Total homologado CESVI</dt>
               <dd className="font-mono font-medium tabular-nums text-slate-100">
                 {formatArs(liq.total_baremo_cesvi)}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-2">
               <dt className="text-rose-300">
-                Franquicia Póliza Deducible a cargo del Asegurado ({claim.poliza.tipo_franquicia})
+                Franquicia ({claim.poliza.tipo_franquicia})
               </dt>
               <dd className="font-mono font-medium tabular-nums text-rose-300">
                 - {formatArs(liq.monto_franquicia_aplicada)}
@@ -664,39 +748,34 @@ export function CesviAuditPanel({
             </div>
             <div className="flex items-center justify-between gap-2 border-t border-slate-700/80 pt-2">
               <dt className="text-sm font-bold text-white">
-                TOTAL A INDEMNIZAR NETO:
+                Neto a indemnizar
               </dt>
               <dd
                 data-testid="kpi-neto-indemnizar"
-                className="font-mono text-xl font-bold tabular-nums text-emerald-300"
+                className="font-mono text-lg font-bold tabular-nums text-emerald-300"
               >
                 {formatArs(liq.monto_a_indemnizar_neto)}
               </dd>
             </div>
           </dl>
 
-          {/* Barra visual Umbral Destrucción Total 80% */}
-          <div className="space-y-1.5 pt-1">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-slate-300">
-                Ratio Destrucción Total (Límite 80%):{" "}
-                <strong className="font-mono text-white">
+          <div className="space-y-1 pt-0.5">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-slate-400">
+                Ratio Destrucción Total (umbral 80%):{" "}
+                <strong className="font-mono text-slate-200">
                   {liq.ratio_destruccion_total_pct}%
-                </strong>{" "}
-                de {formatArs(liq.suma_asegurada_referencia, { decimals: 0 })}
+                </strong>
               </span>
               <span
-                className={`font-mono text-[11px] font-bold ${
+                className={`font-semibold ${
                   liq.es_destruccion_total ? "text-orange-300" : "text-emerald-300"
                 }`}
               >
-                {liq.es_destruccion_total
-                  ? "[DESTRUCCIÓN TOTAL ≥ 80% — EXC-07]"
-                  : "[DESESTIMADA - REPARABLE]"}
+                {liq.es_destruccion_total ? "Destrucción total" : "Reparable"}
               </span>
             </div>
-
-            <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-slate-900">
+            <div className="relative h-2 w-full overflow-hidden rounded-full bg-slate-900">
               <div
                 className={`h-full rounded-full ${
                   liq.es_destruccion_total ? "bg-orange-500" : "bg-sky-400"
@@ -704,7 +783,7 @@ export function CesviAuditPanel({
                 style={{ width: `${ratioBarWidth}%` }}
               />
               <span
-                title="Umbral legal Destrucción Total 80%"
+                title="Umbral 80%"
                 className="absolute top-0 h-full w-0.5 bg-amber-300"
                 style={{ left: "80%" }}
               />
@@ -716,57 +795,46 @@ export function CesviAuditPanel({
       {isBlockedByFraud ? (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-xl border border-rose-500/50 bg-rose-950/35 p-3.5 text-xs text-rose-100"
+          className="flex items-start gap-2.5 rounded-xl border border-rose-500/50 bg-rose-950/35 p-3 text-xs text-rose-100"
         >
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-          <div>
-            <p className="font-semibold text-rose-200">
-              Orden de pago bloqueada por alerta antifraude pgvector (Regla EXC-03)
-            </p>
-            <p className="mt-0.5 text-rose-200/85">
-              Solo un perfil <strong>GERENTE_ANTIFRAUDE</strong> puede rechazar formalmente el
-              expediente. La aprobación automática queda deshabilitada.
-            </p>
-          </div>
+          <ShieldAlert
+            className="mt-0.5 h-4 w-4 shrink-0 text-rose-400"
+            aria-hidden="true"
+          />
+          <span>
+            Orden de pago bloqueada por alerta de fraude. Solo{" "}
+            <strong>Gerencia Antifraude</strong> puede rechazar formalmente el
+            expediente.
+          </span>
         </div>
       ) : null}
 
-      {/* Trazabilidad post Sign-off */}
       {isFinalized && liq ? (
-        <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/20 p-3.5 text-xs text-emerald-100 space-y-1">
+        <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/20 p-3 text-xs text-emerald-100 space-y-1">
           <div className="flex items-center gap-2 font-semibold text-emerald-200">
             <FileCheck className="h-4 w-4" aria-hidden="true" />
             <span>
-              Resolución Oficial Inmutable (
+              Resolución oficial registrada (
               {liqStatus ? LIQUIDATION_STATUS_LABELS[liqStatus] : "Finalizada"})
             </span>
           </div>
           <p className="text-slate-300">
-            Fecha Sign-Off: {formatDateTimeAr(liq.aprobado_en)}
-            {liveSettlement?.audit_log_id
-              ? ` · AuditLog: ${liveSettlement.audit_log_id}`
-              : ""}
+            Fecha de cierre: {formatDateTimeAr(liq.aprobado_en)}
           </p>
-          {liveSettlement?.erp_payload_json &&
-          typeof liveSettlement.erp_payload_json.sha256_integrity === "string" ? (
-            <p className="font-mono text-[11px] text-emerald-300">
-              ERP SHA-256: {liveSettlement.erp_payload_json.sha256_integrity}
-            </p>
-          ) : null}
         </div>
       ) : null}
 
-      {/* Barra de acciones Human-in-the-Loop */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-800 pt-3">
+      {/* Botonera limpia de decisión */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             disabled={!canAdjust}
-            onClick={openAdjustModal}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-45"
+            onClick={() => openAdjustModalForPiece()}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Modificar Horas Manualmente</span>
+            <span>Ajustar horas</span>
           </button>
 
           <button
@@ -777,10 +845,10 @@ export function CesviAuditPanel({
               setSignOffLocalError(null);
               setSignOffDialogDecision("RECHAZAR");
             }}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-rose-500/45 bg-rose-500/15 px-3 py-2 text-xs font-medium text-rose-200 transition-colors hover:bg-rose-500/25 disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-rose-500/45 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-200 transition-colors hover:bg-rose-500/25 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Rechazar Presupuesto Taller</span>
+            <span>Rechazar</span>
           </button>
         </div>
 
@@ -792,7 +860,7 @@ export function CesviAuditPanel({
             setSignOffLocalError(null);
             setSignOffDialogDecision(approveDecision);
           }}
-          className={`inline-flex min-h-11 items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+          className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
             liq?.es_destruccion_total
               ? "bg-orange-500 text-slate-950 hover:bg-orange-400"
               : "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
@@ -805,13 +873,13 @@ export function CesviAuditPanel({
           )}
           <span>
             {liq?.es_destruccion_total
-              ? `CONFIRMAR DESTRUCCIÓN TOTAL (${formatArs(liq.monto_a_indemnizar_neto)})`
-              : `APROBAR Y EMITIR ORDEN DE REPARACIÓN (${formatArs(liq?.monto_a_indemnizar_neto)})`}
+              ? `Confirmar Destrucción Total (${formatArs(liq.monto_a_indemnizar_neto, { decimals: 0 })})`
+              : `Aprobar (${formatArs(liq?.monto_a_indemnizar_neto, { decimals: 0 })})`}
           </span>
         </button>
       </div>
 
-      {/* Modal Nativo <dialog>: Ajuste Manual Auditado (Modern Web Guidance) */}
+      {/* Modal Nativo <dialog>: Ajuste Manual Auditado */}
       <dialog
         ref={adjustDialogRef}
         aria-labelledby="adjust-dialog-title"
@@ -827,11 +895,10 @@ export function CesviAuditPanel({
                 id="adjust-dialog-title"
                 className="text-base font-semibold text-white"
               >
-                Ajuste Manual Auditado (Baremo CESVI)
+                Ajuste manual de baremo CESVI
               </h1>
               <p className="mt-0.5 text-xs text-slate-400">
-                Cada modificación queda registrada en <code>audit_logs</code> con motivo
-                obligatorio. Las piezas intactas o preexistentes están bloqueadas.
+                Cada modificación queda registrada en el historial de auditoría.
               </p>
             </div>
             <button
@@ -858,7 +925,7 @@ export function CesviAuditPanel({
               htmlFor="adjust-piece-select"
               className="mb-1 block text-xs font-medium text-slate-300"
             >
-              Pieza habilitada para ajuste
+              Pieza a ajustar
             </label>
             <select
               id="adjust-piece-select"
@@ -870,7 +937,7 @@ export function CesviAuditPanel({
             >
               {editableLines.map((line) => (
                 <option key={line.codigo_pieza} value={line.codigo_pieza}>
-                  {line.display_name} ({AUDIT_STATUS_LABELS[line.status]})
+                  {line.display_name} ({SHORT_AUDIT_STATUS[line.status]})
                 </option>
               ))}
             </select>
@@ -938,7 +1005,7 @@ export function CesviAuditPanel({
               checked={adjustExclude}
               onChange={(e) => setAdjustExclude(e.target.checked)}
             />
-            <span>Excluir esta pieza de la liquidación oficial ($0,00)</span>
+            <span>Excluir esta pieza de la liquidación ($ 0,00)</span>
           </label>
 
           <div>
@@ -946,7 +1013,7 @@ export function CesviAuditPanel({
               htmlFor="adjust-motivo"
               className="mb-1 block text-xs font-medium text-slate-300"
             >
-              Motivo técnico del ajuste (mín. 5 caracteres)
+              Motivo técnico (mín. 5 caracteres)
             </label>
             <textarea
               id="adjust-motivo"
@@ -974,13 +1041,13 @@ export function CesviAuditPanel({
               disabled={isBusy}
               className="rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
             >
-              {isBusy ? "Guardando…" : "Guardar Ajuste Auditado"}
+              {isBusy ? "Guardando…" : "Guardar ajuste"}
             </button>
           </div>
         </form>
       </dialog>
 
-      {/* Modal Nativo <dialog>: Confirmación Sign-Off Human-in-the-Loop */}
+      {/* Modal Nativo <dialog>: Confirmación de Cierre */}
       <dialog
         ref={signOffDialogRef}
         aria-labelledby="signoff-dialog-title"
@@ -1002,10 +1069,10 @@ export function CesviAuditPanel({
                 className="text-base font-semibold text-white"
               >
                 {signOffDialogDecision === "RECHAZAR"
-                  ? "Confirmar Rechazo de Presupuesto"
+                  ? "Confirmar rechazo de presupuesto"
                   : signOffDialogDecision === "CONFIRMAR_DESTRUCCION_TOTAL"
-                    ? "Confirmar Destrucción Total (Art. 80%)"
-                    : "Aprobar y Emitir Orden de Reparación"}
+                    ? "Confirmar Destrucción Total (≥ 80%)"
+                    : "Aprobar orden de reparación"}
               </h1>
             </div>
             <button
@@ -1020,10 +1087,10 @@ export function CesviAuditPanel({
 
           <p className="text-xs text-slate-300">
             {signOffDialogDecision === "RECHAZAR"
-              ? `Se cerrará la liquidación del siniestro ${claim.numero_siniestro} como RECHAZADA generando trazabilidad inmutable en AuditLog.`
-              : `Se emitirá el payload ERP firmado con SHA-256 para ${claim.numero_siniestro} por un neto oficial de ${formatArs(
+              ? `Se cerrará la liquidación del siniestro ${claim.numero_siniestro} como rechazada y quedará registrada en el historial de auditoría.`
+              : `Se emitirá la orden oficial de liquidación para ${claim.numero_siniestro} por un neto de ${formatArs(
                   liq?.monto_a_indemnizar_neto,
-                )}. Esta acción es irreversible.`}
+                )}. Esta acción es definitiva.`}
           </p>
 
           {signOffLocalError ? (
@@ -1060,7 +1127,7 @@ export function CesviAuditPanel({
             >
               {signOffDialogDecision === "RECHAZAR"
                 ? "Motivo de rechazo (obligatorio, mín. 5 caracteres)"
-                : "Observaciones de cierre pericial (opcional)"}
+                : "Observaciones de cierre (opcional)"}
             </label>
             <textarea
               id="signoff-motivo"
@@ -1071,8 +1138,8 @@ export function CesviAuditPanel({
               onChange={(e) => setSignOffMotivo(e.target.value)}
               placeholder={
                 signOffDialogDecision === "RECHAZAR"
-                  ? "Indique causa formal de rechazo…"
-                  : "Notas para archivo de liquidación…"
+                  ? "Indicá la causa de rechazo…"
+                  : "Notas de cierre…"
               }
               className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-3 py-2 text-sm text-slate-100"
             />
@@ -1099,8 +1166,8 @@ export function CesviAuditPanel({
               {isBusy
                 ? "Registrando…"
                 : signOffDialogDecision === "RECHAZAR"
-                  ? "Confirmar Rechazo"
-                  : "Confirmar Sign-Off ERP"}
+                  ? "Confirmar rechazo"
+                  : "Confirmar aprobación"}
             </button>
           </div>
         </form>

@@ -112,11 +112,7 @@ function AuthenticatedWorkspace() {
   return (
     <AppShell
       connectionPhase={connectionPhase}
-      httpStatus={probe?.httpStatus ?? (error?.status || null)}
-      latencyMs={probe?.latencyMs ?? null}
-      llmBackend={health?.llm_backend ?? null}
       isLoading={isLoading}
-      onRefresh={() => void runHealthProbe()}
       onCancel={handleCancelProbe}
       activeView={activeView}
       onNavigate={setActiveView}
@@ -157,6 +153,7 @@ function AuthenticatedWorkspace() {
           probe={probe}
           error={error}
           connectionPhase={connectionPhase}
+          isLoading={isLoading}
           onRetry={() => void runHealthProbe()}
         />
       )}

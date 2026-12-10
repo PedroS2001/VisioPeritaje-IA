@@ -19,9 +19,9 @@ import type { HealthProbeResult, UserRole } from "../types/domain";
 interface DemoAccountCard {
   rol: UserRole;
   title: string;
+  shortRole: string;
   email: string;
   password: string;
-  scope: string;
   badgeClass: string;
   icon: typeof FileSearch;
 }
@@ -30,27 +30,27 @@ const DEMO_ACCOUNTS: DemoAccountCard[] = [
   {
     rol: "PERITO_AUDITOR",
     title: "Perito Auditor Senior",
+    shortRole: "Perito",
     email: "perito@visioperitaje.ar",
     password: "Perito2026!",
-    scope: "Consola Perito WF2, Baremo CESVI, Sign-off ERP y Dashboard FinOps.",
     badgeClass: "border-sky-500/40 bg-sky-500/15 text-sky-300",
     icon: FileSearch,
   },
   {
     rol: "TALLER",
     title: "Taller Homologado Central",
+    shortRole: "Taller",
     email: "taller@redhomologada.ar",
     password: "Taller2026!",
-    scope: "Asistente Móvil WF1, Compresión WebP 1024×1024 y Presupuestos.",
     badgeClass: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
     icon: Camera,
   },
   {
     rol: "GERENTE_ANTIFRAUDE",
     title: "Gerencia Antifraude",
+    shortRole: "Antifraude",
     email: "fraude@visioperitaje.ar",
     password: "Fraude2026!",
-    scope: "Bloqueos pgvector EXC-03, Auditoría EXIF/ELA y Telemetría FinOps.",
     badgeClass: "border-amber-500/40 bg-amber-500/15 text-amber-300",
     icon: ShieldAlert,
   },
@@ -79,7 +79,11 @@ export function LoginPage({
   const controllerRef = useRef<AbortController | null>(null);
 
   const performLogin = useCallback(
-    async (targetEmail: string, targetPassword: string, demoRole: UserRole | null) => {
+    async (
+      targetEmail: string,
+      targetPassword: string,
+      demoRole: UserRole | null,
+    ) => {
       controllerRef.current?.abort();
       const controller = new AbortController();
       controllerRef.current = controller;
@@ -136,18 +140,18 @@ export function LoginPage({
 
   return (
     <div className="flex min-h-screen flex-col justify-between bg-[#0b1120] px-4 py-8 text-slate-100 sm:px-6">
-      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center gap-6">
+      <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center gap-6">
         <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-sky-500/35 bg-sky-500/15 text-sky-400">
-              <ShieldCheck className="h-6 w-6" aria-hidden="true" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-sky-500/35 bg-sky-500/15 text-sky-400">
+              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <h1 className="text-xl font-semibold tracking-tight text-white sm:text-2xl">
-                VisioPeritaje IA · AutoClaim Vision AR
+              <h1 className="text-xl font-semibold tracking-tight text-white">
+                VisioPeritaje IA
               </h1>
               <p className="text-xs text-slate-400 sm:text-sm">
-                Peritaje Vehicular por Visión Artificial y Liquidación Determinística CESVI
+                Peritaje vehicular y liquidación CESVI
               </p>
             </div>
           </div>
@@ -156,7 +160,7 @@ export function LoginPage({
             type="button"
             onClick={onRefreshHealth}
             disabled={isHealthLoading}
-            className={`inline-flex min-h-9 items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+            className={`inline-flex min-h-8 items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
               isHealthy
                 ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
                 : healthError
@@ -176,10 +180,10 @@ export function LoginPage({
             />
             <span>
               {isHealthy
-                ? `API Activa · VLM ${health?.llm_backend ?? "mock"}`
+                ? "Sistema operativo"
                 : healthError
-                  ? "API Sin Conexión (Reverificar)"
-                  : "Verificando API…"}
+                  ? "Sin conexión"
+                  : "Verificando…"}
             </span>
           </button>
         </div>
@@ -190,18 +194,13 @@ export function LoginPage({
             className="rounded-2xl border border-slate-800 bg-[#111827] p-6 shadow-2xl lg:col-span-6"
           >
             <div className="mb-5 flex items-center justify-between gap-2">
-              <div>
-                <h2
-                  id="login-heading"
-                  className="text-lg font-semibold text-slate-100"
-                >
-                  Ingreso Seguro JWT Multi-Tenant
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-400">
-                  Aislamiento PostgreSQL RLS y control RBAC por perfil operativo
-                </p>
-              </div>
-              <Lock className="h-5 w-5 shrink-0 text-sky-400" aria-hidden="true" />
+              <h2
+                id="login-heading"
+                className="text-lg font-semibold text-slate-100"
+              >
+                Iniciar sesión
+              </h2>
+              <Lock className="h-4 w-4 shrink-0 text-sky-400" aria-hidden="true" />
             </div>
 
             {error ? (
@@ -281,8 +280,8 @@ export function LoginPage({
                 >
                   <span>
                     {isSubmitting && !activeDemoRole
-                      ? "Autenticando…"
-                      : "Ingresar a la Plataforma"}
+                      ? "Ingresando…"
+                      : "Ingresar"}
                   </span>
                 </button>
 
@@ -298,17 +297,6 @@ export function LoginPage({
                 ) : null}
               </div>
             </form>
-
-            <div className="mt-5 rounded-xl border border-slate-800 bg-[#0b1120] p-3.5 text-xs text-slate-400">
-              <p className="font-medium text-slate-300">
-                Garantías de Arquitectura Activas
-              </p>
-              <ul className="mt-1.5 space-y-1">
-                <li>• Frontera IA sin montos vs. Baremo CESVI ACID (`Decimal`).</li>
-                <li>• Barrera forense CPU (Laplaciano &gt; 100) a costo USD 0.</li>
-                <li>• Autenticación Bearer JWT + Argon2id + RLS por tenant.</li>
-              </ul>
-            </div>
           </section>
 
           <section
@@ -321,16 +309,16 @@ export function LoginPage({
                   id="demo-roles-heading"
                   className="text-lg font-semibold text-slate-100"
                 >
-                  Accesos Rápidos Demo (1 clic)
+                  Acceso rápido demo
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-400">
-                  Credenciales reales del entorno seedeado para evaluación por rol RBAC
+                  Seleccioná un perfil para probar la plataforma
                 </p>
               </div>
-              <Sparkles className="h-5 w-5 shrink-0 text-sky-400" aria-hidden="true" />
+              <Sparkles className="h-4 w-4 shrink-0 text-sky-400" aria-hidden="true" />
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {DEMO_ACCOUNTS.map((account) => {
                 const Icon = account.icon;
                 const isThisLoading =
@@ -342,26 +330,25 @@ export function LoginPage({
                     disabled={isSubmitting}
                     data-testid={`demo-login-${account.rol}`}
                     onClick={() => handleDemoLogin(account)}
-                    className="group flex w-full items-start gap-3 rounded-xl border border-slate-800 bg-[#0b1120] p-4 text-left transition-colors hover:border-sky-500/45 hover:bg-slate-900/90 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="group flex w-full items-center gap-3 rounded-xl border border-slate-800 bg-[#0b1120] px-4 py-3.5 text-left transition-colors hover:border-sky-500/45 hover:bg-slate-900/90 disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-sky-400 group-hover:border-sky-500/40">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-sky-400 group-hover:border-sky-500/40">
                       <Icon className="h-4 w-4" aria-hidden="true" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-sm font-semibold text-slate-100">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-sm font-semibold text-slate-100">
                           {account.title}
                         </span>
                         <span
-                          className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${account.badgeClass}`}
+                          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${account.badgeClass}`}
                         >
-                          {isThisLoading ? "Ingresando…" : account.rol}
+                          {isThisLoading ? "Ingresando…" : account.shortRole}
                         </span>
                       </div>
-                      <p className="mt-1 font-mono text-xs text-sky-300">
+                      <p className="mt-0.5 truncate font-mono text-xs text-sky-300">
                         {account.email}
                       </p>
-                      <p className="mt-1 text-xs text-slate-400">{account.scope}</p>
                     </div>
                   </button>
                 );
@@ -371,8 +358,8 @@ export function LoginPage({
         </div>
       </div>
 
-      <footer className="mx-auto mt-8 w-full max-w-5xl border-t border-slate-800/80 pt-4 text-center text-xs text-slate-500">
-        VisioPeritaje IA · Art. 56 Ley 17.418 · Privacidad Ley 25.326 · Entorno Enterprise Dark
+      <footer className="mx-auto mt-8 w-full max-w-4xl border-t border-slate-800/80 pt-4 text-center text-xs text-slate-500">
+        VisioPeritaje IA · Gestión de Siniestros Automotor
       </footer>
     </div>
   );

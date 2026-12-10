@@ -5,18 +5,15 @@ import {
   CheckCircle2,
   RotateCcw,
   Sparkles,
-  Sun,
   Trash2,
   Upload,
 } from "lucide-react";
 
 import { formatBytes, type AnguloFoto } from "../types/domain";
 import {
-  BRIGHTNESS_THRESHOLD,
   compressAndValidateImage,
   createDemoBlurryPhotoFile,
   createDemoSharpPhotoFile,
-  LAPLACIAN_THRESHOLD,
   type CompressedImageResult,
 } from "../utils/imageCompressor";
 import { VehicleSilhouetteOverlay } from "./VehicleSilhouetteOverlay";
@@ -34,42 +31,42 @@ export const CAPTURE_STEPS: CaptureStepDefinition[] = [
   {
     stepNumber: 1,
     angulo: "FRONTAL",
-    shortLabel: "Foto 1: Frontal",
-    title: "Frente, Paragolpes y Ópticas",
-    distanceHint: "Distancia: 2.5 m",
-    alignmentHint: "Alinee el paragolpes delantero y ambas ópticas dentro del marco.",
+    shortLabel: "Frontal",
+    title: "Frente y ópticas",
+    distanceHint: "~2,5 m",
+    alignmentHint: "Alineá el paragolpes delantero y ambas ópticas dentro del marco.",
   },
   {
     stepNumber: 2,
     angulo: "LATERAL_IZQ",
-    shortLabel: "Foto 2: Lat. Izq",
-    title: "Lateral Delantero Izq.",
-    distanceHint: "Distancia: 2.5 m",
-    alignmentHint: "Encuadre guardabarros, puerta delantera e izquierda completa.",
+    shortLabel: "Lat. Izq",
+    title: "Lateral izquierdo",
+    distanceHint: "~2,5 m",
+    alignmentHint: "Encuadrá guardabarros y puertas del lateral izquierdo.",
   },
   {
     stepNumber: 3,
     angulo: "LATERAL_DER",
-    shortLabel: "Foto 3: Lat. Der",
-    title: "Lateral Derecho / Tras.",
-    distanceHint: "Distancia: 2.5 m",
-    alignmentHint: "Encuadre el lateral derecho para descarte de daños cruzados.",
+    shortLabel: "Lat. Der",
+    title: "Lateral derecho",
+    distanceHint: "~2,5 m",
+    alignmentHint: "Encuadrá el lateral derecho completo para descarte cruzado.",
   },
   {
     stepNumber: 4,
     angulo: "DETALLE_DANO",
-    shortLabel: "Foto 4: Detalle",
-    title: "Detalle del Daño (50 cm)",
-    distanceHint: "Distancia: 0.5 m",
-    alignmentHint: "Enfoque perpendicular sobre la abolladura o nervio afectado.",
+    shortLabel: "Detalle",
+    title: "Detalle del daño",
+    distanceHint: "~0,5 m",
+    alignmentHint: "Enfocá de frente la zona afectada o nervio de chapa.",
   },
   {
     stepNumber: 5,
     angulo: "TABLERO_KM",
-    shortLabel: "Foto 5: Tablero",
-    title: "Tablero Km / Documentación",
-    distanceHint: "Distancia: 0.4 m",
-    alignmentHint: "Capture odómetro legible y sin reflejos sobre el cristal.",
+    shortLabel: "Tablero",
+    title: "Tablero y kilometraje",
+    distanceHint: "~0,4 m",
+    alignmentHint: "Capturá el odómetro legible sin reflejos sobre el cristal.",
   },
 ];
 
@@ -106,12 +103,8 @@ export function GuidedCamera({
   const validCount = CAPTURE_STEPS.filter(
     (s) => capturedByAngle[s.angulo]?.edgePassed,
   ).length;
-  const totalCapturedCount = CAPTURE_STEPS.filter(
-    (s) => Boolean(capturedByAngle[s.angulo]),
-  ).length;
-  const progressPercent = Math.max(
-    Math.round(((activeIndex + 1) / CAPTURE_STEPS.length) * 100),
-    Math.round((totalCapturedCount / CAPTURE_STEPS.length) * 100),
+  const progressPercent = Math.round(
+    ((activeIndex + 1) / CAPTURE_STEPS.length) * 100,
   );
 
   const processSelectedFile = async (file: File) => {
@@ -172,51 +165,21 @@ export function GuidedCamera({
     }
   };
 
-  const sharpnessLabel = currentCapture
-    ? currentCapture.isSharpOk
-      ? `Enfocado (${currentCapture.laplacianVariance})`
-      : `Borrosa (${currentCapture.laplacianVariance} ≤ ${LAPLACIAN_THRESHOLD})`
-    : "Enfocado (Lapl. > 100)";
-
-  const brightnessLabel = currentCapture
-    ? currentCapture.isBrightnessOk
-      ? `Luz: ${currentCapture.meanBrightness} (Óptima)`
-      : `Luz baja: ${currentCapture.meanBrightness}`
-    : "Luz: 185 lux (Óptima)";
-
   return (
     <section
       aria-labelledby="guided-camera-heading"
-      className="mx-auto w-full max-w-md rounded-[1.5rem] border border-slate-700/80 bg-[#0d1526] p-4 shadow-2xl"
+      className="mx-auto w-full max-w-md rounded-2xl border border-slate-800 bg-[#0d1526] p-4 shadow-xl space-y-3.5"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
-        <div>
-          <p
-            id="guided-camera-heading"
-            className="text-sm font-semibold text-white"
-          >
-            VisioPeritaje Móvil
-          </p>
-          <p className="text-[11px] text-slate-400">
-            Asistente Guiado · Compresión WebP 1024×1024
-          </p>
-        </div>
-        <span className="rounded-md border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 font-mono text-xs font-semibold text-sky-300">
-          {claimLabel}
-        </span>
-      </div>
-
-      <div className="mt-3 space-y-1.5">
-        <div className="flex items-center justify-between text-xs">
-          <span className="font-semibold text-sky-300">
-            PASO {currentStep.stepNumber} DE {CAPTURE_STEPS.length}:{" "}
-            <span className="text-slate-100">{currentStep.title}</span>
-          </span>
-          <span className="tabular-nums text-slate-400">
-            {progressPercent}% Completado
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <h2 id="guided-camera-heading" className="font-semibold text-white">
+            Paso {currentStep.stepNumber}/5 · {currentStep.title}
+          </h2>
+          <span className="font-mono text-[11px] font-medium text-sky-300">
+            {claimLabel} · {validCount}/5 listas
           </span>
         </div>
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+        <div className="h-1 w-full overflow-hidden rounded-full bg-slate-800">
           <div
             className="h-full rounded-full bg-sky-400 transition-all"
             style={{ width: `${progressPercent}%` }}
@@ -224,150 +187,76 @@ export function GuidedCamera({
         </div>
       </div>
 
-      <div className="relative mt-4 rounded-2xl border-2 border-dashed border-sky-500/50 bg-[#080e1c] p-3">
-        <div className="mb-2 flex items-center justify-center">
-          <span className="rounded-full bg-sky-500 px-3 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-950">
-            Silueta guía en pantalla (Alinear vehículo)
-          </span>
-        </div>
-
-        <div className="mb-3 flex flex-wrap gap-1.5 text-[11px]">
-          <span
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 ${
-              currentCapture && !currentCapture.isBrightnessOk
-                ? "border-amber-500/45 bg-amber-950/50 text-amber-200"
-                : "border-emerald-500/40 bg-emerald-950/40 text-emerald-300"
-            }`}
-          >
-            <Sun className="h-3 w-3" aria-hidden="true" />
-            <span>{brightnessLabel}</span>
-          </span>
-
-          <span className="rounded-md border border-emerald-500/40 bg-emerald-950/40 px-2 py-0.5 text-emerald-300">
-            ✓ {currentStep.distanceHint}
-          </span>
-
-          <span
-            className={`rounded-md border px-2 py-0.5 ${
-              currentCapture && !currentCapture.isSharpOk
-                ? "border-rose-500/45 bg-rose-950/50 text-rose-200"
-                : "border-sky-500/40 bg-sky-950/40 text-sky-200"
-            }`}
-          >
-            {sharpnessLabel}
-          </span>
-        </div>
-
+      <div className="space-y-2">
         <div
-          className={`flex min-h-[190px] items-center justify-center overflow-hidden rounded-xl border border-slate-800/80 ${
+          className={`flex min-h-[210px] items-center justify-center overflow-hidden rounded-xl border border-slate-800 ${
             currentCapture ? "bg-[#0b1120] p-2" : "bg-black p-0"
           }`}
         >
           {currentCapture ? (
-            <div className="relative w-full">
-              <img
-                src={currentCapture.previewUrl}
-                alt={`Vista previa WebP ${currentStep.title}`}
-                className="mx-auto max-h-52 w-full rounded-lg object-contain"
-              />
-              <span className="absolute bottom-2 right-2 rounded bg-slate-950/85 px-2 py-0.5 font-mono text-[10px] text-sky-300">
-                1024×1024 WebP · {formatBytes(currentCapture.compressedBytes)}
-              </span>
-            </div>
+            <img
+              src={currentCapture.previewUrl}
+              alt={`Vista previa ${currentStep.title}`}
+              className="mx-auto max-h-56 w-full rounded-lg object-contain"
+            />
           ) : (
             <VehicleSilhouetteOverlay angulo={currentStep.angulo} />
           )}
         </div>
 
         {!currentCapture ? (
-          <p className="mt-2 text-center text-[11px] text-slate-400">
-            {currentStep.alignmentHint}
+          <p className="text-center text-xs text-slate-400">
+            {currentStep.alignmentHint} ({currentStep.distanceHint})
           </p>
         ) : null}
+      </div>
 
+      {currentCapture ? (
         <div
           data-testid="edge-validation-card"
-          className={`mt-3 rounded-xl border p-3 text-xs ${
-            !currentCapture
-              ? "border-slate-700 bg-[#0b1120] text-slate-300"
-              : currentCapture.edgePassed
-                ? "border-emerald-500/45 bg-emerald-950/25 text-emerald-100"
-                : "border-rose-500/50 bg-rose-950/35 text-rose-100"
+          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-xs ${
+            currentCapture.edgePassed
+              ? "border-emerald-500/45 bg-emerald-950/25 text-emerald-200"
+              : "border-rose-500/50 bg-rose-950/35 text-rose-100"
           }`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 font-bold uppercase tracking-wide">
-              {!currentCapture ? (
-                <>
-                  <Sparkles className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
-                  <span>Validación Edge en Dispositivo</span>
-                </>
-              ) : currentCapture.edgePassed ? (
-                <>
-                  <CheckCircle2
-                    className="h-4 w-4 text-emerald-400"
-                    aria-hidden="true"
-                  />
-                  <span className="text-emerald-300">
-                    Validación Edge · Filtro Local Aprobado
-                  </span>
-                </>
-              ) : (
-                <>
-                  <AlertTriangle
-                    className="h-4 w-4 text-rose-400"
-                    aria-hidden="true"
-                  />
-                  <span className="text-rose-300">
-                    Foto Rechazada en Borde — Recapturar
-                  </span>
-                </>
-              )}
-            </span>
-
-            {currentCapture ? (
-              <span className="rounded bg-slate-900 px-2 py-0.5 font-mono text-[11px] text-sky-300">
-                -{currentCapture.savingsPercent}% peso
+          {currentCapture.edgePassed ? (
+            <>
+              <span className="flex items-center gap-2 font-medium">
+                <CheckCircle2
+                  className="h-4 w-4 shrink-0 text-emerald-400"
+                  aria-hidden="true"
+                />
+                <span>
+                  Foto lista · {formatBytes(currentCapture.originalBytes)} →{" "}
+                  {formatBytes(currentCapture.compressedBytes)} (-
+                  {currentCapture.savingsPercent}%)
+                </span>
               </span>
-            ) : null}
-          </div>
-
-          {currentCapture ? (
-            <div className="mt-2 grid grid-cols-2 gap-2 text-[11px]">
-              <div>
-                <p className="text-slate-400">Nitidez / Brillo</p>
-                <p className="font-mono font-semibold">
-                  Lapl. {currentCapture.laplacianVariance} / {LAPLACIAN_THRESHOLD} ·
-                  Luz {currentCapture.meanBrightness} / {BRIGHTNESS_THRESHOLD}
-                </p>
-              </div>
-              <div>
-                <p className="text-slate-400">Compresión WebP Cliente</p>
-                <p className="font-mono font-semibold text-sky-300">
-                  {formatBytes(currentCapture.originalBytes)} →{" "}
-                  {formatBytes(currentCapture.compressedBytes)}
-                </p>
-              </div>
-              {currentCapture.warnings.length > 0 ? (
-                <div className="col-span-2 rounded-lg border border-rose-500/35 bg-rose-950/50 p-2 text-rose-200">
-                  {currentCapture.warnings.map((w) => (
-                    <p key={w}>• {w}</p>
-                  ))}
-                </div>
-              ) : null}
-            </div>
+            </>
           ) : (
-            <p className="mt-1.5 text-[11px] text-slate-400">
-              Pre-escala a 1024×1024 WebP en navegador y verifica nitidez antes de consumir ancho de banda.
-            </p>
+            <div className="flex items-start gap-2">
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0 text-rose-400"
+                aria-hidden="true"
+              />
+              <div>
+                <p className="font-semibold text-rose-200">
+                  Foto borrosa o muy oscura — volvé a sacarla con mejor luz.
+                </p>
+                <p className="mt-0.5 text-[11px] text-rose-200/80">
+                  Mantené firme el teléfono y enfocá el daño antes de capturar.
+                </p>
+              </div>
+            </div>
           )}
         </div>
-      </div>
+      ) : null}
 
       {localError ? (
         <p
           role="alert"
-          className="mt-3 rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-2 text-xs text-rose-200"
+          className="rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-2 text-xs text-rose-200"
         >
           {localError}
         </p>
@@ -384,50 +273,26 @@ export function GuidedCamera({
         className="visually-hidden"
       />
 
-      <div className="mt-4 flex flex-col items-center gap-3">
-        <div className="flex w-full items-center justify-center gap-3">
-          <button
-            type="button"
-            disabled={disabled || isProcessing}
-            onClick={() => fileInputRef.current?.click()}
-            aria-label={`Capturar o seleccionar archivo para ${currentStep.title}`}
-            className="flex h-16 w-16 items-center justify-center rounded-full border-4 border-sky-400 bg-white text-slate-950 shadow-[0_0_24px_rgba(56,189,248,0.45)] transition-transform hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Camera className="h-7 w-7" aria-hidden="true" />
-          </button>
-        </div>
+      <div className="flex flex-col items-center gap-3 pt-1">
+        <button
+          type="button"
+          disabled={disabled || isProcessing}
+          onClick={() => fileInputRef.current?.click()}
+          aria-label={`Capturar o seleccionar archivo para ${currentStep.title}`}
+          className="flex h-14 w-14 items-center justify-center rounded-full border-4 border-sky-400 bg-white text-slate-950 shadow-[0_0_20px_rgba(56,189,248,0.35)] transition-transform hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <Camera className="h-6 w-6" aria-hidden="true" />
+        </button>
 
-        <div className="flex w-full flex-wrap items-center justify-center gap-2">
+        <div className="flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"
             disabled={disabled || isProcessing}
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-700 disabled:opacity-50"
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1 text-xs font-medium text-slate-100 hover:bg-slate-700 disabled:opacity-50"
           >
             <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{currentCapture ? "Reemplazar foto" : "Subir archivo"}</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={disabled || isProcessing}
-            onClick={() => void handleGenerateDemoSharp()}
-            data-testid="demo-sharp-photo-btn"
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-medium text-sky-200 hover:bg-sky-500/25 disabled:opacity-50"
-          >
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Foto nítida demo</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={disabled || isProcessing}
-            onClick={() => void handleGenerateDemoBlurry()}
-            data-testid="demo-blurry-photo-btn"
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Probar foto borrosa</span>
+            <span>{currentCapture ? "Reemplazar" : "Subir archivo"}</span>
           </button>
 
           {currentCapture ? (
@@ -435,7 +300,7 @@ export function GuidedCamera({
               type="button"
               disabled={disabled || isProcessing}
               onClick={() => onRemovePhoto(currentStep.angulo)}
-              className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/25"
+              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-xs font-medium text-rose-200 hover:bg-rose-500/25"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Quitar</span>
@@ -444,40 +309,25 @@ export function GuidedCamera({
         </div>
       </div>
 
-      {currentCapture && !currentCapture.edgePassed ? (
-        <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-lg border border-amber-500/35 bg-amber-950/25 p-2.5 text-[11px] text-amber-200">
-          <input
-            type="checkbox"
-            checked={allowBypassEdgeBlock}
-            onChange={(e) => onToggleBypassEdgeBlock(e.target.checked)}
-            className="mt-0.5"
-          />
-          <span>
-            Modo auditoría: permitir enviar esta foto rechazada al servidor para verificar la barrera
-            forense <strong>HTTP 422</strong> de OpenCV (costo IA USD 0).
-          </span>
-        </label>
-      ) : null}
-
       <div
         aria-label="Pasos de captura guiada"
-        className="mt-4 grid grid-cols-5 gap-1.5"
+        className="grid grid-cols-5 gap-1"
       >
         {CAPTURE_STEPS.map((step, idx) => {
           const cap = capturedByAngle[step.angulo];
           const isCurrent = idx === activeIndex;
           let style = "border-slate-800 bg-[#0b1120] text-slate-400";
-          let statusLine = "○ Pendiente";
+          let statusIcon = "○";
 
           if (cap?.edgePassed) {
             style = "border-emerald-500/50 bg-emerald-950/35 text-emerald-300";
-            statusLine = "✓ Capturada";
+            statusIcon = "✓";
           } else if (cap && !cap.edgePassed) {
             style = "border-rose-500/55 bg-rose-950/40 text-rose-300";
-            statusLine = "! Revisar";
+            statusIcon = "!";
           } else if (isCurrent) {
             style = "border-sky-400 bg-sky-500/15 text-sky-200";
-            statusLine = "• En curso";
+            statusIcon = "•";
           }
 
           return (
@@ -485,22 +335,63 @@ export function GuidedCamera({
               key={step.angulo}
               type="button"
               onClick={() => setActiveIndex(idx)}
-              className={`rounded-lg border px-1.5 py-2 text-center text-[10px] leading-tight transition-colors ${style} ${
+              className={`rounded-lg border px-1 py-1.5 text-center text-[11px] leading-tight transition-colors ${style} ${
                 isCurrent ? "ring-1 ring-sky-400" : ""
               }`}
             >
-              <span className="block truncate font-semibold">
-                {step.shortLabel.replace("Foto ", "F")}
-              </span>
-              <span className="mt-0.5 block truncate">{statusLine}</span>
+              <span className="block truncate font-semibold">{step.shortLabel}</span>
+              <span className="mt-0.5 block text-[10px]">{statusIcon}</span>
             </button>
           );
         })}
       </div>
 
-      <p className="mt-2 text-center text-[11px] text-slate-400">
-        {validCount} de {CAPTURE_STEPS.length} ángulos aprobados en borde · {totalCapturedCount} cargados
-      </p>
+      {/* Herramientas de prueba colapsadas para no recargar la cámara */}
+      <details className="ui-details rounded-lg border border-slate-800 bg-[#0b1120] px-3 py-2 text-xs text-slate-300">
+        <summary className="text-[11px] font-medium text-slate-400 hover:text-slate-200">
+          Herramientas de prueba
+        </summary>
+        <div className="mt-2.5 space-y-2.5">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={disabled || isProcessing}
+              onClick={() => void handleGenerateDemoSharp()}
+              data-testid="demo-sharp-photo-btn"
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-200 hover:bg-sky-500/25 disabled:opacity-50"
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Foto nítida demo</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={disabled || isProcessing}
+              onClick={() => void handleGenerateDemoBlurry()}
+              data-testid="demo-blurry-photo-btn"
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Probar foto borrosa</span>
+            </button>
+          </div>
+
+          {currentCapture && !currentCapture.edgePassed ? (
+            <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-amber-500/35 bg-amber-950/25 p-2 text-[11px] text-amber-200">
+              <input
+                type="checkbox"
+                checked={allowBypassEdgeBlock}
+                onChange={(e) => onToggleBypassEdgeBlock(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                Modo auditoría: enviar esta foto rechazada para probar validación del
+                servidor.
+              </span>
+            </label>
+          ) : null}
+        </div>
+      </details>
     </section>
   );
 }
