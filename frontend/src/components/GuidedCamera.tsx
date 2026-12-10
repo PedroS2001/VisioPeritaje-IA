@@ -19,6 +19,7 @@ import {
   LAPLACIAN_THRESHOLD,
   type CompressedImageResult,
 } from "../utils/imageCompressor";
+import { VehicleSilhouetteOverlay } from "./VehicleSilhouetteOverlay";
 
 export interface CaptureStepDefinition {
   stepNumber: number;
@@ -82,209 +83,6 @@ interface GuidedCameraProps {
   onCapturePhoto: (angulo: AnguloFoto, result: CompressedImageResult) => void;
   onRemovePhoto: (angulo: AnguloFoto) => void;
   disabled?: boolean;
-}
-
-function StepVehicleSilhouette({ angulo }: { angulo: AnguloFoto }) {
-  if (angulo === "FRONTAL") {
-    return (
-      <svg
-        viewBox="0 0 360 210"
-        className="h-44 w-full max-w-[320px]"
-        aria-label="Silueta guía frontal del vehículo"
-      >
-        <path
-          d="M72 135 L95 72 L135 46 L225 46 L265 72 L288 135 L288 164 L258 164 L258 152 L102 152 L102 164 L72 164 Z"
-          fill="rgba(51,65,85,0.45)"
-          stroke="#94a3b8"
-          strokeWidth="2.2"
-        />
-        <path
-          d="M108 74 L138 52 L222 52 L252 74 Z"
-          fill="rgba(15,23,42,0.75)"
-          stroke="#38bdf8"
-          strokeWidth="1.6"
-        />
-        <rect
-          x="84"
-          y="108"
-          width="36"
-          height="18"
-          rx="4"
-          fill="rgba(56,189,248,0.35)"
-          stroke="#38bdf8"
-          strokeWidth="1.8"
-        />
-        <rect
-          x="240"
-          y="108"
-          width="36"
-          height="18"
-          rx="4"
-          fill="rgba(56,189,248,0.35)"
-          stroke="#38bdf8"
-          strokeWidth="1.8"
-        />
-        <rect
-          x="136"
-          y="112"
-          width="88"
-          height="22"
-          rx="4"
-          fill="rgba(15,23,42,0.8)"
-          stroke="#64748b"
-          strokeWidth="1.5"
-        />
-        <rect
-          x="118"
-          y="14"
-          width="124"
-          height="22"
-          rx="6"
-          fill="#0f172a"
-          stroke="#475569"
-        />
-        <text
-          x="180"
-          y="29"
-          textAnchor="middle"
-          fill="#e2e8f0"
-          fontSize="10"
-          fontWeight="600"
-        >
-          Capot / Frente
-        </text>
-      </svg>
-    );
-  }
-
-  if (angulo === "DETALLE_DANO") {
-    return (
-      <svg
-        viewBox="0 0 360 210"
-        className="h-44 w-full max-w-[320px]"
-        aria-label="Retícula guía de detalle a 50 cm"
-      >
-        <rect
-          x="64"
-          y="34"
-          width="232"
-          height="142"
-          rx="12"
-          fill="rgba(30,41,59,0.45)"
-          stroke="#38bdf8"
-          strokeWidth="2"
-          strokeDasharray="8 5"
-        />
-        <line x1="180" y1="24" x2="180" y2="186" stroke="#38bdf8" strokeWidth="1" strokeDasharray="4 4" />
-        <line x1="54" y1="105" x2="306" y2="105" stroke="#38bdf8" strokeWidth="1" strokeDasharray="4 4" />
-        <circle cx="180" cy="105" r="34" fill="rgba(244,63,94,0.16)" stroke="#fb7185" strokeWidth="2" />
-        <text x="180" y="109" textAnchor="middle" fill="#fecdd3" fontSize="11" fontWeight="700">
-          Zona de Impacto
-        </text>
-      </svg>
-    );
-  }
-
-  if (angulo === "TABLERO_KM") {
-    return (
-      <svg
-        viewBox="0 0 360 210"
-        className="h-44 w-full max-w-[320px]"
-        aria-label="Guía de tablero y odómetro"
-      >
-        <rect
-          x="52"
-          y="36"
-          width="256"
-          height="138"
-          rx="20"
-          fill="rgba(30,41,59,0.55)"
-          stroke="#94a3b8"
-          strokeWidth="2"
-        />
-        <circle cx="122" cy="105" r="38" fill="rgba(15,23,42,0.8)" stroke="#38bdf8" strokeWidth="2" />
-        <circle cx="238" cy="105" r="38" fill="rgba(15,23,42,0.8)" stroke="#38bdf8" strokeWidth="2" />
-        <rect x="152" y="128" width="56" height="20" rx="4" fill="#0b1120" stroke="#34d399" />
-        <text x="180" y="142" textAnchor="middle" fill="#6ee7b7" fontSize="10" fontFamily="monospace">
-          048.210 km
-        </text>
-      </svg>
-    );
-  }
-
-  const flip = angulo === "LATERAL_DER";
-  return (
-    <svg
-      viewBox="0 0 360 210"
-      className="h-44 w-full max-w-[320px]"
-      aria-label="Silueta guía lateral del vehículo"
-    >
-      <g transform={flip ? "translate(360,0) scale(-1,1)" : undefined}>
-        <ellipse cx="180" cy="164" rx="115" ry="12" fill="rgba(2,6,23,0.7)" />
-        <path
-          d="M52 142 L68 106 L124 94 L182 56 L262 56 L296 96 L306 142 Z"
-          fill="rgba(71,85,105,0.45)"
-          stroke="#cbd5e1"
-          strokeWidth="2.2"
-        />
-        <path
-          d="M134 94 L184 62 L254 62 L278 94 Z"
-          fill="rgba(15,23,42,0.65)"
-          stroke="#38bdf8"
-          strokeWidth="1.6"
-        />
-        <path
-          d="M66 108 L84 102 L82 118 L64 118 Z"
-          fill="rgba(56,189,248,0.5)"
-          stroke="#7dd3fc"
-          strokeWidth="1.4"
-        />
-        <circle cx="102" cy="144" r="22" fill="#0f172a" stroke="#94a3b8" strokeWidth="3" />
-        <circle cx="102" cy="144" r="10" fill="#1e293b" stroke="#64748b" strokeWidth="1.5" />
-        <circle cx="258" cy="144" r="22" fill="#0f172a" stroke="#94a3b8" strokeWidth="3" />
-        <circle cx="258" cy="144" r="10" fill="#1e293b" stroke="#64748b" strokeWidth="1.5" />
-      </g>
-
-      <rect
-        x="118"
-        y="16"
-        width="124"
-        height="22"
-        rx="6"
-        fill="#0f172a"
-        stroke="#475569"
-      />
-      <text x="180" y="31" textAnchor="middle" fill="#e2e8f0" fontSize="10" fontWeight="600">
-        Capot / Parabrisas
-      </text>
-
-      <rect
-        x="68"
-        y="80"
-        width="128"
-        height="22"
-        rx="6"
-        fill="rgba(127,29,29,0.85)"
-        stroke="#f87171"
-      />
-      <text x="132" y="95" textAnchor="middle" fill="#fee2e2" fontSize="9.5" fontWeight="600">
-        [X] Guardabarros Delantero
-      </text>
-
-      <rect
-        x="196"
-        y="112"
-        width="104"
-        height="22"
-        rx="6"
-        fill="rgba(12,74,110,0.88)"
-        stroke="#38bdf8"
-      />
-      <text x="248" y="127" textAnchor="middle" fill="#e0f2fe" fontSize="9.5" fontWeight="600">
-        [✓] Óptica Intacta
-      </text>
-    </svg>
-  );
 }
 
 export function GuidedCamera({
@@ -460,7 +258,11 @@ export function GuidedCamera({
           </span>
         </div>
 
-        <div className="flex min-h-[190px] items-center justify-center overflow-hidden rounded-xl border border-slate-800/80 bg-[#0b1120] p-2">
+        <div
+          className={`flex min-h-[190px] items-center justify-center overflow-hidden rounded-xl border border-slate-800/80 ${
+            currentCapture ? "bg-[#0b1120] p-2" : "bg-black p-0"
+          }`}
+        >
           {currentCapture ? (
             <div className="relative w-full">
               <img
@@ -473,14 +275,15 @@ export function GuidedCamera({
               </span>
             </div>
           ) : (
-            <div className="flex flex-col items-center text-center">
-              <StepVehicleSilhouette angulo={currentStep.angulo} />
-              <p className="mt-1 text-[11px] text-slate-400">
-                {currentStep.alignmentHint}
-              </p>
-            </div>
+            <VehicleSilhouetteOverlay angulo={currentStep.angulo} />
           )}
         </div>
+
+        {!currentCapture ? (
+          <p className="mt-2 text-center text-[11px] text-slate-400">
+            {currentStep.alignmentHint}
+          </p>
+        ) : null}
 
         <div
           data-testid="edge-validation-card"
