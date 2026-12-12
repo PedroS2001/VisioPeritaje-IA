@@ -302,3 +302,20 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
 - **Verificación en vivo:**
   - `npm run typecheck` (`tsc --noEmit`) y `npm run build` (`tsc -b && vite build`) sin errores.
   - Rebuild de `visio-frontend` mediante `docker compose up -d --build frontend` y comprobación HTTP `200` en `http://localhost:5173` y `http://localhost:8000/v1/health`.
+
+### Iteración #26 · Padrón de Vehículos/Pólizas, Catálogo OEM Automático y Alta Rápida (2026-12-12)
+
+- **Contexto / Sub-tarea:** Post-Fase 5 · Alta y consulta de vehículos asegurados con póliza vigente y catálogo OEM automático (`5e19441`).
+- **Cambios y decisiones implementadas:**
+  1. **API `/v1/vehicles` y contratos Pydantic v2:** `backend/app/schemas/vehicle.py`, `backend/app/schemas/__init__.py`, `backend/app/api/v1/vehicles.py` y `backend/app/api/v1/router.py` — `GET /v1/vehicles` multi-tenant (RLS) para los 3 roles y `POST /v1/vehicles` restringido por RBAC a `PERITO_AUDITOR` (`403` para el resto), con unicidad por tenant (`409` en VIN, patente o número de póliza), cuantización `Decimal("0.01")` (`ROUND_HALF_UP`) y autogeneración atómica de los 12 repuestos en `catalogo_repuestos_vin` para `vin[:8]` según segmento (`HATCHBACK`, `SEDAN`, `PICKUP_SUV`) sin sobrescribir prefijos existentes.
+  2. **Modal reutilizable y pantalla dedicada `Vehículos`:** `frontend/src/components/VehicleCreateModal.tsx` (basado en `<dialog>` nativo + `<form>` accesible siguiendo Modern Web Guidance), `frontend/src/pages/VehiclesPage.tsx` (KPIs, búsqueda, filtro por estado de póliza y acción directa `Nuevo siniestro`), e integración en `AppShell.tsx`, `App.tsx`, `types/domain.ts` y `api/client.ts`.
+  3. **Alta rápida en `Nueva auditoría`:** `frontend/src/pages/MobileCapturePage.tsx` reemplazó `DEMO_VEHICLES` hardcodeado por `GET /v1/vehicles?only_vigente=true` e incorporó el botón `+ Nuevo vehículo` (para `PERITO_AUDITOR`) que abre el modal y deja la unidad recién creada preseleccionada.
+  4. **Suite de pruebas backend:** `backend/tests/test_vehicles.py` cubriendo lectura multi-rol, RBAC `401`/`403`, generación de 12 repuestos OEM, conflictos `409`, integración inmediata con `POST /v1/claims` y aislamiento multi-tenant RLS.
+- **Incidencias resueltas / intervención humana:**
+  - El equipo humano detectó que el sistema no ofrecía alta de vehículos desde la interfaz y definió implementar tanto la pantalla dedicada `Vehículos` como el botón `+ Nuevo vehículo` dentro de `Nueva auditoría`, restringiendo el alta a `PERITO_AUDITOR` y completando el catálogo OEM por segmento para evitar fallos en liquidación CESVI.
+  - Durante el lint inicial en contenedor, `ruff` reportó 2 líneas > 100 caracteres (`E501`) en `backend/tests/test_vehicles.py`, corregidas antes del rebuild final de `visio-backend`.
+- **Verificación:**
+  - Frontend: `npm run typecheck` y `npm run build` (`tsc -b && vite build`) finalizados con código `0`.
+  - Docker: `docker compose up -d --build backend frontend` exitoso y `GET http://localhost:8000/v1/health` en contenedor devolvió `{"status":"ok", "postgres":true, "postgres_pgvector":true, "redis":true}`.
+  - Backend: `docker compose exec -T backend ruff check app tests` (`All checks passed!`) y `docker compose exec -T backend python -m pytest tests/test_vehicles.py tests/test_claims.py tests/test_auth.py` (`12 passed in 8.18s`).
+  - UI en vivo (`http://localhost:5173`): verificado con navegador autenticado como `perito@visioperitaje.ar` en `Vehículos` (4 unidades y 4 KPIs), apertura/cierre de `VehicleCreateModal` y carga dinámica del selector + botón `+ Nuevo vehículo` en `Nueva auditoría`, con 0 errores de consola y 0 errores HTTP `4xx`/`5xx`.
