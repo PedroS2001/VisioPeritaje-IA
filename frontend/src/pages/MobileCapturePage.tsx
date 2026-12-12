@@ -18,6 +18,7 @@ import {
   ApiClientError,
   createClaim,
   listClaims,
+  listVehicles,
   uploadEvidencePack,
 } from "../api/client";
 import { ErrorAlert } from "../components/ErrorAlert";
@@ -26,6 +27,7 @@ import {
   GuidedCamera,
   type CapturedPhotoMap,
 } from "../components/GuidedCamera";
+import { VehicleCreateModal } from "../components/VehicleCreateModal";
 import {
   ACTION_LABELS,
   ANGLE_LABELS,
@@ -39,6 +41,7 @@ import {
   type PieceCode,
   type TechnicalAction,
   type UserRole,
+  type VehicleSummaryResponse,
   type VisionDamageAssessmentResponse,
 } from "../types/domain";
 import type { CompressedImageResult } from "../utils/imageCompressor";
@@ -46,16 +49,10 @@ import type { CompressedImageResult } from "../utils/imageCompressor";
 interface MobileCapturePageProps {
   userRole: UserRole;
   initialClaimId: string | null;
+  initialPatente?: string | null;
   onOpenConsole: (claimId: string) => void;
   onBackToInbox: () => void;
 }
-
-const DEMO_VEHICLES = [
-  { patente: "AF-324-KP", label: "AF-324-KP · Peugeot 208 Feline MT 2023" },
-  { patente: "AG-112-TR", label: "AG-112-TR · VW Cronos Precision 2022" },
-  { patente: "AF-901-MM", label: "AF-901-MM · Toyota Hilux SRX 2024" },
-  { patente: "AE-550-ZX", label: "AE-550-ZX · Peugeot 208 Allure 2023" },
-];
 
 const PIECE_OPTIONS = Object.keys(PIECE_LABELS) as PieceCode[];
 const ACTION_OPTIONS: TechnicalAction[] = [
@@ -91,6 +88,7 @@ function defaultOccurrenceLocal(): string {
 export function MobileCapturePage({
   userRole,
   initialClaimId,
+  initialPatente = null,
   onOpenConsole,
   onBackToInbox,
 }: MobileCapturePageProps) {
@@ -98,13 +96,18 @@ export function MobileCapturePage({
     initialClaimId ? 2 : 1,
   );
   const [claims, setClaims] = useState<ClaimSummaryResponse[]>([]);
+  const [vehicles, setVehicles] = useState<VehicleSummaryResponse[]>([]);
+  const [isLoadingVehicles, setIsLoadingVehicles] = useState(true);
+  const [vehiclesError, setVehiclesError] = useState<string | null>(null);
+  const [vehicleCreateOpen, setVehicleCreateOpen] = useState(false);
+  const [vehicleNotice, setVehicleNotice] = useState<string | null>(null);
   const [mode, setMode] = useState<"existing" | "new">(
     initialClaimId ? "existing" : "new",
   );
   const [selectedClaimId, setSelectedClaimId] = useState<string>(
     initialClaimId ?? "",
   );
-  const [patente, setPatente] = useState("AF-324-KP");
+  const [patente, setPatente] = useState(initialPatente ?? "");
   const [fechaOcurrencia, setFechaOcurrencia] = useState(defaultOccurrenceLocal);
   const [relatoDenuncia, setRelatoDenuncia] = useState(
     "Roce lateral delantero izquierdo durante maniobra en estacionamiento.",
@@ -158,10 +161,51 @@ export function MobileCapturePage({
       .catch(() => {
         // Permite reintentar o usar modo creación
       });
+
+    setIsLoadingVehicles(true);
+    setVehiclesError(null);
+    listVehicles({ onlyVigente: true, signal: controller.signal })
+      .then((res) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        const loaded = res.data.items;
+        setVehicles(loaded);
+        if (loaded.length > 0) {
+          setPatente((prev) => {
+            if (
+              initialPatente &&
+              loaded.some((v) => v.patente === initialPatente)
+            ) {
+              return initialPatente;
+            }
+            if (prev && loaded.some((v) => v.patente === prev)) {
+              return prev;
+            }
+            return loaded[0].patente;
+          });
+        }
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        setVehiclesError(
+          err instanceof ApiClientError
+            ? err.message
+            : "No se pudo cargar la lista de vehículos asegurados.",
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsLoadingVehicles(false);
+        }
+      });
+
     return () => {
       controller.abort();
     };
-  }, [initialClaimId]);
+  }, [initialClaimId, initialPatente]);
 
   useEffect(() => {
     const urls = capturedUrlsRef.current;
@@ -221,6 +265,18 @@ export function MobileCapturePage({
     setAiResult(null);
     setError(null);
     setWizardStep(2);
+  }, []);
+
+  const handleVehicleCreated = useCallback((created: VehicleSummaryResponse) => {
+    setVehicles((prev) => [
+      created,
+      ...prev.filter((item) => item.id !== created.id),
+    ]);
+    setPatente(created.patente);
+    setVehiclesError(null);
+    setVehicleNotice(
+      `Vehículo ${created.patente} (${created.vehiculo_descripcion}) registrado y seleccionado.`,
+    );
   }, []);
 
   const capturedEntries = useMemo(
@@ -562,24 +618,65 @@ export function MobileCapturePage({
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label
-                    htmlFor="claim-patente"
-                    className="mb-1 block text-xs font-medium text-slate-300"
-                  >
-                    Vehículo asegurado
-                  </label>
-                  <select
-                    id="claim-patente"
-                    value={patente}
-                    onChange={(e) => setPatente(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-3 py-2 text-sm text-slate-100"
-                  >
-                    {DEMO_VEHICLES.map((v) => (
-                      <option key={v.patente} value={v.patente}>
-                        {v.label}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="claim-patente"
+                      className="block text-xs font-medium text-slate-300"
+                    >
+                      Vehículo asegurado
+                    </label>
+                    {userRole === "PERITO_AUDITOR" ? (
+                      <button
+                        type="button"
+                        onClick={() => setVehicleCreateOpen(true)}
+                        className="inline-flex items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-300 transition-colors hover:bg-sky-500/20"
+                      >
+                        <Plus className="h-3 w-3" aria-hidden="true" />
+                        <span>+ Nuevo vehículo</span>
+                      </button>
+                    ) : null}
+                  </div>
+                  {isLoadingVehicles ? (
+                    <div className="h-[38px] animate-pulse rounded-lg border border-slate-700 bg-[#0b1120]" />
+                  ) : vehicles.length > 0 ? (
+                    <select
+                      id="claim-patente"
+                      value={patente}
+                      onChange={(e) => setPatente(e.target.value)}
+                      className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-3 py-2 text-sm text-slate-100"
+                    >
+                      {vehicles.map((v) => (
+                        <option key={v.id} value={v.patente}>
+                          {v.patente} · {v.vehiculo_descripcion} · Póliza{" "}
+                          {v.poliza.numero_poliza}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div className="rounded-lg border border-dashed border-slate-700 bg-[#0b1120] px-3 py-2 text-xs text-slate-300">
+                      {vehiclesError ? (
+                        <span className="text-rose-300">{vehiclesError}</span>
+                      ) : userRole === "PERITO_AUDITOR" ? (
+                        <span>
+                          No hay vehículos con póliza vigente. Usá{" "}
+                          <strong>+ Nuevo vehículo</strong> para dar de alta uno.
+                        </span>
+                      ) : (
+                        <span>
+                          No hay vehículos con póliza vigente. Solicitá el alta al
+                          Perito Auditor.
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {vehicleNotice ? (
+                    <p
+                      role="status"
+                      className="mt-1.5 text-[11px] font-medium text-emerald-300"
+                    >
+                      {vehicleNotice}
+                    </p>
+                  ) : null}
                 </div>
 
                 <div>
@@ -1020,6 +1117,12 @@ export function MobileCapturePage({
           ) : null}
         </div>
       ) : null}
+
+      <VehicleCreateModal
+        open={vehicleCreateOpen}
+        onClose={() => setVehicleCreateOpen(false)}
+        onCreated={handleVehicleCreated}
+      />
     </div>
   );
 }

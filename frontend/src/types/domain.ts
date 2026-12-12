@@ -87,6 +87,7 @@ export type SignOffDecision =
 
 export type AppView =
   | "claims-inbox"
+  | "vehicles-registry"
   | "mobile-capture"
   | "adjuster-console"
   | "finops-dashboard"
@@ -233,6 +234,53 @@ export interface ClaimVehicleResponse {
   version: string | null;
   anio: number;
   color: string | null;
+}
+
+export type VehicleOemSegment = "HATCHBACK" | "SEDAN" | "PICKUP_SUV";
+
+export interface VehiclePolicyCreateInput {
+  numero_poliza: string;
+  asegurado_nombre: string;
+  cobertura_tipo?: string;
+  suma_asegurada: DecimalValue;
+  tipo_franquicia?: FranquiciaTipo;
+  valor_franquicia?: DecimalValue;
+  vigencia_desde?: string | null;
+  vigencia_hasta?: string | null;
+}
+
+export interface VehicleCreateRequest {
+  patente: string;
+  vin: string;
+  marca: string;
+  modelo: string;
+  version?: string | null;
+  anio: number;
+  color?: string | null;
+  segmento_oem?: VehicleOemSegment;
+  poliza: VehiclePolicyCreateInput;
+}
+
+export interface VehicleSummaryResponse {
+  id: string;
+  vin: string;
+  patente: string;
+  marca: string;
+  modelo: string;
+  version: string | null;
+  anio: number;
+  color: string | null;
+  vehiculo_descripcion: string;
+  poliza: ClaimPolicyResponse;
+  siniestros_count: number;
+  oem_parts_count: number;
+  oem_catalog_ready: boolean;
+  created_at: string;
+}
+
+export interface VehicleListResponse {
+  items: VehicleSummaryResponse[];
+  total: number;
 }
 
 export interface OnboardingPhotoResponse {
@@ -662,6 +710,25 @@ export const VLM_TIER_LABELS: Record<VlmModelTier, string> = {
   TIER_2_PRO_V25: "Tier 2 · Gemini 3 Flash Preview",
   LOCAL_OLLAMA: "Local · Ollama SLM",
   MOCK: "Mock · Determinístico",
+};
+
+export const OEM_SEGMENT_LABELS: Record<VehicleOemSegment, string> = {
+  HATCHBACK: "Hatchback / Compacto",
+  SEDAN: "Sedán / Mediano",
+  PICKUP_SUV: "SUV / Pickup",
+};
+
+export const POLICY_STATUS_LABELS: Record<PolizaEstado, string> = {
+  VIGENTE: "Vigente",
+  SUSPENDIDA: "Suspendida",
+  ANULADA: "Anulada",
+  VENCIDA: "Vencida",
+};
+
+export const FRANQUICIA_TYPE_LABELS: Record<FranquiciaTipo, string> = {
+  FIJA: "Fija (ARS)",
+  PORCENTUAL_SUMA: "% Suma asegurada",
+  PORCENTUAL_DANO: "% Daño homologado",
 };
 
 /**

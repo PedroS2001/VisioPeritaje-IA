@@ -35,6 +35,13 @@ from app.schemas.settlement import (
     SlaArt56StatusResponse,
     SlaSemaphoreStatus,
 )
+from app.schemas.vehicle import (
+    VehicleCreateRequest,
+    VehicleListResponse,
+    VehicleOemSegment,
+    VehiclePolicyCreateInput,
+    VehicleSummaryResponse,
+)
 from app.schemas.vision import (
     PIECE_DISPLAY_NAMES,
     AiExecutionTelemetry,
@@ -86,6 +93,11 @@ __all__ = [
     "TierUsageBreakdown",
     "TokenResponse",
     "TokensUsage",
+    "VehicleCreateRequest",
+    "VehicleListResponse",
+    "VehicleOemSegment",
+    "VehiclePolicyCreateInput",
+    "VehicleSummaryResponse",
     "VisionDamageAssessmentResponse",
     "VlmPerceptionOutput",
 ]

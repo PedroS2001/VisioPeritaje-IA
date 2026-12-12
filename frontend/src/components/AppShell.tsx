@@ -9,6 +9,7 @@ import {
   Activity,
   BarChart3,
   Camera,
+  Car,
   ClipboardCheck,
   FileSearch,
   Lock,
@@ -62,6 +63,11 @@ const NAV_ITEMS: NavItem[] = [
     id: "claims-inbox",
     label: "Siniestros",
     icon: ClipboardCheck,
+  },
+  {
+    id: "vehicles-registry",
+    label: "Vehículos",
+    icon: Car,
   },
   {
     id: "mobile-capture",

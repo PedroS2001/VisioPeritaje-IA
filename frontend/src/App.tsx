@@ -9,6 +9,7 @@ import { FinOpsDashboardPage } from "./pages/FinOpsDashboardPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MobileCapturePage } from "./pages/MobileCapturePage";
 import { SystemHealthPage } from "./pages/SystemHealthPage";
+import { VehiclesPage } from "./pages/VehiclesPage";
 import type { AppView, HealthProbeResult } from "./types/domain";
 
 function AuthenticatedWorkspace() {
@@ -16,6 +17,9 @@ function AuthenticatedWorkspace() {
   const [activeView, setActiveView] = useState<AppView>("claims-inbox");
   const [selectedClaimId, setSelectedClaimId] = useState<string | null>(null);
   const [captureClaimId, setCaptureClaimId] = useState<string | null>(null);
+  const [captureVehiclePatente, setCaptureVehiclePatente] = useState<
+    string | null
+  >(null);
   const [captureSessionKey, setCaptureSessionKey] = useState<number>(0);
   const [probe, setProbe] = useState<HealthProbeResult | null>(null);
   const [error, setError] = useState<ApiClientError | null>(null);
@@ -75,6 +79,14 @@ function AuthenticatedWorkspace() {
 
   const handleOpenCapture = useCallback((claimId?: string) => {
     setCaptureClaimId(claimId ?? null);
+    setCaptureVehiclePatente(null);
+    setCaptureSessionKey((prev) => prev + 1);
+    setActiveView("mobile-capture");
+  }, []);
+
+  const handleStartClaimForVehicle = useCallback((patente: string) => {
+    setCaptureClaimId(null);
+    setCaptureVehiclePatente(patente);
     setCaptureSessionKey((prev) => prev + 1);
     setActiveView("mobile-capture");
   }, []);
@@ -82,6 +94,7 @@ function AuthenticatedWorkspace() {
   const handleNavigate = useCallback((view: AppView) => {
     if (view === "mobile-capture") {
       setCaptureClaimId(null);
+      setCaptureVehiclePatente(null);
       setCaptureSessionKey((prev) => prev + 1);
     }
     setActiveView(view);
@@ -132,6 +145,7 @@ function AuthenticatedWorkspace() {
         logout();
         setSelectedClaimId(null);
         setCaptureClaimId(null);
+        setCaptureVehiclePatente(null);
         setActiveView("claims-inbox");
       }}
     >
@@ -141,11 +155,17 @@ function AuthenticatedWorkspace() {
           onOpenConsole={handleOpenConsole}
           onOpenCapture={handleOpenCapture}
         />
+      ) : activeView === "vehicles-registry" ? (
+        <VehiclesPage
+          userRole={user.rol}
+          onStartClaimForVehicle={handleStartClaimForVehicle}
+        />
       ) : activeView === "mobile-capture" ? (
         <MobileCapturePage
           key={captureSessionKey}
           userRole={user.rol}
           initialClaimId={captureClaimId}
+          initialPatente={captureVehiclePatente}
           onOpenConsole={handleOpenConsole}
           onBackToInbox={() => setActiveView("claims-inbox")}
         />

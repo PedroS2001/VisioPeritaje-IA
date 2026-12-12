@@ -15,6 +15,9 @@ import type {
   SettlementResponse,
   SettlementSignOffRequest,
   TokenResponse,
+  VehicleCreateRequest,
+  VehicleListResponse,
+  VehicleSummaryResponse,
   VisionDamageAssessmentResponse,
 } from "../types/domain";
 
@@ -649,5 +652,38 @@ export async function fetchFinOpsAnalytics(
   return apiFetch<FinOpsAnalyticsResponse>("/v1/analytics/finops", {
     method: "GET",
     signal,
+  });
+}
+
+export async function listVehicles(
+  options: { onlyVigente?: boolean; q?: string; signal?: AbortSignal } = {},
+): Promise<ApiFetchResponse<VehicleListResponse>> {
+  const params = new URLSearchParams();
+  if (options.onlyVigente) {
+    params.set("only_vigente", "true");
+  }
+  const trimmedQ = options.q?.trim();
+  if (trimmedQ) {
+    params.set("q", trimmedQ);
+  }
+  const query = params.toString();
+  return apiFetch<VehicleListResponse>(
+    `/v1/vehicles${query ? `?${query}` : ""}`,
+    {
+      method: "GET",
+      signal: options.signal,
+    },
+  );
+}
+
+export async function createVehicle(
+  payload: VehicleCreateRequest,
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<VehicleSummaryResponse>> {
+  return apiFetch<VehicleSummaryResponse>("/v1/vehicles", {
+    method: "POST",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
   });
 }
