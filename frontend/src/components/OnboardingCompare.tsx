@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   GitCompare,
   ShieldAlert,
+  ShieldCheck,
   Wrench,
 } from "lucide-react";
 
@@ -26,9 +27,12 @@ interface OnboardingCompareProps {
   claimReportDateIso: string;
   latestAssessment: ClaimAiAssessmentSummaryResponse | null;
   flagSospechaFraude: boolean;
+  fraudeDesestimado?: boolean;
   flagAlertaExif: boolean;
   flagRequiereFosaMecanica: boolean;
   twinClaimId: string | null;
+  canClearFraud?: boolean;
+  onRequestClearFraud?: () => void;
   onOpenTwinClaim?: (claimId: string) => void;
 }
 
@@ -48,9 +52,12 @@ export function OnboardingCompare({
   claimReportDateIso,
   latestAssessment,
   flagSospechaFraude,
+  fraudeDesestimado = false,
   flagAlertaExif,
   flagRequiereFosaMecanica,
   twinClaimId,
+  canClearFraud = false,
+  onRequestClearFraud,
   onOpenTwinClaim,
 }: OnboardingCompareProps) {
   const [selectedOnboardingId, setSelectedOnboardingId] = useState<string>(
@@ -140,8 +147,9 @@ export function OnboardingCompare({
   );
   const isDuplicateFraud =
     flagSospechaFraude ||
-    Boolean(latestAssessment?.duplicate_detected) ||
-    maxCosine >= 0.88;
+    (!fraudeDesestimado &&
+      (Boolean(latestAssessment?.duplicate_detected) || maxCosine >= 0.88));
+  const isClearedFalsePositive = fraudeDesestimado && !flagSospechaFraude;
 
   const effectiveTwinId =
     latestAssessment?.twin_claim_id ?? twinClaimId ?? null;
@@ -297,7 +305,9 @@ export function OnboardingCompare({
         className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs ${
           isDuplicateFraud
             ? "border-rose-500/50 bg-rose-950/35 text-rose-100"
-            : "border-emerald-500/40 bg-emerald-950/25 text-emerald-100"
+            : isClearedFalsePositive
+              ? "border-amber-500/45 bg-amber-950/30 text-amber-100"
+              : "border-emerald-500/40 bg-emerald-950/25 text-emerald-100"
         }`}
       >
         <div className="flex items-center gap-2 font-semibold">
@@ -306,6 +316,13 @@ export function OnboardingCompare({
               <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
               <span className="text-rose-200">
                 Alerta: fotografía reutilizada de otro siniestro
+              </span>
+            </>
+          ) : isClearedFalsePositive ? (
+            <>
+              <ShieldCheck className="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+              <span className="text-amber-100">
+                Coincidencia revisada y desestimada por Gerencia Antifraude
               </span>
             </>
           ) : (
@@ -318,16 +335,35 @@ export function OnboardingCompare({
           )}
         </div>
 
-        {isDuplicateFraud && effectiveTwinId && onOpenTwinClaim ? (
-          <button
-            type="button"
-            onClick={() => onOpenTwinClaim(effectiveTwinId)}
-            className="inline-flex items-center gap-1 rounded-lg border border-rose-400/50 bg-rose-500/20 px-2.5 py-1 text-[11px] font-semibold text-rose-100 hover:bg-rose-500/30"
-          >
-            <span>Ver siniestro gemelo</span>
-            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {isDuplicateFraud && canClearFraud && onRequestClearFraud ? (
+            <button
+              type="button"
+              onClick={onRequestClearFraud}
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/30"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Desestimar falso positivo</span>
+            </button>
+          ) : null}
+
+          {(isDuplicateFraud || isClearedFalsePositive) &&
+          effectiveTwinId &&
+          onOpenTwinClaim ? (
+            <button
+              type="button"
+              onClick={() => onOpenTwinClaim(effectiveTwinId)}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                isDuplicateFraud
+                  ? "border-rose-400/50 bg-rose-500/20 text-rose-100 hover:bg-rose-500/30"
+                  : "border-amber-400/45 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25"
+              }`}
+            >
+              <span>Ver siniestro gemelo</span>
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
       </div>
     </section>
   );

@@ -56,6 +56,7 @@ export function AdjusterConsolePage({
   const [selectedPieceCode, setSelectedPieceCode] =
     useState<PieceCode | null>(null);
   const [leftTab, setLeftTab] = useState<LeftConsoleTab>("evidence");
+  const [clearFraudRequestNonce, setClearFraudRequestNonce] = useState(0);
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
@@ -459,11 +460,22 @@ export function AdjusterConsolePage({
                   claimReportDateIso={claimDetail.fecha_denuncia}
                   latestAssessment={latestAssessment}
                   flagSospechaFraude={claimDetail.flag_sospecha_fraude}
+                  fraudeDesestimado={claimDetail.fraude_desestimado}
                   flagAlertaExif={claimDetail.flag_alerta_exif}
                   flagRequiereFosaMecanica={
                     claimDetail.flag_requiere_fosa_mecanica
                   }
                   twinClaimId={claimDetail.twin_claim_id}
+                  canClearFraud={
+                    userRole === "GERENTE_ANTIFRAUDE" &&
+                    (claimDetail.flag_sospecha_fraude ||
+                      Boolean(liveSettlement?.bloqueada_por_fraude)) &&
+                    claimDetail.estado !== "LIQUIDADO_OFICIAL" &&
+                    claimDetail.estado !== "RECHAZADO"
+                  }
+                  onRequestClearFraud={() =>
+                    setClearFraudRequestNonce((prev) => prev + 1)
+                  }
                   onOpenTwinClaim={(twinId) => {
                     setActiveClaimId(twinId);
                     onSelectClaimId(twinId);
@@ -479,6 +491,7 @@ export function AdjusterConsolePage({
               userRole={userRole}
               liveSettlement={liveSettlement}
               selectedPieceCode={selectedPieceCode}
+              clearFraudRequestNonce={clearFraudRequestNonce}
               onSelectPiece={setSelectedPieceCode}
               onSettlementUpdated={handleSettlementUpdated}
             />

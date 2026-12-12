@@ -10,6 +10,7 @@ import {
   Flame,
   Lock,
   ShieldAlert,
+  ShieldCheck,
   X,
   XCircle,
 } from "lucide-react";
@@ -18,6 +19,7 @@ import {
   adjustClaimSettlement,
   ApiClientError,
   calculateClaimSettlement,
+  clearClaimFraudBlock,
   signOffClaimSettlement,
 } from "../api/client";
 import { getDetectionBoxPalette } from "./DamageCanvas";
@@ -45,6 +47,7 @@ interface CesviAuditPanelProps {
   userRole: UserRole;
   liveSettlement: SettlementResponse | null;
   selectedPieceCode: PieceCode | null;
+  clearFraudRequestNonce?: number;
   onSelectPiece: (pieceCode: PieceCode | null) => void;
   onSettlementUpdated: (settlement: SettlementResponse) => void;
 }
@@ -209,6 +212,7 @@ export function CesviAuditPanel({
   userRole,
   liveSettlement,
   selectedPieceCode,
+  clearFraudRequestNonce = 0,
   onSelectPiece,
   onSettlementUpdated,
 }: CesviAuditPanelProps) {
@@ -235,8 +239,15 @@ export function CesviAuditPanel({
     null,
   );
 
+  const [clearFraudModalOpen, setClearFraudModalOpen] = useState(false);
+  const [clearFraudMotivo, setClearFraudMotivo] = useState("");
+  const [clearFraudLocalError, setClearFraudLocalError] = useState<
+    string | null
+  >(null);
+
   const adjustDialogRef = useRef<HTMLDialogElement | null>(null);
   const signOffDialogRef = useRef<HTMLDialogElement | null>(null);
+  const clearFraudDialogRef = useRef<HTMLDialogElement | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -269,6 +280,26 @@ export function CesviAuditPanel({
     }
   }, [signOffDialogDecision]);
 
+  useEffect(() => {
+    const dialog = clearFraudDialogRef.current;
+    if (!dialog) {
+      return;
+    }
+    if (clearFraudModalOpen && !dialog.open) {
+      dialog.showModal();
+    } else if (!clearFraudModalOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [clearFraudModalOpen]);
+
+  useEffect(() => {
+    if (clearFraudRequestNonce > 0) {
+      setClearFraudMotivo("");
+      setClearFraudLocalError(null);
+      setClearFraudModalOpen(true);
+    }
+  }, [clearFraudRequestNonce]);
+
   const liq = liveSettlement ?? claim.liquidacion_oficial;
   const liqStatus = liveSettlement
     ? liveSettlement.estado_liquidacion
@@ -299,6 +330,59 @@ export function CesviAuditPanel({
     claim.estado === "RECHAZADO";
   const isBlockedByFraud =
     Boolean(liq?.bloqueada_por_fraude) || claim.flag_sospecha_fraude;
+
+  const canClearFraud =
+    userRole === "GERENTE_ANTIFRAUDE" &&
+    isBlockedByFraud &&
+    !isFinalized &&
+    !isBusy;
+
+  const handleSubmitClearFraud = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const cleanedMotivo = clearFraudMotivo.trim();
+    if (cleanedMotivo.length < 20) {
+      setClearFraudLocalError(
+        "Ingresá una justificación antifraude detallada de al menos 20 caracteres.",
+      );
+      return;
+    }
+
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+
+    setIsBusy(true);
+    setClearFraudLocalError(null);
+    setError(null);
+
+    try {
+      const res = await clearClaimFraudBlock(
+        claim.id,
+        { motivo: cleanedMotivo },
+        controller.signal,
+      );
+      if (controllerRef.current === controller) {
+        onSettlementUpdated(res.data);
+        setClearFraudModalOpen(false);
+        setStatusFeedback(
+          "Falso positivo desestimado y liquidación CESVI recalculada.",
+        );
+      }
+    } catch (err) {
+      if (controllerRef.current === controller) {
+        setClearFraudLocalError(
+          err instanceof ApiClientError
+            ? err.message
+            : "No se pudo desestimar el bloqueo antifraude.",
+        );
+      }
+    } finally {
+      if (controllerRef.current === controller) {
+        setIsBusy(false);
+        controllerRef.current = null;
+      }
+    }
+  };
 
   const canCalculate = isPeritoOrFraude && !isFinalized && !isBusy;
   const canAdjust =
@@ -795,17 +879,34 @@ export function CesviAuditPanel({
       {isBlockedByFraud ? (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-xl border border-rose-500/50 bg-rose-950/35 p-3 text-xs text-rose-100"
+          className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-rose-500/50 bg-rose-950/35 p-3 text-xs text-rose-100"
         >
-          <ShieldAlert
-            className="mt-0.5 h-4 w-4 shrink-0 text-rose-400"
-            aria-hidden="true"
-          />
-          <span>
-            Orden de pago bloqueada por alerta de fraude. Solo{" "}
-            <strong>Gerencia Antifraude</strong> puede rechazar formalmente el
-            expediente.
-          </span>
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert
+              className="mt-0.5 h-4 w-4 shrink-0 text-rose-400"
+              aria-hidden="true"
+            />
+            <span>
+              Orden de pago bloqueada por alerta de fraude.{" "}
+              <strong>Gerencia Antifraude</strong> puede rechazar el expediente
+              o desestimar la alerta si se trata de un falso positivo.
+            </span>
+          </div>
+
+          {canClearFraud ? (
+            <button
+              type="button"
+              onClick={() => {
+                setClearFraudMotivo("");
+                setClearFraudLocalError(null);
+                setClearFraudModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/55 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-100 transition-colors hover:bg-amber-500/30"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Desestimar falso positivo</span>
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -1168,6 +1269,94 @@ export function CesviAuditPanel({
                 : signOffDialogDecision === "RECHAZAR"
                   ? "Confirmar rechazo"
                   : "Confirmar aprobación"}
+            </button>
+          </div>
+        </form>
+      </dialog>
+
+      {/* Modal Nativo <dialog>: Absolución Auditada de Falso Positivo */}
+      <dialog
+        ref={clearFraudDialogRef}
+        aria-labelledby="clear-fraud-dialog-title"
+        onClose={(e) => {
+          e.currentTarget.returnValue = "";
+          setClearFraudModalOpen(false);
+        }}
+      >
+        <form onSubmit={handleSubmitClearFraud} className="p-5 space-y-4">
+          <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck
+                className="h-5 w-5 text-amber-400"
+                aria-hidden="true"
+              />
+              <h1
+                id="clear-fraud-dialog-title"
+                className="text-base font-semibold text-white"
+              >
+                Desestimar alerta antifraude
+              </h1>
+            </div>
+            <button
+              type="button"
+              aria-label="Cerrar diálogo de absolución"
+              onClick={() => setClearFraudModalOpen(false)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <p className="text-xs text-slate-300">
+            Se levantará el bloqueo operativo sobre{" "}
+            <strong>{claim.numero_siniestro}</strong> y se habilitará el cálculo
+            y cierre normal. La evidencia histórica quedará registrada en el
+            historial de auditoría.
+          </p>
+
+          {clearFraudLocalError ? (
+            <p
+              role="alert"
+              className="rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-2 text-xs text-rose-200"
+            >
+              {clearFraudLocalError}
+            </p>
+          ) : null}
+
+          <div>
+            <label
+              htmlFor="clear-fraud-motivo"
+              className="mb-1 block text-xs font-medium text-slate-300"
+            >
+              Justificación de Gerencia Antifraude (mín. 20 caracteres)
+            </label>
+            <textarea
+              id="clear-fraud-motivo"
+              rows={3}
+              required
+              minLength={20}
+              value={clearFraudMotivo}
+              onChange={(e) => setClearFraudMotivo(e.target.value)}
+              placeholder="Ej.: Verificada flota del mismo titular; las imágenes corresponden a dos unidades distintas con daños propios."
+              className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-3 py-2 text-sm text-slate-100"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-slate-800 pt-3">
+            <button
+              type="button"
+              autoFocus
+              onClick={() => setClearFraudModalOpen(false)}
+              className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={isBusy}
+              className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+            >
+              {isBusy ? "Procesando…" : "Confirmar y desbloquear"}
             </button>
           </div>
         </form>

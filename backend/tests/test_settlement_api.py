@@ -848,3 +848,121 @@ async def test_redteam_hardening_adjust_infinity_hydration_pii_and_concurrent_si
             if cid is not None:
                 await _cleanup_temp_claim(session_factory, cid)
         await engine.dispose()
+
+
+async def test_antifraud_exc03_false_positive_clear_rbac_recalculate_and_approve() -> None:
+    """Valida absolución auditada EXC-03 por GERENTE_ANTIFRAUDE, 403/422/409 y aprobación."""
+    engine = create_db_engine()
+    session_factory = create_session_factory(engine)
+    await seed_demo_data(session_factory)
+    app = _make_test_app()
+    fraud_claim_id: UUID | None = None
+    normal_claim_id: UUID | None = None
+
+    try:
+        fraud_claim_id = await _create_temp_claim_fixture(
+            session_factory,
+            fraud_flag=True,
+            max_cosine=Decimal("0.9600"),
+        )
+        normal_claim_id = await _create_temp_claim_fixture(
+            session_factory,
+            fraud_flag=False,
+            max_cosine=Decimal("0.1200"),
+        )
+
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                hdr_taller = await _login(client, "taller@redhomologada.ar", "Taller2026!")
+                hdr_perito = await _login(client, "perito@visioperitaje.ar", "Perito2026!")
+                hdr_fraude = await _login(client, "fraude@visioperitaje.ar", "Fraude2026!")
+
+                # Calcular liquidación inicial -> queda bloqueada por EXC-03
+                calc_res = await client.post(
+                    f"/v1/claims/{fraud_claim_id}/settlement/calculate",
+                    headers=hdr_perito,
+                )
+                assert calc_res.status_code == 200
+                assert calc_res.json()["bloqueada_por_fraude"] is True
+
+                clear_payload = {
+                    "motivo": (
+                        "Verificada flota corporativa del mismo titular; "
+                        "coincidencia visual corresponde a unidad distinta."
+                    )
+                }
+
+                # TALLER y PERITO_AUDITOR reciben 403
+                for denied_hdr in (hdr_taller, hdr_perito):
+                    r_denied = await client.post(
+                        f"/v1/claims/{fraud_claim_id}/fraud/clear",
+                        headers=denied_hdr,
+                        json=clear_payload,
+                    )
+                    assert r_denied.status_code == 403
+
+                # Motivo < 20 chars -> 422
+                r_short = await client.post(
+                    f"/v1/claims/{fraud_claim_id}/fraud/clear",
+                    headers=hdr_fraude,
+                    json={"motivo": "Falso positivo"},
+                )
+                assert r_short.status_code == 422
+
+                # Caso sin bloqueo antifraude -> 409
+                r_no_fraud = await client.post(
+                    f"/v1/claims/{normal_claim_id}/fraud/clear",
+                    headers=hdr_fraude,
+                    json=clear_payload,
+                )
+                assert r_no_fraud.status_code == 409
+
+                # GERENTE_ANTIFRAUDE absuelve el falso positivo -> 200 y recalcula CESVI
+                r_clear = await client.post(
+                    f"/v1/claims/{fraud_claim_id}/fraud/clear",
+                    headers=hdr_fraude,
+                    json=clear_payload,
+                )
+                assert r_clear.status_code == 200, r_clear.text
+                cleared_body = r_clear.json()
+                assert cleared_body["bloqueada_por_fraude"] is False
+                assert cleared_body["estado_liquidacion"] == "PENDIENTE_SIGN_OFF"
+                assert cleared_body["estado_siniestro"] == "PENDIENTE_AUDITORIA_HUMANA"
+                assert cleared_body["total_baremo_cesvi"] == "250000.00"
+                assert cleared_body["audit_log_id"] is not None
+
+                # Detalle conserva evidencia histórica pero marca fraude_desestimado=True
+                r_detail = await client.get(
+                    f"/v1/claims/{fraud_claim_id}",
+                    headers=hdr_perito,
+                )
+                assert r_detail.status_code == 200
+                detail = r_detail.json()
+                assert detail["flag_sospecha_fraude"] is False
+                assert detail["fraude_desestimado"] is True
+                assert detail["dictamenes_ia"][0]["max_cosine_similarity"] == "0.9600"
+                assert detail["dictamenes_ia"][0]["duplicate_detected"] is True
+
+                # Recalcular nuevamente no vuelve a bloquear el expediente
+                r_recalc = await client.post(
+                    f"/v1/claims/{fraud_claim_id}/settlement/calculate",
+                    headers=hdr_perito,
+                )
+                assert r_recalc.status_code == 200
+                assert r_recalc.json()["bloqueada_por_fraude"] is False
+
+                # PERITO_AUDITOR puede aprobar normalmente el expediente absuelto
+                r_signoff = await client.post(
+                    f"/v1/claims/{fraud_claim_id}/sign-off",
+                    headers=hdr_perito,
+                    json={"decision": "APROBAR", "motivo": "Aprobado tras absolución antifraude"},
+                )
+                assert r_signoff.status_code == 200
+                assert r_signoff.json()["estado_liquidacion"] == "APROBADA_OFICIAL"
+                assert r_signoff.json()["estado_siniestro"] == "LIQUIDADO_OFICIAL"
+    finally:
+        for cid in (fraud_claim_id, normal_claim_id):
+            if cid is not None:
+                await _cleanup_temp_claim(session_factory, cid)
+        await engine.dispose()

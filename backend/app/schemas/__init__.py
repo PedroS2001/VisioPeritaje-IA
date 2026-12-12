@@ -25,6 +25,7 @@ from app.schemas.claim import (
     OnboardingPhotoResponse,
 )
 from app.schemas.settlement import (
+    FraudClearRequest,
     SettlementAdjustRequest,
     SettlementAuditLineItem,
     SettlementCalculateRequest,
@@ -78,6 +79,7 @@ __all__ = [
     "EvidenceUploadPackResponse",
     "FinOpsAnalyticsResponse",
     "FraudAndDuplicateScreening",
+    "FraudClearRequest",
     "LoginRequest",
     "OnboardingPhotoListResponse",
     "OnboardingPhotoResponse",

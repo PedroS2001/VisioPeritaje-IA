@@ -755,3 +755,50 @@ def test_manual_adjustment_blocks_excluded_or_intact_and_rejects_infinity() -> N
                 tarifa_pano_pintura_ars=TARIFA_PANO_PINTURA_ARS,
                 total_presupuesto_taller=computed.total_presupuesto_taller,
             )
+
+
+def test_fraud_cleared_by_manager_unlocks_settlement_without_float() -> None:
+    """Valida que fraud_cleared_by_manager=True desbloquea EXC-03 aun con coseno >= 0.88."""
+    baremo = _build_seeded_baremo()
+    vin_parts = _build_vin_parts("8AD2C5F2")
+
+    result = compute_deterministic_settlement(
+        SettlementComputationInput(
+            policy=PolicyTermsInput(
+                suma_asegurada=Decimal("15000000.00"),
+                tipo_franquicia=FranquiciaTipo.FIJA,
+                valor_franquicia=Decimal("120000.00"),
+            ),
+            detections=[
+                DetectionInput(
+                    codigo_pieza=PieceCode.PIEZA_GUARDABARROS_DEL_IZQ,
+                    severidad_fisica=PhysicalSeverity.ABOLLADURA_MEDIA_SIN_PLIEGUE_ESTRUCTURAL,
+                    accion_tecnica_prescrita=TechnicalAction.REPARAR_Y_PINTAR,
+                    requiere_reemplazo=False,
+                    presente_en_inspeccion_previa=False,
+                ),
+            ],
+            budget_items=[
+                BudgetItemInput(
+                    codigo_pieza=PieceCode.PIEZA_GUARDABARROS_DEL_IZQ,
+                    descripcion_taller="Guardabarros delantero izquierdo",
+                    accion_cotizada=TechnicalAction.REPARAR_Y_PINTAR,
+                    horas_chapa_cotizadas=Decimal("6.00"),
+                    panos_pintura_cotizados=Decimal("2.00"),
+                    costo_repuesto_cotizado=Decimal("0.00"),
+                    costo_mano_obra_cotizado=Decimal("500000.00"),
+                    subtotal_item_cotizado=Decimal("500000.00"),
+                )
+            ],
+            baremo_by_key=baremo,
+            vin_parts_by_piece=vin_parts,
+            flag_sospecha_fraude=False,
+            fraud_cleared_by_manager=True,
+            max_cosine_similarity=Decimal("0.9600"),
+            twin_claim_id=uuid4(),
+        )
+    )
+    assert result.bloqueada_por_fraude is False
+    assert result.estado_liquidacion == LiquidacionEstado.PENDIENTE_SIGN_OFF
+    assert result.total_baremo_cesvi == Decimal("250000.00")
+    assert result.monto_a_indemnizar_neto == Decimal("130000.00")

@@ -48,6 +48,7 @@ from app.models.enums import (
 )
 from app.models.identity import User
 from app.models.policy import Vehiculo
+from app.models.settlement import AuditLog
 from app.schemas.claim import (
     ClaimAiAssessmentSummaryResponse,
     ClaimAiDetectionResponse,
@@ -186,7 +187,12 @@ def _photo_to_response(foto: FotoSiniestro) -> ClaimPhotoResponse:
     )
 
 
-def _claim_to_detail_response(siniestro: Siniestro, now: datetime) -> ClaimDetailResponse:
+def _claim_to_detail_response(
+    siniestro: Siniestro,
+    now: datetime,
+    *,
+    fraude_desestimado: bool = False,
+) -> ClaimDetailResponse:
     """Construye la respuesta integral de detalle a partir de un Siniestro ya cargado."""
     vehiculo = siniestro.vehiculo
     poliza = vehiculo.poliza
@@ -225,6 +231,7 @@ def _claim_to_detail_response(siniestro: Siniestro, now: datetime) -> ClaimDetai
         ubicacion_lon=siniestro.ubicacion_lon,
         reserva_economica_acid=siniestro.reserva_economica_acid,
         flag_sospecha_fraude=siniestro.flag_sospecha_fraude,
+        fraude_desestimado=fraude_desestimado,
         flag_destruccion_total=siniestro.flag_destruccion_total,
         flag_alerta_exif=siniestro.flag_alerta_exif,
         flag_requiere_fosa_mecanica=siniestro.flag_requiere_fosa_mecanica,
@@ -608,7 +615,33 @@ async def get_claim_detail(
 ) -> ClaimDetailResponse:
     """Devuelve el expediente integral del siniestro con fotos, presupuestos, IA y liquidación."""
     siniestro = await _get_authorized_claim(db, claim_id, current_user, load_details=True)
-    return _claim_to_detail_response(siniestro, datetime.now(UTC))
+    fraude_desestimado = False
+    if not siniestro.flag_sospecha_fraude:
+        latest_dictamen = max(
+            siniestro.dictamenes_ia,
+            key=lambda item: item.created_at,
+            default=None,
+        )
+        clear_stmt = (
+            select(AuditLog)
+            .where(
+                AuditLog.tenant_id == current_user.tenant_id,
+                AuditLog.siniestro_id == claim_id,
+                AuditLog.accion == "ANTIFRAUD_FALSE_POSITIVE_CLEARED",
+            )
+            .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+        )
+        last_clear = (await db.execute(clear_stmt)).scalars().first()
+        if last_clear is not None and (
+            latest_dictamen is None or last_clear.created_at >= latest_dictamen.created_at
+        ):
+            fraude_desestimado = True
+
+    return _claim_to_detail_response(
+        siniestro,
+        datetime.now(UTC),
+        fraude_desestimado=fraude_desestimado,
+    )
 
 
 @router.post(

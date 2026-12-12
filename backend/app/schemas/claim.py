@@ -385,6 +385,7 @@ class ClaimDetailResponse(BaseModel):
     ubicacion_lon: Decimal | None = None
     reserva_economica_acid: Decimal
     flag_sospecha_fraude: bool
+    fraude_desestimado: bool = False
     flag_destruccion_total: bool
     flag_alerta_exif: bool
     flag_requiere_fosa_mecanica: bool

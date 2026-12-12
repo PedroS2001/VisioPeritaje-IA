@@ -420,6 +420,7 @@ export interface ClaimDetailResponse {
   ubicacion_lon: DecimalValue | null;
   reserva_economica_acid: DecimalValue;
   flag_sospecha_fraude: boolean;
+  fraude_desestimado: boolean;
   flag_destruccion_total: boolean;
   flag_alerta_exif: boolean;
   flag_requiere_fosa_mecanica: boolean;
@@ -555,6 +556,10 @@ export interface SettlementSignOffRequest {
   decision: SignOffDecision;
   motivo?: string | null;
   codigo_taller_asignado?: string | null;
+}
+
+export interface FraudClearRequest {
+  motivo: string;
 }
 
 export interface SettlementResponse {

@@ -12,6 +12,7 @@ from app.core.security import get_tenant_db_session, require_roles
 from app.models.enums import UserRole
 from app.models.identity import User
 from app.schemas.settlement import (
+    FraudClearRequest,
     SettlementAdjustRequest,
     SettlementCalculateRequest,
     SettlementResponse,
@@ -20,6 +21,7 @@ from app.schemas.settlement import (
 from app.services.settlement_engine import (
     adjust_settlement_with_audit,
     calculate_and_persist_settlement,
+    clear_fraud_block_with_audit,
     sign_off_settlement_with_erp,
 )
 
@@ -146,6 +148,45 @@ async def sign_off_claim_settlement(
             "decision": payload.decision.value,
             "estado_siniestro": result.estado_siniestro.value,
             "estado_liquidacion": result.estado_liquidacion.value,
+            "audit_log_id": str(result.audit_log_id) if result.audit_log_id else None,
+        },
+    )
+    return result
+
+
+@router.post(
+    "/{claim_id}/fraud/clear",
+    response_model=SettlementResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def clear_claim_fraud_block(
+    request: Request,
+    claim_id: UUID,
+    payload: FraudClearRequest,
+    current_user: User = Depends(require_roles(UserRole.GERENTE_ANTIFRAUDE)),
+    db: AsyncSession = Depends(get_tenant_db_session),
+) -> SettlementResponse:
+    """Desestima un falso positivo antifraude EXC-03 exclusivamente por GERENTE_ANTIFRAUDE."""
+    request_id = getattr(request.state, "request_id", None)
+    settings = getattr(request.app.state, "settings", None)
+    result = await clear_fraud_block_with_audit(
+        db,
+        claim_id=claim_id,
+        current_user=current_user,
+        payload=payload,
+        settings=settings,
+        request_id=request_id,
+        ip_origen=_client_ip(request),
+    )
+    logger.info(
+        "Alerta antifraude EXC-03 desestimada por gerencia antifraude",
+        extra={
+            "event": "antifraud_false_positive_cleared",
+            "claim_id": str(claim_id),
+            "settlement_id": str(result.id),
+            "estado_siniestro": result.estado_siniestro.value,
+            "estado_liquidacion": result.estado_liquidacion.value,
+            "bloqueada_por_fraude": result.bloqueada_por_fraude,
             "audit_log_id": str(result.audit_log_id) if result.audit_log_id else None,
         },
     )

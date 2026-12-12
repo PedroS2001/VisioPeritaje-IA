@@ -326,7 +326,7 @@ VisioPeritaje-IA/
   - **Verificación:** Dar de alta un vehículo nuevo con fotos de inspección previa y comprobarlas lado a lado en `OnboardingCompare`; `pytest` y `npm run build` verdes.
   - **Commit:** `feat(vehicles): carga y visor de fotos de inspeccion previa en alta de poliza`
 
-- [ ] **6.2 · Absolución Auditada de Falsos Positivos Antifraude (`EXC-03`)**
+- [x] **6.2 · Absolución Auditada de Falsos Positivos Antifraude (`EXC-03`)**
   - **Entregables:** Acción exclusiva de `GERENTE_ANTIFRAUDE` (endpoint `POST /v1/claims/{claim_id}/fraud/clear` o decisión auditada en `settlement_engine.py` con justificación obligatoria) que desbloquea un falso positivo `EXC-03` conservando la evidencia histórica `pgvector` y registrando traza inmutable en `AuditLog` + modal `<dialog>` nativo de absolución en `CesviAuditPanel.tsx` / `OnboardingCompare.tsx`.
   - **Verificación:** `pytest` validando `403` para `PERITO_AUDITOR`/`TALLER`, desbloqueo efectivo por `GERENTE_ANTIFRAUDE` con `AuditLog` y posterior liquidación/sign-off exitoso.
   - **Commit:** `feat(antifraud): absolucion auditada de falsos positivos EXC-03 por gerente antifraude`
