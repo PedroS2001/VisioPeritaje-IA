@@ -337,3 +337,14 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
   2. **Frontend:** `clearClaimFraudBlock` en `client.ts`, 3 estados en `OnboardingCompare.tsx` (bloqueo activo, coincidencia revisada/desestimada y original), botón `"Desestimar falso positivo"` + modal `<dialog>` nativo en `CesviAuditPanel.tsx` y coordinación desde `AdjusterConsolePage.tsx`.
 - **Incidencias resueltas:** El caso seedeado `#2026-088412` (`CASE_1_ID`) figuraba en estado `RECHAZADO` en la base Docker local por pruebas manuales previas; se restauró su estado canónico seedeado para validar la regresión completa.
 - **Verificación:** `docker compose exec -T backend ruff check app tests` (`All checks passed!`), `pytest tests/test_settlement_engine.py tests/test_settlement_api.py -v` (`18 passed`) y `npm run typecheck && npm run build` verde.
+
+### Iteración #29 · Timeline Visual de Auditoría (`AuditLog`) en Consola del Perito (2026-12-12)
+
+- **Contexto / Sub-tarea:** Sub-tarea `6.3` (`PLAN_FASE_2.md`).
+- **Cambios implementados:**
+  1. **Backend:** `ClaimAuditLogItemResponse` y `ClaimAuditLogListResponse` en `schemas/settlement.py`, endpoint `GET /v1/claims/{claim_id}/audit-logs` en `api/v1/settlement.py` (RBAC `PERITO_AUDITOR`/`GERENTE_ANTIFRAUDE`, `403` para `TALLER`, aislamiento multi-tenant RLS `404` y outer join con `User` ordenado cronológicamente descendente) y test `test_claim_audit_logs_endpoint_timeline_rbac_and_rls` en `tests/test_settlement_api.py`.
+  2. **Frontend:** `listClaimAuditLogs` en `client.ts`, mapa `AUDIT_ACTION_LABELS` en `domain.ts`, nuevo componente `AuditTimelinePanel.tsx` (lista cronológica `<ol>` con `AbortController`, íconos por acción, usuario/rol y comparativo JSON anterior/nuevo en `<details>`) e integración como 3ª pestaña `Auditoría` en `AdjusterConsolePage.tsx` (oculta para `TALLER`, refresco automático tras cálculo/ajuste/absolución/sign-off).
+- **Verificación integral (6.1 + 6.2 + 6.3):**
+  - `cd frontend && npm run typecheck && npm run build` exitoso (`tsc --noEmit` + `vite build`).
+  - `docker compose up -d --build backend frontend` exitoso y `GET http://localhost:8000/v1/health` → `200 OK` (`postgres_pgvector: true`, `redis: true`).
+  - `docker compose exec -T backend ruff check app tests alembic` (`All checks passed!`) y suite completa `python -m pytest -v` con `146 passed` tras reiniciar el esquema local con Alembic y seed limpio (`4` siniestros, `36` OEM).

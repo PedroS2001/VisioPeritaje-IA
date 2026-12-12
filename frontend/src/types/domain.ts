@@ -562,6 +562,30 @@ export interface FraudClearRequest {
   motivo: string;
 }
 
+export interface ClaimAuditLogItemResponse {
+  id: string;
+  siniestro_id: string | null;
+  entidad: string;
+  entidad_id: string;
+  accion: string;
+  motivo: string | null;
+  user_id: string | null;
+  user_email: string | null;
+  user_nombre: string | null;
+  user_rol: UserRole | null;
+  valores_anteriores_json: Record<string, unknown> | null;
+  valores_nuevos_json: Record<string, unknown> | null;
+  request_id: string | null;
+  ip_origen: string | null;
+  created_at: string;
+}
+
+export interface ClaimAuditLogListResponse {
+  siniestro_id: string;
+  items: ClaimAuditLogItemResponse[];
+  total: number;
+}
+
 export interface SettlementResponse {
   id: string;
   siniestro_id: string;
@@ -750,6 +774,14 @@ export const FRANQUICIA_TYPE_LABELS: Record<FranquiciaTipo, string> = {
   FIJA: "Fija (ARS)",
   PORCENTUAL_SUMA: "% Suma asegurada",
   PORCENTUAL_DANO: "% Daño homologado",
+};
+
+export const AUDIT_ACTION_LABELS: Record<string, string> = {
+  SETTLEMENT_CALCULATE: "Cálculo determinístico CESVI",
+  SETTLEMENT_MANUAL_ADJUST: "Ajuste manual de baremo",
+  SETTLEMENT_SIGN_OFF: "Resolución y firma ERP",
+  ANTIFRAUD_FALSE_POSITIVE_CLEARED: "Falso positivo antifraude desestimado",
+  VEHICLE_ONBOARDING_PHOTOS_UPLOADED: "Carga de fotos de inspección previa",
 };
 
 /**

@@ -966,3 +966,130 @@ async def test_antifraud_exc03_false_positive_clear_rbac_recalculate_and_approve
             if cid is not None:
                 await _cleanup_temp_claim(session_factory, cid)
         await engine.dispose()
+
+
+async def test_claim_audit_logs_endpoint_timeline_rbac_and_rls() -> None:
+    """Valida GET /v1/claims/{id}/audit-logs: orden cronológico, RBAC 401/403 y RLS 404."""
+    engine = create_db_engine()
+    session_factory = create_session_factory(engine)
+    await seed_demo_data(session_factory)
+    app = _make_test_app()
+    temp_claim_id: UUID | None = None
+    tenant_b_id = uuid4()
+    perito_b_email = f"perito-audit-b-{tenant_b_id.hex[:8]}@visioperitaje.ar"
+    pw_b = "AuditTenantB#2026"
+
+    try:
+        temp_claim_id = await _create_temp_claim_fixture(session_factory)
+        async with session_factory() as setup_b, setup_b.begin():
+            await set_tenant_context(setup_b, tenant_b_id)
+            setup_b.add_all(
+                [
+                    Tenant(
+                        id=tenant_b_id,
+                        slug=f"audit-b-{tenant_b_id.hex[:8]}",
+                        nombre="Aseguradora Audit B",
+                        activo=True,
+                    ),
+                    User(
+                        id=uuid4(),
+                        tenant_id=tenant_b_id,
+                        email=perito_b_email,
+                        password_hash=hash_password(pw_b),
+                        nombre_completo="Perito Audit B",
+                        rol=UserRole.PERITO_AUDITOR,
+                        activo=True,
+                    ),
+                ]
+            )
+
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                # 401 sin token
+                r_anon = await client.get(f"/v1/claims/{temp_claim_id}/audit-logs")
+                assert r_anon.status_code == 401
+
+                hdr_taller = await _login(client, "taller@redhomologada.ar", "Taller2026!")
+                hdr_perito = await _login(client, "perito@visioperitaje.ar", "Perito2026!")
+                hdr_fraude = await _login(client, "fraude@visioperitaje.ar", "Fraude2026!")
+                hdr_perito_b = await _login(client, perito_b_email, pw_b)
+
+                # 403 para TALLER
+                r_taller = await client.get(
+                    f"/v1/claims/{temp_claim_id}/audit-logs",
+                    headers=hdr_taller,
+                )
+                assert r_taller.status_code == 403
+
+                # 404 aislamiento cross-tenant RLS
+                r_cross = await client.get(
+                    f"/v1/claims/{temp_claim_id}/audit-logs",
+                    headers=hdr_perito_b,
+                )
+                assert r_cross.status_code == 404
+
+                # Secuencia calculate -> adjust -> sign-off
+                assert (
+                    await client.post(
+                        f"/v1/claims/{temp_claim_id}/settlement/calculate",
+                        headers=hdr_perito,
+                    )
+                ).status_code == 200
+                assert (
+                    await client.patch(
+                        f"/v1/claims/{temp_claim_id}/settlement/adjust",
+                        headers=hdr_perito,
+                        json={
+                            "motivo": "Ajuste por verificación física de chapa",
+                            "ajustes": [
+                                {
+                                    "codigo_pieza": "PIEZA_GUARDABARROS_DEL_IZQ",
+                                    "horas_chapa_baremo": "5.00",
+                                }
+                            ],
+                        },
+                    )
+                ).status_code == 200
+                assert (
+                    await client.post(
+                        f"/v1/claims/{temp_claim_id}/sign-off",
+                        headers=hdr_perito,
+                        json={"decision": "APROBAR", "motivo": "Cierre auditado OK"},
+                    )
+                ).status_code == 200
+
+                # GERENTE_ANTIFRAUDE y PERITO_AUDITOR reciben los 3 eventos en orden descendente
+                r_logs = await client.get(
+                    f"/v1/claims/{temp_claim_id}/audit-logs",
+                    headers=hdr_fraude,
+                )
+                assert r_logs.status_code == 200, r_logs.text
+                body = r_logs.json()
+                assert body["siniestro_id"] == str(temp_claim_id)
+                assert body["total"] == 3
+                actions = [item["accion"] for item in body["items"]]
+                assert actions == [
+                    "SETTLEMENT_SIGN_OFF",
+                    "SETTLEMENT_MANUAL_ADJUST",
+                    "SETTLEMENT_CALCULATE",
+                ]
+                for item in body["items"]:
+                    assert item["user_email"] == "perito@visioperitaje.ar"
+                    assert item["user_rol"] == "PERITO_AUDITOR"
+                    assert item["user_nombre"]
+                    assert item["valores_nuevos_json"] is not None
+                assert body["items"][0]["valores_anteriores_json"] is not None
+                assert body["items"][1]["valores_anteriores_json"] is not None
+    finally:
+        if temp_claim_id is not None:
+            await _cleanup_temp_claim(session_factory, temp_claim_id)
+        async with session_factory() as clean_b, clean_b.begin():
+            await set_tenant_context(clean_b, tenant_b_id)
+            await clean_b.execute(
+                text("DELETE FROM users WHERE tenant_id = :tid"), {"tid": tenant_b_id}
+            )
+            await clean_b.execute(
+                text("DELETE FROM tenants WHERE id = :tid"), {"tid": tenant_b_id}
+            )
+        await engine.dispose()

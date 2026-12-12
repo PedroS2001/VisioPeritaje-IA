@@ -331,7 +331,7 @@ VisioPeritaje-IA/
   - **Verificación:** `pytest` validando `403` para `PERITO_AUDITOR`/`TALLER`, desbloqueo efectivo por `GERENTE_ANTIFRAUDE` con `AuditLog` y posterior liquidación/sign-off exitoso.
   - **Commit:** `feat(antifraud): absolucion auditada de falsos positivos EXC-03 por gerente antifraude`
 
-- [ ] **6.3 · Timeline Visual de Auditoría (`AuditLog`) en Consola del Perito**
+- [x] **6.3 · Timeline Visual de Auditoría (`AuditLog`) en Consola del Perito**
   - **Entregables:** Endpoint `GET /v1/claims/{claim_id}/audit-logs` (RBAC `PERITO_AUDITOR`/`GERENTE_ANTIFRAUDE`, aislamiento RLS) exponiendo historial cronológico de cálculos, ajustes manuales (diff JSON), absoluciones de fraude y sign-off ERP + pestaña/timeline de auditoría legal en `AdjusterConsolePage.tsx`.
   - **Verificación:** Recorrer `calculate → adjust → sign-off` y verificar la línea de tiempo completa en UI y tests de integración RBAC/RLS.
   - **Commit:** `feat(audit): endpoint y timeline visual de AuditLog en consola del perito`

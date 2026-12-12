@@ -15,6 +15,7 @@ import {
   getClaimDetail,
   listClaims,
 } from "../api/client";
+import { AuditTimelinePanel } from "../components/AuditTimelinePanel";
 import { CesviAuditPanel } from "../components/CesviAuditPanel";
 import { DamageCanvas } from "../components/DamageCanvas";
 import { ErrorAlert } from "../components/ErrorAlert";
@@ -36,7 +37,7 @@ interface AdjusterConsolePageProps {
   onBackToInbox: () => void;
 }
 
-type LeftConsoleTab = "evidence" | "policy";
+type LeftConsoleTab = "evidence" | "policy" | "audit";
 
 export function AdjusterConsolePage({
   userRole,
@@ -57,6 +58,7 @@ export function AdjusterConsolePage({
     useState<PieceCode | null>(null);
   const [leftTab, setLeftTab] = useState<LeftConsoleTab>("evidence");
   const [clearFraudRequestNonce, setClearFraudRequestNonce] = useState(0);
+  const [auditRefreshKey, setAuditRefreshKey] = useState(0);
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
@@ -185,6 +187,7 @@ export function AdjusterConsolePage({
   const handleSettlementUpdated = useCallback(
     (updated: SettlementResponse) => {
       setLiveSettlement(updated);
+      setAuditRefreshKey((prev) => prev + 1);
       if (claimDetail) {
         void getClaimDetail(claimDetail.id)
           .then((res) => setClaimDetail(res.data))
@@ -430,6 +433,18 @@ export function AdjusterConsolePage({
                   />
                 ) : null}
               </button>
+              {userRole !== "TALLER" ? (
+                <button
+                  id="tab-audit"
+                  type="button"
+                  role="tab"
+                  aria-selected={leftTab === "audit"}
+                  onClick={() => setLeftTab("audit")}
+                  className="ui-tab"
+                >
+                  Auditoría
+                </button>
+              ) : null}
             </div>
 
             <div
@@ -483,6 +498,21 @@ export function AdjusterConsolePage({
                 />
               ) : null}
             </div>
+
+            {userRole !== "TALLER" ? (
+              <div
+                role="tabpanel"
+                aria-labelledby="tab-audit"
+                hidden={leftTab !== "audit"}
+              >
+                {leftTab === "audit" ? (
+                  <AuditTimelinePanel
+                    claimId={claimDetail.id}
+                    refreshKey={auditRefreshKey}
+                  />
+                ) : null}
+              </div>
+            ) : null}
           </div>
 
           <div className="xl:col-span-7">

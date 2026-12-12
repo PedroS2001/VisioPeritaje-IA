@@ -5,13 +5,18 @@ from __future__ import annotations
 import logging
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_tenant_db_session, require_roles
+from app.models.claim import Siniestro
 from app.models.enums import UserRole
 from app.models.identity import User
+from app.models.settlement import AuditLog
 from app.schemas.settlement import (
+    ClaimAuditLogItemResponse,
+    ClaimAuditLogListResponse,
     FraudClearRequest,
     SettlementAdjustRequest,
     SettlementCalculateRequest,
@@ -191,3 +196,65 @@ async def clear_claim_fraud_block(
         },
     )
     return result
+
+
+@router.get(
+    "/{claim_id}/audit-logs",
+    response_model=ClaimAuditLogListResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def list_claim_audit_logs(
+    claim_id: UUID,
+    current_user: User = Depends(
+        require_roles(UserRole.PERITO_AUDITOR, UserRole.GERENTE_ANTIFRAUDE)
+    ),
+    db: AsyncSession = Depends(get_tenant_db_session),
+) -> ClaimAuditLogListResponse:
+    """Lista la bitácora AuditLog cronológica de un siniestro dentro del tenant."""
+    exists = (
+        await db.execute(
+            select(Siniestro.id).where(
+                Siniestro.id == claim_id,
+                Siniestro.tenant_id == current_user.tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if exists is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Siniestro no encontrado.",
+        )
+
+    rows = (
+        await db.execute(
+            select(AuditLog, User.email, User.nombre_completo, User.rol)
+            .outerjoin(User, AuditLog.user_id == User.id)
+            .where(
+                AuditLog.tenant_id == current_user.tenant_id,
+                AuditLog.siniestro_id == claim_id,
+            )
+            .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+        )
+    ).all()
+
+    items = [
+        ClaimAuditLogItemResponse(
+            id=audit.id,
+            siniestro_id=audit.siniestro_id,
+            entidad=audit.entidad,
+            entidad_id=audit.entidad_id,
+            accion=audit.accion,
+            motivo=audit.motivo,
+            user_id=audit.user_id,
+            user_email=user_email,
+            user_nombre=user_nombre,
+            user_rol=UserRole(user_rol) if user_rol else None,
+            valores_anteriores_json=audit.valores_anteriores_json,
+            valores_nuevos_json=audit.valores_nuevos_json,
+            request_id=audit.request_id,
+            ip_origen=audit.ip_origen,
+            created_at=audit.created_at,
+        )
+        for audit, user_email, user_nombre, user_rol in rows
+    ]
+    return ClaimAuditLogListResponse(siniestro_id=claim_id, items=items, total=len(items))

@@ -18,6 +18,7 @@ from app.models.enums import (
     PieceCode,
     SiniestroEstado,
     TechnicalAction,
+    UserRole,
 )
 
 _QUANT_2 = Decimal("0.01")
@@ -279,3 +280,35 @@ class SettlementResponse(BaseModel):
     @classmethod
     def _quantize_totals(cls, value: Decimal) -> Decimal:
         return _quantize_decimal(value)
+
+
+class ClaimAuditLogItemResponse(BaseModel):
+    """Evento cronológico inmutable de AuditLog asociado a un siniestro."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    siniestro_id: UUID | None = None
+    entidad: str
+    entidad_id: str
+    accion: str
+    motivo: str | None = None
+    user_id: UUID | None = None
+    user_email: str | None = None
+    user_nombre: str | None = None
+    user_rol: UserRole | None = None
+    valores_anteriores_json: dict[str, Any] | None = None
+    valores_nuevos_json: dict[str, Any] | None = None
+    request_id: str | None = None
+    ip_origen: str | None = None
+    created_at: datetime
+
+
+class ClaimAuditLogListResponse(BaseModel):
+    """Listado cronológico descendente de eventos AuditLog de un siniestro."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    siniestro_id: UUID
+    items: list[ClaimAuditLogItemResponse]
+    total: int

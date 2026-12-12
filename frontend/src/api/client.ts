@@ -3,6 +3,7 @@ import type {
   AnguloFoto,
   ApiErrorEnvelope,
   AuthenticatedUserResponse,
+  ClaimAuditLogListResponse,
   ClaimCreateRequest,
   ClaimDetailResponse,
   ClaimListResponse,
@@ -661,6 +662,19 @@ export async function clearClaimFraudBlock(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+}
+
+export async function listClaimAuditLogs(
+  claimId: string,
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<ClaimAuditLogListResponse>> {
+  return apiFetch<ClaimAuditLogListResponse>(
+    `/v1/claims/${claimId}/audit-logs`,
+    {
+      method: "GET",
+      signal,
+    },
+  );
 }
 
 export async function fetchFinOpsAnalytics(
