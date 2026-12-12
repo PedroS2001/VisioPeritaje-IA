@@ -24,7 +24,7 @@ Documento de referencia y seguimiento para la construcción, verificación y des
 1. **Frontera quirúrgica IA vs. Determinismo:** El VLM únicamente percibe y devuelve un JSON Pydantic cerrado (`VisionDamageAssessmentResponse`: pieza, severidad física, acción técnica, bounding box y preexistencia). **Tiene estrictamente prohibido manejar dinero, precios o sumas.** El 100% de horas de chapa, paños de pintura (Baremo CESVI), repuestos por VIN, franquicias y cláusula de Destrucción Total (80%) se calcula en Python con `Decimal` y PostgreSQL ACID.
 2. **Barrera Forense a Costo USD 0:** El backend valida nitidez (`OpenCV` Laplaciano > 100), iluminación (> 30), MIME/tamaño, `SHA-256`, metadatos EXIF y ELA antes de consumir un solo token de IA. Las fotos inválidas retornan `HTTP 422`.
 3. **Arquitectura "Local-Ready" real:** El adaptador de inferencia permite conmutar entre nube (`gemini`) y ejecución local (`local_ollama`) para validar el análisis de SLMs (20% de la rúbrica).
-4. **Commits progresivos reales:** Construcción incremental en **8 fases y 37 sub-tareas atómicas (0.1 → 7.3, desdoblando 1.1 en 1.1a/1.1b, Fase 4 en 4.1a–4.3b y Fase 5 en 5.1a–5.5 con 1 pantalla/funcionalidad por commit)** con commits pequeños y descriptivos en `PedroS2001/VisioPeritaje-IA` (requisito eliminatorio contra el "commit único").
+4. **Commits progresivos reales:** Construcción incremental en **9 fases y 46 sub-tareas atómicas (0.1 → 8.3, desdoblando 1.1 en 1.1a/1.1b, Fase 4 en 4.1a–4.3b, Fase 5 en 5.1a–5.5 y Fase 6 en 6.1–6.9 con 1 pantalla/funcionalidad por commit)** con commits pequeños y descriptivos en `PedroS2001/VisioPeritaje-IA` (requisito eliminatorio contra el "commit único").
 
 ---
 
@@ -134,7 +134,7 @@ VisioPeritaje-IA/
 
 ---
 
-## 5. Hoja de Ruta Detallada (8 Fases · 37 Sub-tareas)
+## 5. Hoja de Ruta Detallada (9 Fases · 46 Sub-tareas)
 
 ### Fase 0 · Esqueleto del Proyecto, Infraestructura Local y Skills Co-Work
 
@@ -319,38 +319,87 @@ VisioPeritaje-IA/
 
 ---
 
-### Fase 6 · Blindaje OWASP y Prueba de IA Local (`SLMs`)
+### Fase 6 · Completitud Operativa del Flujo End-to-End (Pre-OWASP / Pre-Deploy)
 
-- [ ] **6.1 · Rate Limiting Redis, Headers HTTP y Privacidad PII**
+- [x] **6.1 · Carga y Visor de Fotos de Inspección Previa (Alta de Póliza)**
+  - **Entregables:** Endpoints `POST /v1/vehicles/{vehicle_id}/onboarding-photos` y `GET /v1/vehicles/{vehicle_id}/onboarding-photos/{photo_id}/image` (RBAC `PERITO_AUDITOR`, normalización WebP vía `StorageAdapter`, persistencia en `FotoInspeccionPrevia` con RLS `tenant_id`) + carga guiada de fotos previas en `VehicleCreateModal.tsx` / `VehiclesPage.tsx` reflejada automáticamente en `OnboardingCompare.tsx`.
+  - **Verificación:** Dar de alta un vehículo nuevo con fotos de inspección previa y comprobarlas lado a lado en `OnboardingCompare`; `pytest` y `npm run build` verdes.
+  - **Commit:** `feat(vehicles): carga y visor de fotos de inspeccion previa en alta de poliza`
+
+- [ ] **6.2 · Absolución Auditada de Falsos Positivos Antifraude (`EXC-03`)**
+  - **Entregables:** Acción exclusiva de `GERENTE_ANTIFRAUDE` (endpoint `POST /v1/claims/{claim_id}/fraud/clear` o decisión auditada en `settlement_engine.py` con justificación obligatoria) que desbloquea un falso positivo `EXC-03` conservando la evidencia histórica `pgvector` y registrando traza inmutable en `AuditLog` + modal `<dialog>` nativo de absolución en `CesviAuditPanel.tsx` / `OnboardingCompare.tsx`.
+  - **Verificación:** `pytest` validando `403` para `PERITO_AUDITOR`/`TALLER`, desbloqueo efectivo por `GERENTE_ANTIFRAUDE` con `AuditLog` y posterior liquidación/sign-off exitoso.
+  - **Commit:** `feat(antifraud): absolucion auditada de falsos positivos EXC-03 por gerente antifraude`
+
+- [ ] **6.3 · Timeline Visual de Auditoría (`AuditLog`) en Consola del Perito**
+  - **Entregables:** Endpoint `GET /v1/claims/{claim_id}/audit-logs` (RBAC `PERITO_AUDITOR`/`GERENTE_ANTIFRAUDE`, aislamiento RLS) exponiendo historial cronológico de cálculos, ajustes manuales (diff JSON), absoluciones de fraude y sign-off ERP + pestaña/timeline de auditoría legal en `AdjusterConsolePage.tsx`.
+  - **Verificación:** Recorrer `calculate → adjust → sign-off` y verificar la línea de tiempo completa en UI y tests de integración RBAC/RLS.
+  - **Commit:** `feat(audit): endpoint y timeline visual de AuditLog en consola del perito`
+
+- [ ] **6.4 · Pulido RBAC en Navegación y Vistas por Rol (`AppShell` y Páginas)**
+  - **Entregables:** Alineación 1:1 entre permisos del backend y visibilidad en UI (`AppShell.tsx`, `ClaimsListPage.tsx`, `VehiclesPage.tsx`, `MobileCapturePage.tsx`, `AdjusterConsolePage.tsx`): ocultar `Nueva auditoría` para `GERENTE_ANTIFRAUDE`, adaptar la vista del `TALLER` a seguimiento de sus propios expedientes (sin controles de liquidación ni alta de vehículos) y mostrar badges claros por rol.
+  - **Verificación:** Recorrido en navegador con los 3 usuarios demo sin botones muertos ni `403` accidentales; `npm run typecheck && npm run build` verde.
+  - **Commit:** `feat(ui): adaptacion estricta de navegacion y controles por rol RBAC`
+
+- [ ] **6.5 · Ampliaciones de Presupuesto de Taller y Vista de Resolución**
+  - **Entregables:** Endpoint `POST /v1/claims/{claim_id}/budgets` (RBAC `TALLER` propietario y `PERITO_AUDITOR`) para registrar presupuestos revisados o ampliaciones por daños descubiertos al desarmar (ligado a `EXC-06` fosa mecánica), versionado en `PresupuestoTaller`/`ItemPresupuestoTaller`, comparativa multi-versión en `CesviAuditPanel.tsx` y panel claro de estado/motivo de resolución visible para el `TALLER`.
+  - **Verificación:** `pytest` validando alta de ampliación por `TALLER` (403 si es siniestro ajeno), recálculo CESVI actualizado y visualización del dictamen por el taller.
+  - **Commit:** `feat(claims): ampliaciones de presupuesto de taller y vista de resolucion`
+
+- [ ] **6.6 · Extracción OCR / Parseo Estructurado de Presupuestos (PDF / Foto)**
+  - **Entregables:** Endpoint `POST /v1/claims/budgets/parse-document` que recibe PDF o imagen de presupuesto, encapsula todo texto extraído en `<untrusted_document_text>` (OWASP LLM01) y utiliza el adaptador Local-Ready (`gemini` / `local_ollama` / `mock`) para devolver un borrador Pydantic cerrado (`ParsedBudgetDraftResponse` con `Decimal`) + botón *"Importar desde PDF/Foto"* en `MobileCapturePage.tsx` con confirmación humana antes de guardar.
+  - **Verificación:** Tests unitarios/API de parseo (incluyendo intento de prompt injection neutralizado) y prellenado interactivo verificado en UI.
+  - **Commit:** `feat(ocr): extraccion estructurada de presupuestos PDF/foto protegida contra LLM01`
+
+- [ ] **6.7 · Exportación PDF de Dictamen Pericial y Orden de Reparación**
+  - **Entregables:** Endpoint `GET /v1/claims/{claim_id}/settlement/export-pdf` generando PDF oficial determinístico (`application/pdf`) con resumen del expediente, comparativa CESVI vs. presupuesto, franquicia/DT 80% y hash `sha256_integrity` del payload ERP (versión *Orden de Reparación* descargable por el `TALLER` propietario cuando el caso está aprobado) + botones de descarga en `AdjusterConsolePage.tsx` / `CesviAuditPanel.tsx`.
+  - **Verificación:** `pytest` validando cabecera `%PDF-`, RBAC (`403` para taller en casos no aprobados o ajenos) y descarga real desde el navegador.
+  - **Commit:** `feat(settlement): exportacion PDF de dictamen pericial y orden de reparacion`
+
+- [ ] **6.8 · Inspección y Reprocesamiento de Cola DLQ (`dlq:vlm_failed`) desde FinOps**
+  - **Entregables:** Endpoints `GET /v1/analytics/dlq` y `POST /v1/analytics/dlq/{claim_id}/retry` (RBAC `PERITO_AUDITOR`/`GERENTE_ANTIFRAUDE`, aislamiento estricto por `tenant_id`) para listar incidentes en `dlq:vlm_failed`, reencolar/reintentar el análisis VLM cuando el proveedor se recupere y dejar registro en `AuditLog` + tabla operativa con botón `Reintentar` en `FinOpsDashboardPage.tsx`.
+  - **Verificación:** Test de integración enviando un siniestro a DLQ, verificando aislamiento multi-tenant y reprocesamiento exitoso (`HTTP 200`).
+  - **Commit:** `feat(finops): inspeccion y reprocesamiento de cola DLQ vlm_failed desde UI`
+
+- [ ] **6.9 · ABM Administrativo de Baremo CESVI, Catálogo OEM por VIN y Usuarios**
+  - **Entregables:** Endpoints CRUD multi-tenant para gestionar tarifas del **Baremo CESVI** (valor hora chapa, paño pintura y reglas pieza × severidad en `Decimal`), precios del **Catálogo OEM por VIN**, y alta/edición/activación de usuarios (`TALLER`, `PERITO_AUDITOR`, `GERENTE_ANTIFRAUDE`) con auditoría en `AuditLog` + pantalla administrativa (`AdminCatalogPage.tsx`) con pestañas `Baremo CESVI`, `Repuestos OEM` y `Usuarios`.
+  - **Verificación:** Actualizar tarifas CESVI/OEM desde UI/API, recalcular un siniestro verificando precisión al centavo en `Decimal`, y probar alta/desactivación de usuario; `pytest` y `npm run build` verdes.
+  - **Commit:** `feat(admin): ABM de baremo CESVI, catalogo OEM por VIN y gestion de usuarios`
+
+---
+
+### Fase 7 · Blindaje OWASP y Prueba de IA Local (`SLMs`)
+
+- [ ] **7.1 · Rate Limiting Redis, Headers HTTP y Privacidad PII**
   - **Entregables:** `backend/app/core/rate_limit.py` (OWASP API4 por IP y usuario autenticado), headers de seguridad HTTP (`nosniff`, `DENY`, `Referrer-Policy`, CSP) y error handler global sin fuga de stack traces en `main.py` (OWASP API3), más redacción de PII en logs y prompts (Ley 25.326).
   - **Verificación:** Prueba disparando `HTTP 429` al superar cuota y verificación de headers HTTP.
   - **Commit:** `feat(security): rate limiting Redis OWASP API4, headers HTTP y mascara PII`
 
-- [ ] **6.2 · Tests Automatizados y Script de Auditoría OWASP**
+- [ ] **7.2 · Tests Automatizados y Script de Auditoría OWASP**
   - **Entregables:** `backend/tests/test_security_owasp.py` y `scripts/security_audit_check.py` validando los 4 vectores obligatorios (`LLM01`, `API3`, `Privacidad`, `API4`) y chequeo de cero secretos en el repositorio.
   - **Verificación:** `pytest tests/test_security_owasp.py` 100% verde.
   - **Commit:** `test(security): suite OWASP LLM01/API3/API4 y auditoria de privacidad`
 
-- [ ] **6.3 · Benchmark Empírico con Ollama Local (`SLMs`)**
+- [ ] **7.3 · Benchmark Empírico con Ollama Local (`SLMs`)**
   - **Entregables:** `scripts/benchmark_local_ollama.py` ejecutando un caso real con `LLM_BACKEND=local_ollama`, registrando latencia (ms), validez JSON Pydantic y trade-offs de VRAM/calidad frente a Gemini Cloud.
   - **Verificación:** Salida reproducible en terminal lista para documentar la Sección 7 del informe.
   - **Commit:** `feat(local-ai): script de benchmark Ollama local vs Gemini cloud`
 
 ---
 
-### Fase 7 · Despliegue en Producción y Evidencia de Entrega 2
+### Fase 8 · Despliegue en Producción y Evidencia de Entrega 2
 
-- [ ] **7.1 · Deploy Backend + Persistencia Cloud**
+- [ ] **8.1 · Deploy Backend + Persistencia Cloud**
   - **Entregables:** `render.yaml`, provisión de PostgreSQL + `pgvector` (Supabase/Neon) y Redis (Upstash), deploy de FastAPI en Render, ejecución de migraciones y seed en producción.
   - **Verificación:** `GET https://<backend>/v1/health` → `200 OK` y Swagger `/docs` accesible en vivo.
   - **Commit:** `chore(deploy): configuracion Render, Postgres pgvector cloud y Redis`
 
-- [ ] **7.2 · Deploy Frontend en Vercel y Verificación E2E en Vivo**
+- [ ] **8.2 · Deploy Frontend en Vercel y Verificación E2E en Vivo**
   - **Entregables:** `frontend/vercel.json`, deploy en Vercel apuntando al backend en vivo y validación E2E completa sobre las URLs públicas (login, compresión WebP cliente, `422`, análisis IA, baremo CESVI y sign-off persistido).
   - **Verificación:** URL pública viva 100% operativa sin errores de consola ni CORS.
   - **Commit:** `chore(deploy): configuracion Vercel y validacion E2E en produccion`
 
-- [ ] **7.3 · README Final y Paquete de Evidencias de Silicio**
+- [ ] **8.3 · README Final y Paquete de Evidencias de Silicio**
   - **Entregables:** Actualización de `README.md` con enlaces en vivo, arquitectura y credenciales demo + carpeta `docs/evidencia_entrega_2/` (logs reales `HTTP 200` con ms/tokens, tabla de 5+ heurísticas de Nielsen, log OWASP y bitácora Co-Work lista para el informe PDF de 15–20 páginas).
   - **Verificación:** Checklist completo de Entrega 2 y `git log --oneline` con historial progresivo limpio.
   - **Commit:** `docs(entrega2): README final y evidencias de silicio para informe PDF`

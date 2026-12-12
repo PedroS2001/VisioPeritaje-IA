@@ -1,15 +1,19 @@
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowUpRight,
+  Camera,
   CheckCircle2,
   GitCompare,
   ShieldAlert,
   Wrench,
 } from "lucide-react";
 
+import { fetchOnboardingPhotoBlob } from "../api/client";
 import {
   ANGLE_LABELS,
   formatDateAr,
+  isSyntheticSeedPhotoHash,
   parseDecimalDisplay,
   PIECE_LABELS,
   type ClaimAiAssessmentSummaryResponse,
@@ -49,7 +53,74 @@ export function OnboardingCompare({
   twinClaimId,
   onOpenTwinClaim,
 }: OnboardingCompareProps) {
-  const onboarding = onboardingPhotos[0] ?? null;
+  const [selectedOnboardingId, setSelectedOnboardingId] = useState<string>(
+    onboardingPhotos[0]?.id ?? "",
+  );
+  const [onboardingImageUrl, setOnboardingImageUrl] = useState<string | null>(
+    null,
+  );
+  const [isLoadingPhoto, setIsLoadingPhoto] = useState(false);
+
+  useEffect(() => {
+    setSelectedOnboardingId((prev) => {
+      if (onboardingPhotos.some((item) => item.id === prev)) {
+        return prev;
+      }
+      return onboardingPhotos[0]?.id ?? "";
+    });
+  }, [onboardingPhotos]);
+
+  const onboarding =
+    onboardingPhotos.find((item) => item.id === selectedOnboardingId) ??
+    onboardingPhotos[0] ??
+    null;
+
+  const isSyntheticOnboarding = isSyntheticSeedPhotoHash(
+    onboarding?.sha256_hash,
+  );
+
+  useEffect(() => {
+    if (!onboarding || isSyntheticOnboarding) {
+      setOnboardingImageUrl(null);
+      setIsLoadingPhoto(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    let objectUrl: string | null = null;
+    setIsLoadingPhoto(true);
+
+    fetchOnboardingPhotoBlob(
+      onboarding.vehiculo_id,
+      onboarding.id,
+      controller.signal,
+    )
+      .then((res) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        objectUrl = URL.createObjectURL(res.blob);
+        setOnboardingImageUrl(objectUrl);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setOnboardingImageUrl(null);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsLoadingPhoto(false);
+        }
+      });
+
+    return () => {
+      controller.abort();
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [onboarding, isSyntheticOnboarding]);
+
   const preexistingItems = onboarding?.danos_preexistentes_json ?? [];
   const hasOnboardingPreexisting = preexistingItems.length > 0;
 
@@ -108,9 +179,54 @@ export function OnboardingCompare({
           </div>
 
           {onboarding ? (
-            <p className="text-xs text-slate-300">
-              Vista: {ANGLE_LABELS[onboarding.angulo]}
-            </p>
+            <div className="space-y-2">
+              {onboardingPhotos.length > 1 ? (
+                <div className="flex flex-wrap gap-1">
+                  {onboardingPhotos.map((item, idx) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSelectedOnboardingId(item.id)}
+                      className={`rounded border px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                        item.id === onboarding.id
+                          ? "border-sky-500/50 bg-sky-500/20 text-sky-200"
+                          : "border-slate-700 bg-[#111827] text-slate-300 hover:border-slate-600"
+                      }`}
+                    >
+                      {idx + 1}. {ANGLE_LABELS[item.angulo]}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-300">
+                  Vista: {ANGLE_LABELS[onboarding.angulo]}
+                </p>
+              )}
+
+              <div className="overflow-hidden rounded-lg border border-slate-800 bg-[#070c17]">
+                {onboardingImageUrl ? (
+                  <img
+                    src={onboardingImageUrl}
+                    alt={`Inspección previa ${ANGLE_LABELS[onboarding.angulo]}`}
+                    className="aspect-square w-full object-contain"
+                  />
+                ) : (
+                  <div className="flex aspect-video w-full flex-col items-center justify-center gap-1.5 p-3 text-center">
+                    <Camera
+                      className="h-5 w-5 text-slate-500"
+                      aria-hidden="true"
+                    />
+                    <span className="text-[11px] text-slate-400">
+                      {isSyntheticOnboarding
+                        ? "Registro de referencia (caso demo)"
+                        : isLoadingPhoto
+                          ? "Cargando foto previa…"
+                          : "Vista previa no disponible"}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
           ) : (
             <p className="text-xs text-slate-400">
               Sin inspección previa cargada.

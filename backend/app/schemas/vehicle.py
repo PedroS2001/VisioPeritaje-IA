@@ -11,7 +11,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import FranquiciaTipo
-from app.schemas.claim import ClaimPolicyResponse
+from app.schemas.claim import ClaimPolicyResponse, OnboardingPhotoResponse
 
 _QUANT_2 = Decimal("0.01")
 _PATENTE_RE = re.compile(r"^[A-Z0-9-]{5,24}$")
@@ -176,7 +176,29 @@ class VehicleSummaryResponse(BaseModel):
     siniestros_count: int
     oem_parts_count: int
     oem_catalog_ready: bool
+    onboarding_photos_count: int = 0
+    fotos_inspeccion_previa: list[OnboardingPhotoResponse] = Field(default_factory=list)
     created_at: datetime
+
+
+class OnboardingPhotoListResponse(BaseModel):
+    """Listado de fotografías de inspección previa asociadas a un vehículo."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    vehiculo_id: UUID
+    items: list[OnboardingPhotoResponse]
+    total: int
+
+
+class OnboardingPhotoUploadResponse(BaseModel):
+    """Resultado de ingesta forense y almacenamiento WebP de fotos de inspección previa."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    vehiculo_id: UUID
+    uploaded_count: int
+    fotos: list[OnboardingPhotoResponse]
 
 
 class VehicleListResponse(BaseModel):

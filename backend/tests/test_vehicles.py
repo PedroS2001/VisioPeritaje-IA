@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import io
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+import cv2
 import httpx
+import numpy as np
+from PIL import Image
 from sqlalchemy import func, select, text
 
 from app.core.config import get_settings
@@ -27,7 +31,13 @@ async def _cleanup_test_tenant(session_factory, tenant_id: UUID) -> None:
     async with session_factory() as session, session.begin():
         await set_tenant_context(session, tenant_id)
         await session.execute(
+            text("DELETE FROM audit_logs WHERE tenant_id = :tid"), {"tid": tenant_id}
+        )
+        await session.execute(
             text("DELETE FROM fotos_siniestro WHERE tenant_id = :tid"), {"tid": tenant_id}
+        )
+        await session.execute(
+            text("DELETE FROM fotos_inspeccion_previa WHERE tenant_id = :tid"), {"tid": tenant_id}
         )
         await session.execute(
             text("DELETE FROM items_presupuesto_taller WHERE tenant_id = :tid"),
@@ -362,6 +372,250 @@ async def test_vehicles_create_rbac_oem_autogen_and_claim_integration() -> None:
                     json=vehicle_payload_1,
                 )
                 assert create_b.status_code == 201
+    finally:
+        await _cleanup_test_tenant(session_factory, tenant_a_id)
+        await _cleanup_test_tenant(session_factory, tenant_b_id)
+        await engine.dispose()
+
+
+def _make_sharp_onboarding_png_bytes(seed: int = 11) -> bytes:
+    """Genera una imagen sintética nítida y bien iluminada válida para forensics."""
+    rng = np.random.default_rng(seed)
+    canvas = rng.integers(85, 195, size=(640, 640, 3), dtype=np.uint8)
+    for step in range(40, 600, 48):
+        cv2.rectangle(canvas, (step, step), (640 - step, 640 - step), (235, 210, 45), 3)
+        cv2.line(canvas, (step, 40), (640 - step, 600), (30, 60, 210), 2)
+    pil_img = Image.fromarray(cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB))
+    out = io.BytesIO()
+    pil_img.save(out, format="PNG")
+    return out.getvalue()
+
+
+def _make_blurry_onboarding_png_bytes() -> bytes:
+    """Genera una imagen uniforme borrosa que debe rechazarse con HTTP 422."""
+    canvas = np.full((480, 480, 3), 128, dtype=np.uint8)
+    pil_img = Image.fromarray(canvas)
+    out = io.BytesIO()
+    pil_img.save(out, format="PNG")
+    return out.getvalue()
+
+
+async def test_vehicle_onboarding_photos_upload_image_rbac_forensics_and_claim_detail() -> None:
+    """Valida carga de fotos de inspección previa, forense 422, RBAC, visor WebP y RLS."""
+    base_settings = get_settings()
+    engine = create_db_engine(base_settings)
+    session_factory = create_session_factory(engine)
+
+    tenant_a_id = uuid4()
+    tenant_b_id = uuid4()
+    suffix_a = tenant_a_id.hex[:8]
+    suffix_b = tenant_b_id.hex[:8]
+    pw = "OnboardingTest#2026"
+    pw_hash = hash_password(pw)
+    now = datetime.now(UTC)
+
+    perito_a_email = f"perito-onb-a-{suffix_a}@visioperitaje.ar"
+    taller_a_email = f"taller-onb-a-{suffix_a}@visioperitaje.ar"
+    gerente_a_email = f"gerente-onb-a-{suffix_a}@visioperitaje.ar"
+    perito_b_email = f"perito-onb-b-{suffix_b}@visioperitaje.ar"
+
+    patente = f"OB{suffix_a[:3].upper()}77"
+    vin = f"8ADOB{suffix_a.upper()}01"
+
+    app = create_app(base_settings)
+
+    try:
+        async with session_factory() as setup_a, setup_a.begin():
+            await set_tenant_context(setup_a, tenant_a_id)
+            setup_a.add_all(
+                [
+                    Tenant(
+                        id=tenant_a_id,
+                        slug=f"onb-test-a-{suffix_a}",
+                        nombre="Aseguradora Onboarding A",
+                        activo=True,
+                    ),
+                    User(
+                        id=uuid4(),
+                        tenant_id=tenant_a_id,
+                        email=perito_a_email,
+                        password_hash=pw_hash,
+                        nombre_completo="Perito Onboarding A",
+                        rol=UserRole.PERITO_AUDITOR,
+                        activo=True,
+                    ),
+                    User(
+                        id=uuid4(),
+                        tenant_id=tenant_a_id,
+                        email=taller_a_email,
+                        password_hash=pw_hash,
+                        nombre_completo="Taller Onboarding A",
+                        rol=UserRole.TALLER,
+                        taller_codigo="TAL-OB-A",
+                        activo=True,
+                    ),
+                    User(
+                        id=uuid4(),
+                        tenant_id=tenant_a_id,
+                        email=gerente_a_email,
+                        password_hash=pw_hash,
+                        nombre_completo="Gerente Onboarding A",
+                        rol=UserRole.GERENTE_ANTIFRAUDE,
+                        activo=True,
+                    ),
+                ]
+            )
+
+        async with session_factory() as setup_b, setup_b.begin():
+            await set_tenant_context(setup_b, tenant_b_id)
+            setup_b.add_all(
+                [
+                    Tenant(
+                        id=tenant_b_id,
+                        slug=f"onb-test-b-{suffix_b}",
+                        nombre="Aseguradora Onboarding B",
+                        activo=True,
+                    ),
+                    User(
+                        id=uuid4(),
+                        tenant_id=tenant_b_id,
+                        email=perito_b_email,
+                        password_hash=pw_hash,
+                        nombre_completo="Perito Onboarding B",
+                        rol=UserRole.PERITO_AUDITOR,
+                        activo=True,
+                    ),
+                ]
+            )
+
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                perito_a_token = (
+                    await client.post(
+                        "/v1/auth/login", json={"email": perito_a_email, "password": pw}
+                    )
+                ).json()["access_token"]
+                taller_a_token = (
+                    await client.post(
+                        "/v1/auth/login", json={"email": taller_a_email, "password": pw}
+                    )
+                ).json()["access_token"]
+                gerente_a_token = (
+                    await client.post(
+                        "/v1/auth/login", json={"email": gerente_a_email, "password": pw}
+                    )
+                ).json()["access_token"]
+                perito_b_token = (
+                    await client.post(
+                        "/v1/auth/login", json={"email": perito_b_email, "password": pw}
+                    )
+                ).json()["access_token"]
+
+                vehicle_res = await client.post(
+                    "/v1/vehicles",
+                    headers={"Authorization": f"Bearer {perito_a_token}"},
+                    json={
+                        "patente": patente,
+                        "vin": vin,
+                        "marca": "Peugeot",
+                        "modelo": "208",
+                        "anio": 2024,
+                        "segmento_oem": "HATCHBACK",
+                        "poliza": {
+                            "numero_poliza": f"POL-OB-{suffix_a}",
+                            "asegurado_nombre": "Luciana Pereyra",
+                            "suma_asegurada": "18000000.00",
+                            "tipo_franquicia": "FIJA",
+                            "valor_franquicia": "150000.00",
+                        },
+                    },
+                )
+                assert vehicle_res.status_code == 201
+                vehicle_id = vehicle_res.json()["id"]
+                assert vehicle_res.json()["onboarding_photos_count"] == 0
+
+                sharp_png = _make_sharp_onboarding_png_bytes()
+                blurry_png = _make_blurry_onboarding_png_bytes()
+
+                # RBAC: TALLER y GERENTE_ANTIFRAUDE no pueden subir fotos previas -> 403
+                for denied_token in (taller_a_token, gerente_a_token):
+                    denied_res = await client.post(
+                        f"/v1/vehicles/{vehicle_id}/onboarding-photos",
+                        headers={"Authorization": f"Bearer {denied_token}"},
+                        files=[("files", ("frontal.png", sharp_png, "image/png"))],
+                    )
+                    assert denied_res.status_code == 403
+
+                # Forense USD 0: foto borrosa -> 422
+                blurry_res = await client.post(
+                    f"/v1/vehicles/{vehicle_id}/onboarding-photos",
+                    headers={"Authorization": f"Bearer {perito_a_token}"},
+                    files=[("files", ("borrosa.png", blurry_png, "image/png"))],
+                    data={"angulos": "FRONTAL"},
+                )
+                assert blurry_res.status_code == 422
+
+                # Subida válida por PERITO_AUDITOR con daño preexistente en PIEZA_CAPOT -> 201
+                upload_res = await client.post(
+                    f"/v1/vehicles/{vehicle_id}/onboarding-photos",
+                    headers={"Authorization": f"Bearer {perito_a_token}"},
+                    files=[("files", ("frontal.png", sharp_png, "image/png"))],
+                    data={
+                        "angulos": "FRONTAL",
+                        "observaciones_alta": "Pequeño toque en capot al suscribir.",
+                        "danos_preexistentes_piezas": "PIEZA_CAPOT",
+                    },
+                )
+                assert upload_res.status_code == 201
+                upload_body = upload_res.json()
+                assert upload_body["uploaded_count"] == 1
+                photo = upload_body["fotos"][0]
+                assert photo["vehiculo_id"] == vehicle_id
+                assert photo["angulo"] == "FRONTAL"
+                assert photo["observaciones_alta"] == "Pequeño toque en capot al suscribir."
+                assert photo["danos_preexistentes_json"][0]["piece_id"] == "PIEZA_CAPOT"
+
+                # Descarga WebP autenticada -> 200
+                img_res = await client.get(
+                    photo["image_url"],
+                    headers={"Authorization": f"Bearer {taller_a_token}"},
+                )
+                assert img_res.status_code == 200
+                assert img_res.headers["content-type"].startswith("image/webp")
+                assert img_res.headers["x-evidence-sha256"] == photo["sha256_hash"]
+                assert len(img_res.content) > 100
+
+                # Listado de fotos previas del vehículo -> 200
+                list_photos_res = await client.get(
+                    f"/v1/vehicles/{vehicle_id}/onboarding-photos",
+                    headers={"Authorization": f"Bearer {perito_a_token}"},
+                )
+                assert list_photos_res.status_code == 200
+                assert list_photos_res.json()["total"] == 1
+
+                # Aislamiento RLS cross-tenant -> 404
+                cross_img_res = await client.get(
+                    photo["image_url"],
+                    headers={"Authorization": f"Bearer {perito_b_token}"},
+                )
+                assert cross_img_res.status_code == 404
+
+                # Un siniestro creado sobre ese vehículo expone la foto previa en detalle
+                claim_res = await client.post(
+                    "/v1/claims",
+                    headers={"Authorization": f"Bearer {taller_a_token}"},
+                    json={
+                        "patente": patente,
+                        "fecha_ocurrencia": (now - timedelta(hours=3)).isoformat(),
+                        "relato_denuncia": "Golpe frontal leve en estacionamiento.",
+                    },
+                )
+                assert claim_res.status_code == 201
+                claim_detail = claim_res.json()
+                assert len(claim_detail["fotos_inspeccion_previa"]) == 1
+                assert claim_detail["fotos_inspeccion_previa"][0]["id"] == photo["id"]
+                assert claim_detail["fotos_inspeccion_previa"][0]["image_url"] == photo["image_url"]
     finally:
         await _cleanup_test_tenant(session_factory, tenant_a_id)
         await _cleanup_test_tenant(session_factory, tenant_b_id)

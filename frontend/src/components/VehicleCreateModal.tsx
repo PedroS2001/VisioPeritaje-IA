@@ -5,16 +5,29 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { Car, Loader2, X } from "lucide-react";
+import { Car, Camera, Loader2, Plus, Trash2, X } from "lucide-react";
 
-import { ApiClientError, createVehicle } from "../api/client";
 import {
+  ApiClientError,
+  createVehicle,
+  uploadVehicleOnboardingPhotos,
+} from "../api/client";
+import {
+  ANGLE_LABELS,
+  formatBytes,
   FRANQUICIA_TYPE_LABELS,
   OEM_SEGMENT_LABELS,
+  PIECE_LABELS,
+  type AnguloFoto,
   type FranquiciaTipo,
+  type PieceCode,
   type VehicleOemSegment,
   type VehicleSummaryResponse,
 } from "../types/domain";
+import {
+  compressAndValidateImage,
+  type CompressedImageResult,
+} from "../utils/imageCompressor";
 import { ErrorAlert } from "./ErrorAlert";
 
 interface VehicleCreateModalProps {
@@ -191,6 +204,23 @@ const ORDERED_FIELDS: FieldName[] = [
   "valorFranquicia",
 ];
 
+const ONBOARDING_ANGLES: AnguloFoto[] = [
+  "FRONTAL",
+  "TRASERA",
+  "LATERAL_IZQ",
+  "LATERAL_DER",
+  "DETALLE_DANO",
+  "TABLERO_KM",
+];
+
+const PIECE_OPTIONS = Object.keys(PIECE_LABELS) as PieceCode[];
+
+interface PendingCreatePhoto {
+  id: string;
+  angulo: AnguloFoto;
+  compressed: CompressedImageResult;
+}
+
 export function VehicleCreateModal({
   open,
   onClose,
@@ -199,6 +229,7 @@ export function VehicleCreateModal({
   const titleId = useId();
   const baseId = useId();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const fieldRefs = useRef<Partial<Record<FieldName, HTMLInputElement | null>>>(
     {},
@@ -211,6 +242,21 @@ export function VehicleCreateModal({
   const [errors, setErrors] = useState<FieldErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [serverError, setServerError] = useState<ApiClientError | null>(null);
+  const [createdVehicle, setCreatedVehicle] =
+    useState<VehicleSummaryResponse | null>(null);
+  const [photoAngle, setPhotoAngle] = useState<AnguloFoto>("FRONTAL");
+  const [pendingPhotos, setPendingPhotos] = useState<PendingCreatePhoto[]>([]);
+  const [onboardingObs, setOnboardingObs] = useState("");
+  const [preexistingPieces, setPreexistingPieces] = useState<PieceCode[]>([]);
+  const [photoLocalError, setPhotoLocalError] = useState<string | null>(null);
+  const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
+
+  const clearPendingPhotos = () => {
+    setPendingPhotos((prev) => {
+      prev.forEach((item) => URL.revokeObjectURL(item.compressed.previewUrl));
+      return [];
+    });
+  };
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -222,6 +268,12 @@ export function VehicleCreateModal({
       setTouched({});
       setErrors({});
       setServerError(null);
+      setCreatedVehicle(null);
+      setPhotoAngle("FRONTAL");
+      clearPendingPhotos();
+      setOnboardingObs("");
+      setPreexistingPieces([]);
+      setPhotoLocalError(null);
       dialog.showModal();
     } else if (!open && dialog.open) {
       dialog.close();
@@ -238,7 +290,64 @@ export function VehicleCreateModal({
     controllerRef.current?.abort();
     controllerRef.current = null;
     setIsSubmitting(false);
+    clearPendingPhotos();
     onClose();
+  };
+
+  const handleOnboardingFileSelect = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) {
+      return;
+    }
+    setPhotoLocalError(null);
+    setIsProcessingPhoto(true);
+    try {
+      const compressed = await compressAndValidateImage(fileList[0]);
+      if (!compressed.edgePassed) {
+        URL.revokeObjectURL(compressed.previewUrl);
+        setPhotoLocalError(
+          compressed.warnings[0] ??
+            "La foto no supera la validación mínima de nitidez o iluminación.",
+        );
+        return;
+      }
+      const id =
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random()}`;
+      setPendingPhotos((prev) => [
+        ...prev,
+        { id, angulo: photoAngle, compressed },
+      ]);
+    } catch (err) {
+      setPhotoLocalError(
+        err instanceof Error
+          ? err.message
+          : "No se pudo procesar la foto seleccionada.",
+      );
+    } finally {
+      setIsProcessingPhoto(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    }
+  };
+
+  const handleRemovePendingPhoto = (id: string) => {
+    setPendingPhotos((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target) {
+        URL.revokeObjectURL(target.compressed.previewUrl);
+      }
+      return prev.filter((item) => item.id !== id);
+    });
+  };
+
+  const togglePreexistingPiece = (piece: PieceCode) => {
+    setPreexistingPieces((prev) =>
+      prev.includes(piece)
+        ? prev.filter((item) => item !== piece)
+        : [...prev, piece],
+    );
   };
 
   const handleCancelClick = () => {
@@ -333,38 +442,72 @@ export function VehicleCreateModal({
     setIsSubmitting(true);
 
     try {
-      const response = await createVehicle(
-        {
-          patente: values.patente.trim().toUpperCase(),
-          vin: values.vin.trim().toUpperCase(),
-          marca: values.marca.trim(),
-          modelo: values.modelo.trim(),
-          version: values.version.trim() || null,
-          anio: Number(values.anio.trim()),
-          color: values.color.trim() || null,
-          segmento_oem: values.segmentoOem,
-          poliza: {
-            numero_poliza: values.numeroPoliza.trim().toUpperCase(),
-            asegurado_nombre: values.aseguradoNombre.trim(),
-            cobertura_tipo: values.coberturaTipo,
-            suma_asegurada: normalizeDecimalInput(values.sumaAsegurada),
-            tipo_franquicia: values.tipoFranquicia,
-            valor_franquicia: normalizeDecimalInput(values.valorFranquicia),
+      let baseVehicle = createdVehicle;
+      if (!baseVehicle) {
+        const response = await createVehicle(
+          {
+            patente: values.patente.trim().toUpperCase(),
+            vin: values.vin.trim().toUpperCase(),
+            marca: values.marca.trim(),
+            modelo: values.modelo.trim(),
+            version: values.version.trim() || null,
+            anio: Number(values.anio.trim()),
+            color: values.color.trim() || null,
+            segmento_oem: values.segmentoOem,
+            poliza: {
+              numero_poliza: values.numeroPoliza.trim().toUpperCase(),
+              asegurado_nombre: values.aseguradoNombre.trim(),
+              cobertura_tipo: values.coberturaTipo,
+              suma_asegurada: normalizeDecimalInput(values.sumaAsegurada),
+              tipo_franquicia: values.tipoFranquicia,
+              valor_franquicia: normalizeDecimalInput(values.valorFranquicia),
+            },
           },
-        },
-        controller.signal,
-      );
+          controller.signal,
+        );
+        baseVehicle = response.data;
+        if (controllerRef.current === controller) {
+          setCreatedVehicle(baseVehicle);
+        }
+      }
+
+      if (pendingPhotos.length > 0) {
+        const uploadRes = await uploadVehicleOnboardingPhotos(
+          baseVehicle.id,
+          pendingPhotos.map((item) => ({
+            file: item.compressed.file,
+            angulo: item.angulo,
+          })),
+          {
+            observacionesAlta: onboardingObs,
+            danosPreexistentesPiezas: preexistingPieces,
+          },
+          controller.signal,
+        );
+        baseVehicle = {
+          ...baseVehicle,
+          onboarding_photos_count:
+            baseVehicle.onboarding_photos_count + uploadRes.data.uploaded_count,
+          fotos_inspeccion_previa: [
+            ...baseVehicle.fotos_inspeccion_previa,
+            ...uploadRes.data.fotos,
+          ],
+        };
+      }
 
       if (controllerRef.current === controller) {
         controllerRef.current = null;
         setIsSubmitting(false);
-        onCreated(response.data);
+        onCreated(baseVehicle);
         dialogRef.current?.close();
       }
     } catch (err) {
       if (controllerRef.current === controller) {
         controllerRef.current = null;
         setIsSubmitting(false);
+        if (createdVehicle) {
+          onCreated(createdVehicle);
+        }
         if (err instanceof ApiClientError) {
           if (!err.isAborted) {
             setServerError(err);
@@ -985,6 +1128,172 @@ export function VehicleCreateModal({
               ) : null}
             </div>
           </div>
+        </fieldset>
+
+        <fieldset className="space-y-3 rounded-xl border border-slate-800 bg-[#0b1120] p-4">
+          <legend className="px-1.5 text-xs font-semibold uppercase tracking-wider text-sky-300">
+            Inspección previa (fotos de alta de póliza · opcional)
+          </legend>
+
+          {createdVehicle ? (
+            <p className="rounded-lg border border-amber-500/40 bg-amber-950/35 px-3 py-2 text-xs text-amber-100">
+              El vehículo <strong>{createdVehicle.patente}</strong> ya quedó
+              registrado. Podés reintentar la carga de fotos previas o cerrar.
+            </p>
+          ) : null}
+
+          {photoLocalError ? (
+            <p
+              role="alert"
+              className="rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-2 text-xs text-rose-200"
+            >
+              {photoLocalError}
+            </p>
+          ) : null}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor={fieldId("onbAngle")}
+                className="mb-1 block text-xs font-medium text-slate-200"
+              >
+                Ángulo de inspección
+              </label>
+              <select
+                id={fieldId("onbAngle")}
+                value={photoAngle}
+                onChange={(e) => setPhotoAngle(e.target.value as AnguloFoto)}
+                className="w-full rounded-lg border border-slate-700 bg-[#111827] px-3 py-2 text-xs text-slate-100"
+              >
+                {ONBOARDING_ANGLES.map((ang) => (
+                  <option key={ang} value={ang}>
+                    {ANGLE_LABELS[ang]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-end">
+              <input
+                ref={fileInputRef}
+                id={fieldId("onbFile")}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => void handleOnboardingFileSelect(e.target.files)}
+                className="visually-hidden"
+              />
+              <label
+                htmlFor={fieldId("onbFile")}
+                className="inline-flex min-h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-sky-500/45 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-200 transition-colors hover:bg-sky-500/25"
+              >
+                {isProcessingPhoto ? (
+                  <>
+                    <Loader2
+                      className="h-4 w-4 animate-spin"
+                      aria-hidden="true"
+                    />
+                    <span>Procesando…</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    <span>Adjuntar foto previa</span>
+                  </>
+                )}
+              </label>
+            </div>
+          </div>
+
+          {pendingPhotos.length > 0 ? (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {pendingPhotos.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-700 bg-[#111827] p-2 text-xs"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <img
+                      src={item.compressed.previewUrl}
+                      alt={ANGLE_LABELS[item.angulo]}
+                      className="h-10 w-10 shrink-0 rounded object-cover"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-slate-100">
+                        {ANGLE_LABELS[item.angulo]}
+                      </p>
+                      <p className="text-[11px] text-emerald-300">
+                        {formatBytes(item.compressed.originalBytes)} →{" "}
+                        {formatBytes(item.compressed.compressedBytes)}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRemovePendingPhoto(item.id)}
+                    aria-label={`Quitar foto ${ANGLE_LABELS[item.angulo]}`}
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-700 text-slate-300 hover:text-rose-300"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="flex items-center gap-1.5 text-[11px] text-slate-400">
+              <Camera className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                Podés adjuntar fotos ahora o cargarlas luego desde el padrón.
+              </span>
+            </p>
+          )}
+
+          {pendingPhotos.length > 0 ? (
+            <div className="space-y-2.5 pt-1">
+              <div>
+                <label
+                  htmlFor={fieldId("onbObs")}
+                  className="mb-1 block text-xs font-medium text-slate-200"
+                >
+                  Observaciones de suscripción (opcional)
+                </label>
+                <input
+                  id={fieldId("onbObs")}
+                  type="text"
+                  maxLength={1000}
+                  value={onboardingObs}
+                  onChange={(e) => setOnboardingObs(e.target.value)}
+                  placeholder="Ej.: Sin daños previos o detalle de abolladura leve."
+                  className="w-full rounded-lg border border-slate-700 bg-[#111827] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500"
+                />
+              </div>
+
+              <div>
+                <p className="mb-1.5 text-xs font-medium text-slate-200">
+                  Piezas con daño preexistente (opcional)
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {PIECE_OPTIONS.map((piece) => {
+                    const active = preexistingPieces.includes(piece);
+                    return (
+                      <button
+                        key={piece}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => togglePreexistingPiece(piece)}
+                        className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                          active
+                            ? "border-amber-500/60 bg-amber-500/20 text-amber-200"
+                            : "border-slate-700 bg-[#111827] text-slate-300 hover:border-slate-600"
+                        }`}
+                      >
+                        {PIECE_LABELS[piece]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ) : null}
         </fieldset>
 
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-800 pt-4">

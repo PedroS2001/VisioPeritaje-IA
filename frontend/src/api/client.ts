@@ -1,5 +1,6 @@
 import type {
   AnalyzeDamageRequest,
+  AnguloFoto,
   ApiErrorEnvelope,
   AuthenticatedUserResponse,
   ClaimCreateRequest,
@@ -10,6 +11,8 @@ import type {
   HealthCheckResponse,
   HealthProbeResult,
   LoginRequest,
+  OnboardingPhotoUploadResponse,
+  PieceCode,
   SettlementAdjustRequest,
   SettlementCalculateRequest,
   SettlementResponse,
@@ -686,4 +689,49 @@ export async function createVehicle(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+}
+
+export async function uploadVehicleOnboardingPhotos(
+  vehicleId: string,
+  items: Array<{ file: File; angulo: AnguloFoto }>,
+  options: {
+    observacionesAlta?: string;
+    danosPreexistentesPiezas?: PieceCode[];
+  } = {},
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<OnboardingPhotoUploadResponse>> {
+  const formData = new FormData();
+  for (const item of items) {
+    formData.append("files", item.file, item.file.name);
+    formData.append("angulos", item.angulo);
+  }
+  const obs = options.observacionesAlta?.trim();
+  if (obs) {
+    formData.append("observaciones_alta", obs);
+  }
+  if (
+    options.danosPreexistentesPiezas &&
+    options.danosPreexistentesPiezas.length > 0
+  ) {
+    formData.append(
+      "danos_preexistentes_piezas",
+      JSON.stringify(options.danosPreexistentesPiezas),
+    );
+  }
+  return apiFetchFormData<OnboardingPhotoUploadResponse>(
+    `/v1/vehicles/${vehicleId}/onboarding-photos`,
+    formData,
+    { signal },
+  );
+}
+
+export async function fetchOnboardingPhotoBlob(
+  vehicleId: string,
+  photoId: string,
+  signal?: AbortSignal,
+): Promise<EvidenceBlobResult> {
+  return apiFetchBlob(
+    `/v1/vehicles/${vehicleId}/onboarding-photos/${photoId}/image`,
+    { signal },
+  );
 }

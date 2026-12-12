@@ -17,11 +17,13 @@ import {
 import { ApiClientError, listVehicles } from "../api/client";
 import { ErrorAlert } from "../components/ErrorAlert";
 import { VehicleCreateModal } from "../components/VehicleCreateModal";
+import { VehicleOnboardingPhotosModal } from "../components/VehicleOnboardingPhotosModal";
 import {
   formatArs,
   formatDateAr,
   FRANQUICIA_TYPE_LABELS,
   POLICY_STATUS_LABELS,
+  type OnboardingPhotoResponse,
   type PolizaEstado,
   type UserRole,
   type VehicleSummaryResponse,
@@ -64,6 +66,9 @@ export function VehiclesPage({
   const [policyFilter, setPolicyFilter] = useState<PolizaEstado | "">("");
   const [quickFilter, setQuickFilter] = useState<VehicleQuickFilter>("ALL");
   const [createOpen, setCreateOpen] = useState(false);
+  const [photosModalVehicleId, setPhotosModalVehicleId] = useState<
+    string | null
+  >(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const controllerRef = useRef<AbortController | null>(null);
@@ -117,9 +122,42 @@ export function VehiclesPage({
       ...prev.filter((item) => item.id !== created.id),
     ]);
     setStatusMessage(
-      `Vehículo ${created.patente} registrado con póliza ${created.poliza.numero_poliza} y ${created.oem_parts_count} referencias OEM.`,
+      `Vehículo ${created.patente} registrado con póliza ${created.poliza.numero_poliza}, ${created.oem_parts_count} referencias OEM y ${created.onboarding_photos_count} foto(s) previa(s).`,
     );
   }, []);
+
+  const handleOnboardingPhotosUpdated = useCallback(
+    (vehicleId: string, addedPhotos: OnboardingPhotoResponse[]) => {
+      setVehicles((prev) =>
+        prev.map((item) => {
+          if (item.id !== vehicleId) {
+            return item;
+          }
+          const existingIds = new Set(
+            item.fotos_inspeccion_previa.map((p) => p.id),
+          );
+          const merged = [
+            ...item.fotos_inspeccion_previa,
+            ...addedPhotos.filter((p) => !existingIds.has(p.id)),
+          ];
+          return {
+            ...item,
+            onboarding_photos_count: merged.length,
+            fotos_inspeccion_previa: merged,
+          };
+        }),
+      );
+      setStatusMessage(
+        `Se agregaron ${addedPhotos.length} fotografía(s) de inspección previa al legajo.`,
+      );
+    },
+    [],
+  );
+
+  const activePhotosModalVehicle = useMemo(
+    () => vehicles.find((v) => v.id === photosModalVehicleId) ?? null,
+    [vehicles, photosModalVehicleId],
+  );
 
   const kpis = useMemo(() => {
     const vigentes = vehicles.filter(
@@ -570,6 +608,18 @@ export function VehiclesPage({
                               ? "siniestro"
                               : "siniestros"}
                           </span>
+                          <span
+                            className={`rounded border px-2 py-0.5 text-[11px] tabular-nums ${
+                              vehicle.onboarding_photos_count > 0
+                                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
+                                : "border-amber-500/40 bg-amber-500/15 text-amber-200"
+                            }`}
+                          >
+                            Alta: {vehicle.onboarding_photos_count}{" "}
+                            {vehicle.onboarding_photos_count === 1
+                              ? "foto"
+                              : "fotos"}
+                          </span>
                         </div>
                       </td>
 
@@ -577,25 +627,38 @@ export function VehiclesPage({
                         data-label="Acción"
                         className="px-3 py-3 align-middle text-right"
                       >
-                        {canStartClaim &&
-                        vehicle.poliza.estado === "VIGENTE" ? (
+                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                           <button
                             type="button"
-                            onClick={() =>
-                              onStartClaimForVehicle(vehicle.patente)
-                            }
-                            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-medium text-sky-200 transition-colors hover:bg-sky-500/25"
+                            onClick={() => setPhotosModalVehicleId(vehicle.id)}
+                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-700"
                           >
                             <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Nuevo siniestro</span>
+                            <span>Fotos alta</span>
                           </button>
-                        ) : (
-                          <span className="text-xs text-slate-500">
-                            {vehicle.poliza.estado !== "VIGENTE"
-                              ? "Póliza no vigente"
-                              : "Solo lectura"}
-                          </span>
-                        )}
+                          {canStartClaim &&
+                          vehicle.poliza.estado === "VIGENTE" ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onStartClaimForVehicle(vehicle.patente)
+                              }
+                              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-medium text-sky-200 transition-colors hover:bg-sky-500/25"
+                            >
+                              <Camera
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                              />
+                              <span>Nuevo siniestro</span>
+                            </button>
+                          ) : (
+                            <span className="text-xs text-slate-500">
+                              {vehicle.poliza.estado !== "VIGENTE"
+                                ? "Póliza no vigente"
+                                : ""}
+                            </span>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -610,6 +673,13 @@ export function VehiclesPage({
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         onCreated={handleVehicleCreated}
+      />
+
+      <VehicleOnboardingPhotosModal
+        vehicle={activePhotosModalVehicle}
+        userRole={userRole}
+        onClose={() => setPhotosModalVehicleId(null)}
+        onPhotosUpdated={handleOnboardingPhotosUpdated}
       />
     </div>
   );

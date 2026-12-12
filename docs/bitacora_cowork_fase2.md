@@ -319,3 +319,12 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
   - Docker: `docker compose up -d --build backend frontend` exitoso y `GET http://localhost:8000/v1/health` en contenedor devolvió `{"status":"ok", "postgres":true, "postgres_pgvector":true, "redis":true}`.
   - Backend: `docker compose exec -T backend ruff check app tests` (`All checks passed!`) y `docker compose exec -T backend python -m pytest tests/test_vehicles.py tests/test_claims.py tests/test_auth.py` (`12 passed in 8.18s`).
   - UI en vivo (`http://localhost:5173`): verificado con navegador autenticado como `perito@visioperitaje.ar` en `Vehículos` (4 unidades y 4 KPIs), apertura/cierre de `VehicleCreateModal` y carga dinámica del selector + botón `+ Nuevo vehículo` en `Nueva auditoría`, con 0 errores de consola y 0 errores HTTP `4xx`/`5xx`.
+
+### Iteración #27 · Carga y Visor de Fotos de Inspección Previa en Alta de Póliza (2026-12-12)
+
+- **Contexto / Sub-tarea:** Sub-tarea `6.1` (`PLAN_FASE_2.md`).
+- **Cambios implementados:**
+  1. **Backend (`/v1/vehicles/{vehicle_id}/onboarding-photos`):** `build_onboarding_webp_object_key` en `storage.py`, contratos Pydantic en `schemas/claim.py` y `schemas/vehicle.py`, endpoints `GET/POST /v1/vehicles/{vehicle_id}/onboarding-photos` (RBAC `PERITO_AUDITOR`, barrera forense CPU `process_image_async` a costo USD 0, normalización WebP `1024x1024`, registro de piezas preexistentes y traza en `AuditLog`) y `GET .../image` con validación `SHA-256`.
+  2. **Frontend:** `VehicleCreateModal.tsx` (carga opcional con compresión cliente `compressAndValidateImage` y selección de piezas preexistentes), nuevo modal nativo `<dialog>` `VehicleOnboardingPhotosModal.tsx` accesible desde `VehiclesPage.tsx` (botón `Fotos alta` y badge de conteo) y visor autenticado por Blob en `OnboardingCompare.tsx` con fallback limpio para hashes sintéticos seedeados.
+- **Incidencias resueltas:** En las primeras pruebas de integración en contenedor se corrigió la firma del método forense (`process_image_async` en lugar de `analyze_image`) y los argumentos posicionales de `storage.put_webp`, además de alinear el nombre `compressAndValidateImage` en el cliente TypeScript.
+- **Verificación:** `docker compose exec -T backend ruff check app tests` (`All checks passed!`), `pytest tests/test_vehicles.py tests/test_claims.py -v` (`8 passed`) y `npm run typecheck && npm run build` en `frontend/` verde.

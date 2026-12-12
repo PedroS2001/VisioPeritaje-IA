@@ -1,11 +1,25 @@
-"""Endpoints de consulta y alta de vehículos asegurados, póliza vigente y catálogo OEM."""
+"""Endpoints de consulta, alta de vehículos asegurados y fotos de inspección previa."""
 
 from __future__ import annotations
 
+import json
+import re
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,19 +27,38 @@ from sqlalchemy.orm import selectinload
 
 from app.core.security import get_current_user, get_tenant_db_session, require_roles
 from app.models.catalog import CatalogoRepuestosVin
-from app.models.enums import FranquiciaTipo, PieceCode, PolizaEstado, UserRole
+from app.models.enums import AnguloFoto, FranquiciaTipo, PieceCode, PolizaEstado, UserRole
 from app.models.identity import User
-from app.models.policy import Poliza, Vehiculo
-from app.schemas.claim import ClaimPolicyResponse
+from app.models.policy import FotoInspeccionPrevia, Poliza, Vehiculo
+from app.models.settlement import AuditLog
+from app.schemas.claim import ClaimPolicyResponse, OnboardingPhotoResponse
 from app.schemas.vehicle import (
+    OnboardingPhotoListResponse,
+    OnboardingPhotoUploadResponse,
     VehicleCreateRequest,
     VehicleListResponse,
     VehicleOemSegment,
     VehicleSummaryResponse,
 )
 from app.schemas.vision import PIECE_DISPLAY_NAMES
+from app.services.forensics import (
+    ForensicsError,
+    ForensicsPipeline,
+    PayloadTooLargeError,
+    get_forensics_pipeline,
+)
+from app.services.storage import (
+    StorageAdapter,
+    StorageError,
+    StorageObjectNotFoundError,
+    build_onboarding_webp_object_key,
+    get_storage_adapter,
+)
 
 router = APIRouter(prefix="/vehicles", tags=["vehicles"])
+
+_MAX_ONBOARDING_FILES_PER_REQUEST = 10
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
 
 _OEM_PRICE_TABLES: dict[VehicleOemSegment, dict[PieceCode, Decimal]] = {
     "HATCHBACK": {
@@ -82,6 +115,135 @@ def _build_vehicle_description(vehiculo: Vehiculo) -> str:
     return " ".join(parts)
 
 
+def _onboarding_photo_to_response(foto: FotoInspeccionPrevia) -> OnboardingPhotoResponse:
+    """Serializa una fotografía de inspección previa con URL autenticada de descarga."""
+    return OnboardingPhotoResponse(
+        id=foto.id,
+        vehiculo_id=foto.vehiculo_id,
+        angulo=AnguloFoto(foto.angulo),
+        image_url=f"/v1/vehicles/{foto.vehiculo_id}/onboarding-photos/{foto.id}/image",
+        storage_key_webp=foto.storage_key_webp,
+        sha256_hash=foto.sha256_hash,
+        observaciones_alta=foto.observaciones_alta,
+        danos_preexistentes_json=list(foto.danos_preexistentes_json or []),
+        tomada_en=foto.tomada_en,
+    )
+
+
+def _sanitize_filename(raw_name: str | None, fallback_index: int) -> str:
+    """Extrae basename seguro sin rutas ni caracteres de control (máx. 120 chars)."""
+    candidate = (raw_name or "").replace("\\", "/").split("/")[-1]
+    cleaned = _CONTROL_CHARS_RE.sub("", candidate).strip()
+    if not cleaned:
+        return f"inspeccion_{fallback_index}"
+    return cleaned[:120]
+
+
+def _parse_onboarding_angles(raw_angles: list[str] | None, file_count: int) -> list[AnguloFoto]:
+    """Normaliza ángulos enviados como campos repetidos, CSV o JSON array."""
+    default_angle = AnguloFoto.FRONTAL if file_count == 1 else AnguloFoto.OTRO
+    if not raw_angles:
+        return [default_angle] * file_count
+
+    tokens: list[str] = []
+    for entry in raw_angles:
+        stripped = entry.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("[") and stripped.endswith("]"):
+            try:
+                parsed = json.loads(stripped)
+            except json.JSONDecodeError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Formato inválido en el campo 'angulos'.",
+                ) from exc
+            if not isinstance(parsed, list):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="El campo 'angulos' debe ser una lista de valores válidos.",
+                )
+            for item in parsed:
+                item_str = str(item).strip()
+                if item_str:
+                    tokens.append(item_str)
+            continue
+
+        for part in stripped.split(","):
+            cleaned_part = part.strip()
+            if cleaned_part:
+                tokens.append(cleaned_part)
+
+    if not tokens:
+        return [default_angle] * file_count
+
+    if len(tokens) != file_count:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"La cantidad de ángulos ({len(tokens)}) debe coincidir con "
+                f"la cantidad de archivos ({file_count})."
+            ),
+        )
+
+    valid_values = ", ".join(member.value for member in AnguloFoto)
+    resolved: list[AnguloFoto] = []
+    for token in tokens:
+        try:
+            resolved.append(AnguloFoto(token.upper()))
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Ángulo de fotografía inválido: '{token}'. Permitidos: {valid_values}.",
+            ) from exc
+    return resolved
+
+
+def _parse_preexisting_pieces(raw_pieces: str | None) -> list[dict[str, str]]:
+    """Valida códigos PieceCode opcionales y genera estructura JSON de preexistencias."""
+    if not raw_pieces or not raw_pieces.strip():
+        return []
+
+    stripped = raw_pieces.strip()
+    raw_tokens: list[str] = []
+    if stripped.startswith("[") and stripped.endswith("]"):
+        try:
+            parsed = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Formato inválido en 'danos_preexistentes_piezas'.",
+            ) from exc
+        if not isinstance(parsed, list):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="'danos_preexistentes_piezas' debe ser una lista de códigos de pieza.",
+            )
+        raw_tokens = [str(item).strip() for item in parsed if str(item).strip()]
+    else:
+        raw_tokens = [part.strip() for part in stripped.split(",") if part.strip()]
+
+    valid_values = ", ".join(member.value for member in PieceCode)
+    resolved: list[dict[str, str]] = []
+    seen: set[PieceCode] = set()
+    for token in raw_tokens:
+        try:
+            code = PieceCode(token.upper())
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    f"Código de pieza preexistente inválido: '{token}'. "
+                    f"Permitidos: {valid_values}."
+                ),
+            ) from exc
+        if code in seen:
+            continue
+        seen.add(code)
+        resolved.append({"piece_id": code.value, "descripcion": PIECE_DISPLAY_NAMES[code]})
+    return resolved
+
+
 def _vehicle_to_response(
     vehiculo: Vehiculo,
     *,
@@ -90,6 +252,10 @@ def _vehicle_to_response(
 ) -> VehicleSummaryResponse:
     """Serializa un Vehiculo junto con su póliza y estado de catálogo OEM."""
     poliza = vehiculo.poliza
+    fotos_previas = sorted(
+        vehiculo.fotos_inspeccion_previa,
+        key=lambda item: item.tomada_en,
+    )
     return VehicleSummaryResponse(
         id=vehiculo.id,
         vin=vehiculo.vin,
@@ -115,6 +281,8 @@ def _vehicle_to_response(
         siniestros_count=siniestros_count,
         oem_parts_count=oem_parts_count,
         oem_catalog_ready=oem_parts_count >= len(PieceCode),
+        onboarding_photos_count=len(fotos_previas),
+        fotos_inspeccion_previa=[_onboarding_photo_to_response(foto) for foto in fotos_previas],
         created_at=vehiculo.created_at,
     )
 
@@ -133,6 +301,7 @@ async def list_vehicles(
         .options(
             selectinload(Vehiculo.poliza),
             selectinload(Vehiculo.siniestros),
+            selectinload(Vehiculo.fotos_inspeccion_previa),
         )
         .where(Vehiculo.tenant_id == current_user.tenant_id)
     )
@@ -313,7 +482,10 @@ async def create_vehicle(
     loaded = (
         await db.execute(
             select(Vehiculo)
-            .options(selectinload(Vehiculo.poliza))
+            .options(
+                selectinload(Vehiculo.poliza),
+                selectinload(Vehiculo.fotos_inspeccion_previa),
+            )
             .where(
                 Vehiculo.id == vehiculo.id,
                 Vehiculo.tenant_id == current_user.tenant_id,
@@ -331,3 +503,242 @@ async def create_vehicle(
         ).scalar_one()
     )
     return _vehicle_to_response(loaded, siniestros_count=0, oem_parts_count=oem_count)
+
+
+@router.get("/{vehicle_id}/onboarding-photos", response_model=OnboardingPhotoListResponse)
+async def list_vehicle_onboarding_photos(
+    vehicle_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db_session),
+) -> OnboardingPhotoListResponse:
+    """Lista las fotografías de inspección previa asociadas a un vehículo del tenant."""
+    vehiculo = (
+        await db.execute(
+            select(Vehiculo)
+            .options(selectinload(Vehiculo.fotos_inspeccion_previa))
+            .where(
+                Vehiculo.id == vehicle_id,
+                Vehiculo.tenant_id == current_user.tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if vehiculo is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Vehículo no encontrado.",
+        )
+
+    fotos = sorted(vehiculo.fotos_inspeccion_previa, key=lambda item: item.tomada_en)
+    items = [_onboarding_photo_to_response(foto) for foto in fotos]
+    return OnboardingPhotoListResponse(vehiculo_id=vehiculo.id, items=items, total=len(items))
+
+
+@router.post(
+    "/{vehicle_id}/onboarding-photos",
+    response_model=OnboardingPhotoUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_vehicle_onboarding_photos(
+    request: Request,
+    vehicle_id: UUID,
+    files: list[UploadFile] = File(...),
+    angulos: list[str] | None = Form(default=None),
+    observaciones_alta: str | None = Form(default=None, max_length=1000),
+    danos_preexistentes_piezas: str | None = Form(default=None),
+    current_user: User = Depends(require_roles(UserRole.PERITO_AUDITOR)),
+    db: AsyncSession = Depends(get_tenant_db_session),
+    forensics: ForensicsPipeline = Depends(get_forensics_pipeline),
+    storage: StorageAdapter = Depends(get_storage_adapter),
+) -> OnboardingPhotoUploadResponse:
+    """Valida en CPU (USD 0), normaliza a WebP 1024x1024 y guarda fotos de inspección previa."""
+    vehiculo = (
+        await db.execute(
+            select(Vehiculo).where(
+                Vehiculo.id == vehicle_id,
+                Vehiculo.tenant_id == current_user.tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if vehiculo is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Vehículo no encontrado.",
+        )
+
+    if not files:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Debe adjuntar al menos una fotografía de inspección previa.",
+        )
+    if len(files) > _MAX_ONBOARDING_FILES_PER_REQUEST:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"Máximo {_MAX_ONBOARDING_FILES_PER_REQUEST} fotografías por envío "
+                "de inspección previa."
+            ),
+        )
+
+    parsed_angles = _parse_onboarding_angles(angulos, len(files))
+    preexisting_items = _parse_preexisting_pieces(danos_preexistentes_piezas)
+    clean_observaciones = observaciones_alta.strip() if observaciones_alta else None
+    clean_observaciones = clean_observaciones or None
+
+    now_utc = datetime.now(UTC)
+    created_photos: list[FotoInspeccionPrevia] = []
+
+    for idx, upload in enumerate(files):
+        safe_name = _sanitize_filename(upload.filename, idx + 1)
+        try:
+            raw_bytes = await upload.read(forensics.max_upload_size_bytes + 1)
+        finally:
+            await upload.close()
+
+        if len(raw_bytes) > forensics.max_upload_size_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=(
+                    f"El archivo '{safe_name}' excede el máximo permitido de "
+                    f"{forensics.max_upload_size_bytes} bytes."
+                ),
+            )
+
+        try:
+            forensic_result = await forensics.process_image_async(
+                raw_bytes,
+                claim_report_date=now_utc,
+            )
+        except PayloadTooLargeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=str(exc),
+            ) from exc
+        except ForensicsError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+
+        photo_id = uuid4()
+        webp_key = build_onboarding_webp_object_key(
+            current_user.tenant_id,
+            vehiculo.id,
+            photo_id,
+        )
+        try:
+            stored_webp = await storage.put_webp(
+                webp_key,
+                forensic_result.webp_bytes,
+                content_type="image/webp",
+                metadata={
+                    "vehiculo_id": str(vehiculo.id),
+                    "foto_previa_id": str(photo_id),
+                    "angulo": parsed_angles[idx].value,
+                    "filename": safe_name,
+                },
+                server_timestamp_utc=forensic_result.server_timestamp_utc,
+            )
+        except StorageError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="No se pudo almacenar la fotografía de inspección previa.",
+            ) from exc
+
+        foto = FotoInspeccionPrevia(
+            id=photo_id,
+            tenant_id=current_user.tenant_id,
+            vehiculo_id=vehiculo.id,
+            angulo=parsed_angles[idx].value,
+            storage_key_webp=stored_webp.storage_key,
+            sha256_hash=stored_webp.sha256,
+            observaciones_alta=clean_observaciones,
+            danos_preexistentes_json=preexisting_items,
+            tomada_en=forensic_result.exif_fecha_captura or now_utc,
+        )
+        db.add(foto)
+        created_photos.append(foto)
+
+    await db.flush()
+
+    request_id = getattr(request.state, "request_id", None)
+    ip_origen = request.client.host if request.client else None
+    db.add(
+        AuditLog(
+            id=uuid4(),
+            tenant_id=current_user.tenant_id,
+            user_id=current_user.id,
+            siniestro_id=None,
+            entidad="vehiculos",
+            entidad_id=str(vehiculo.id),
+            accion="VEHICLE_ONBOARDING_PHOTOS_UPLOADED",
+            motivo=clean_observaciones or "Carga de fotografías de inspección previa.",
+            valores_anteriores_json=None,
+            valores_nuevos_json={
+                "vehiculo_id": str(vehiculo.id),
+                "patente": vehiculo.patente,
+                "uploaded_count": len(created_photos),
+                "angulos": [foto.angulo for foto in created_photos],
+                "danos_preexistentes_count": len(preexisting_items),
+            },
+            request_id=request_id,
+            ip_origen=ip_origen,
+        )
+    )
+    await db.flush()
+
+    return OnboardingPhotoUploadResponse(
+        vehiculo_id=vehiculo.id,
+        uploaded_count=len(created_photos),
+        fotos=[_onboarding_photo_to_response(foto) for foto in created_photos],
+    )
+
+
+@router.get("/{vehicle_id}/onboarding-photos/{photo_id}/image")
+async def get_vehicle_onboarding_photo_image(
+    vehicle_id: UUID,
+    photo_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db_session),
+    storage: StorageAdapter = Depends(get_storage_adapter),
+) -> Response:
+    """Sirve la fotografía WebP de inspección previa de póliza con validación SHA-256."""
+    foto = (
+        await db.execute(
+            select(FotoInspeccionPrevia).where(
+                FotoInspeccionPrevia.id == photo_id,
+                FotoInspeccionPrevia.vehiculo_id == vehicle_id,
+                FotoInspeccionPrevia.tenant_id == current_user.tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if foto is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Fotografía de inspección previa no encontrada.",
+        )
+
+    try:
+        retrieved = await storage.get_by_storage_key(
+            foto.storage_key_webp,
+            expected_sha256=foto.sha256_hash,
+        )
+    except StorageObjectNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Archivo de inspección previa no encontrado en el almacenamiento.",
+        ) from exc
+    except StorageError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Error al recuperar la fotografía de inspección previa.",
+        ) from exc
+
+    return Response(
+        content=retrieved.data,
+        media_type=retrieved.content_type,
+        headers={
+            "Cache-Control": "private, max-age=300",
+            "ETag": f'"{retrieved.sha256}"',
+            "X-Evidence-SHA256": retrieved.sha256,
+        },
+    )

@@ -254,7 +254,9 @@ def _claim_to_detail_response(siniestro: Siniestro, now: datetime) -> ClaimDetai
         fotos_inspeccion_previa=[
             OnboardingPhotoResponse(
                 id=foto.id,
+                vehiculo_id=foto.vehiculo_id,
                 angulo=AnguloFoto(foto.angulo),
+                image_url=f"/v1/vehicles/{foto.vehiculo_id}/onboarding-photos/{foto.id}/image",
                 storage_key_webp=foto.storage_key_webp,
                 sha256_hash=foto.sha256_hash,
                 observaciones_alta=foto.observaciones_alta,

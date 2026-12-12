@@ -275,6 +275,8 @@ export interface VehicleSummaryResponse {
   siniestros_count: number;
   oem_parts_count: number;
   oem_catalog_ready: boolean;
+  onboarding_photos_count: number;
+  fotos_inspeccion_previa: OnboardingPhotoResponse[];
   created_at: string;
 }
 
@@ -285,12 +287,26 @@ export interface VehicleListResponse {
 
 export interface OnboardingPhotoResponse {
   id: string;
+  vehiculo_id: string;
   angulo: AnguloFoto;
+  image_url: string;
   storage_key_webp: string;
   sha256_hash: string;
   observaciones_alta: string | null;
   danos_preexistentes_json: Array<Record<string, unknown>>;
   tomada_en: string;
+}
+
+export interface OnboardingPhotoListResponse {
+  vehiculo_id: string;
+  items: OnboardingPhotoResponse[];
+  total: number;
+}
+
+export interface OnboardingPhotoUploadResponse {
+  vehiculo_id: string;
+  uploaded_count: number;
+  fotos: OnboardingPhotoResponse[];
 }
 
 export interface ClaimPhotoResponse {

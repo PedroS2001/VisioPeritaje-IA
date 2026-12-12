@@ -36,6 +36,8 @@ from app.schemas.settlement import (
     SlaSemaphoreStatus,
 )
 from app.schemas.vehicle import (
+    OnboardingPhotoListResponse,
+    OnboardingPhotoUploadResponse,
     VehicleCreateRequest,
     VehicleListResponse,
     VehicleOemSegment,
@@ -77,7 +79,9 @@ __all__ = [
     "FinOpsAnalyticsResponse",
     "FraudAndDuplicateScreening",
     "LoginRequest",
+    "OnboardingPhotoListResponse",
     "OnboardingPhotoResponse",
+    "OnboardingPhotoUploadResponse",
     "PIECE_DISPLAY_NAMES",
     "PreexistenceCheck",
     "SettlementAdjustRequest",

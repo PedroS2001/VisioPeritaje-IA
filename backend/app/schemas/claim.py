@@ -236,7 +236,9 @@ class OnboardingPhotoResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: UUID
+    vehiculo_id: UUID
     angulo: AnguloFoto
+    image_url: str
     storage_key_webp: str
     sha256_hash: str
     observaciones_alta: str | None = None

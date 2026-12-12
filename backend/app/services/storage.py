@@ -180,6 +180,18 @@ def build_webp_object_key(
     return f"{t_part}/{c_part}/{f_part}_1024.webp"
 
 
+def build_onboarding_webp_object_key(
+    tenant_id: str | UUID,
+    vehicle_id: str | UUID,
+    photo_id: str | UUID,
+) -> str:
+    """Construye clave determinística para fotos WebP de inspección previa de póliza."""
+    t_part = _sanitize_path_token(tenant_id, label="tenant_id")
+    v_part = _sanitize_path_token(vehicle_id, label="vehicle_id")
+    p_part = _sanitize_path_token(photo_id, label="photo_id")
+    return f"{t_part}/onboarding/{v_part}/{p_part}_1024.webp"
+
+
 def _compute_sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
