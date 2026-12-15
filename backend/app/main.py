@@ -185,13 +185,19 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     @application.exception_handler(StarletteHTTPException)
     async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         req_id = getattr(request.state, "request_id", get_request_id())
-        message = exc.detail if isinstance(exc.detail, str) else "Error en la solicitud."
+        if isinstance(exc.detail, dict):
+            message = str(exc.detail.get("message") or "Error en la solicitud.")
+            details = exc.detail
+        else:
+            message = exc.detail if isinstance(exc.detail, str) else "Error en la solicitud."
+            details = None
         return _build_error_response(
             status_code=exc.status_code,
             code=f"HTTP_{exc.status_code}",
             message=message,
             request_id=req_id,
             path=request.url.path,
+            details=details,
             headers=exc.headers,
         )
 

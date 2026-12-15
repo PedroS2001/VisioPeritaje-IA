@@ -18,6 +18,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   ShieldCheck,
+  SlidersHorizontal,
   UserCheck,
   X,
 } from "lucide-react";
@@ -83,6 +84,12 @@ const NAV_ITEMS: NavItem[] = [
     id: "finops-dashboard",
     label: "FinOps",
     icon: BarChart3,
+    restrictedForTaller: true,
+  },
+  {
+    id: "admin-catalog",
+    label: "Catálogos",
+    icon: SlidersHorizontal,
     restrictedForTaller: true,
   },
   {

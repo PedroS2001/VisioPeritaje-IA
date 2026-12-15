@@ -361,10 +361,10 @@ VisioPeritaje-IA/
   - **Verificación:** Test de integración enviando un siniestro a DLQ, verificando aislamiento multi-tenant y reprocesamiento exitoso (`HTTP 200`).
   - **Commit:** `feat(finops): inspeccion y reprocesamiento de cola DLQ vlm_failed desde UI`
 
-- [ ] **6.9 · ABM Administrativo de Baremo CESVI, Catálogo OEM por VIN y Usuarios**
-  - **Entregables:** Endpoints CRUD multi-tenant para gestionar tarifas del **Baremo CESVI** (valor hora chapa, paño pintura y reglas pieza × severidad en `Decimal`), precios del **Catálogo OEM por VIN**, y alta/edición/activación de usuarios (`TALLER`, `PERITO_AUDITOR`, `GERENTE_ANTIFRAUDE`) con auditoría en `AuditLog` + pantalla administrativa (`AdminCatalogPage.tsx`) con pestañas `Baremo CESVI`, `Repuestos OEM` y `Usuarios`.
-  - **Verificación:** Actualizar tarifas CESVI/OEM desde UI/API, recalcular un siniestro verificando precisión al centavo en `Decimal`, y probar alta/desactivación de usuario; `pytest` y `npm run build` verdes.
-  - **Commit:** `feat(admin): ABM de baremo CESVI, catalogo OEM por VIN y gestion de usuarios`
+- [x] **6.9 · ABM Administrativo de Baremo CESVI (con Importación Excel Oficial), Catálogo OEM por VIN y Usuarios**
+  - **Entregables:** Endpoints CRUD multi-tenant en `/v1/admin` (`backend/app/api/v1/admin.py`, `schemas/admin.py`, `services/baremo_excel.py` con `openpyxl`) para gestionar reglas y tarifas masivas del **Baremo CESVI** en `Decimal`, **importar archivo Excel oficial (`.xlsx`) exclusivo para `GERENTE_ANTIFRAUDE` y descargar plantilla `.xlsx`**, administrar **Catálogo OEM por VIN**, y gestionar usuarios (`TALLER`, `PERITO_AUDITOR`, `GERENTE_ANTIFRAUDE`) con Argon2id y `AuditLog` + pantalla administrativa (`AdminCatalogPage.tsx`) con pestañas `Baremo CESVI`, `Repuestos OEM` y `Usuarios`.
+  - **Verificación:** Subida de Excel oficial `.xlsx` (con rechazo `422` por fila/columna inválida y `403` para roles no autorizados), recálculo determinístico de siniestro al centavo en `Decimal`, alta/baja de usuario con bloqueo de login, `pytest` (`150 passed`), `ruff check` y `npm run build` verdes.
+  - **Commit:** `feat(admin): ABM de baremo CESVI con carga Excel oficial, catalogo OEM por VIN y gestion de usuarios`
 
 ---
 

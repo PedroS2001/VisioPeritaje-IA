@@ -1,8 +1,19 @@
 import type {
+  AdminUserCreateRequest,
+  AdminUserListResponse,
+  AdminUserResponse,
+  AdminUserUpdateRequest,
   AnalyzeDamageRequest,
   AnguloFoto,
   ApiErrorEnvelope,
   AuthenticatedUserResponse,
+  BaremoBulkTariffUpdateRequest,
+  BaremoBulkTariffUpdateResponse,
+  BaremoExcelImportResponse,
+  BaremoRuleCreateRequest,
+  BaremoRuleListResponse,
+  BaremoRuleResponse,
+  BaremoRuleUpdateRequest,
   ClaimAuditLogListResponse,
   ClaimCreateRequest,
   ClaimDetailResponse,
@@ -13,6 +24,10 @@ import type {
   HealthCheckResponse,
   HealthProbeResult,
   LoginRequest,
+  OemPartCreateRequest,
+  OemPartListResponse,
+  OemPartResponse,
+  OemPartUpdateRequest,
   OnboardingPhotoUploadResponse,
   PieceCode,
   SettlementAdjustRequest,
@@ -233,7 +248,12 @@ function throwFromResponseError(
     const message =
       typeof detail === "string"
         ? detail
-        : `La solicitud no pudo procesarse (HTTP ${status}).`;
+        : typeof detail === "object" &&
+            detail !== null &&
+            "message" in detail &&
+            typeof (detail as { message: unknown }).message === "string"
+          ? (detail as { message: string }).message
+          : `La solicitud no pudo procesarse (HTTP ${status}).`;
     throw new ApiClientError(message, {
       status,
       code: `HTTP_${status}`,
@@ -762,4 +782,196 @@ export async function fetchOnboardingPhotoBlob(
     `/v1/vehicles/${vehicleId}/onboarding-photos/${photoId}/image`,
     { signal },
   );
+}
+
+export async function listBaremoRules(
+  options: {
+    versionBaremo?: string;
+    onlyVigente?: boolean;
+    codigoPieza?: PieceCode;
+    signal?: AbortSignal;
+  } = {},
+): Promise<ApiFetchResponse<BaremoRuleListResponse>> {
+  const params = new URLSearchParams();
+  if (options.versionBaremo) {
+    params.set("version_baremo", options.versionBaremo);
+  }
+  if (options.onlyVigente !== undefined) {
+    params.set("only_vigente", String(options.onlyVigente));
+  }
+  if (options.codigoPieza) {
+    params.set("codigo_pieza", options.codigoPieza);
+  }
+  const query = params.toString();
+  return apiFetch<BaremoRuleListResponse>(
+    `/v1/admin/baremo${query ? `?${query}` : ""}`,
+    {
+      method: "GET",
+      signal: options.signal,
+    },
+  );
+}
+
+export async function createBaremoRule(
+  payload: BaremoRuleCreateRequest,
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<BaremoRuleResponse>> {
+  return apiFetch<BaremoRuleResponse>("/v1/admin/baremo", {
+    method: "POST",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateBaremoRule(
+  ruleId: string,
+  payload: BaremoRuleUpdateRequest,
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<BaremoRuleResponse>> {
+  return apiFetch<BaremoRuleResponse>(`/v1/admin/baremo/${ruleId}`, {
+    method: "PATCH",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function bulkUpdateBaremoTariffs(
+  payload: BaremoBulkTariffUpdateRequest,
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<BaremoBulkTariffUpdateResponse>> {
+  return apiFetch<BaremoBulkTariffUpdateResponse>(
+    "/v1/admin/baremo/bulk-tariffs",
+    {
+      method: "POST",
+      signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function downloadBaremoTemplateXlsx(
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const result = await apiFetchBlob("/v1/admin/baremo/template-xlsx", {
+    signal,
+    headers: {
+      Accept:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,*/*",
+    },
+  });
+  return result.blob;
+}
+
+export async function importBaremoExcel(
+  file: File,
+  options: {
+    versionBaremo?: string;
+    replaceActiveVersion?: boolean;
+    signal?: AbortSignal;
+  } = {},
+): Promise<ApiFetchResponse<BaremoExcelImportResponse>> {
+  const formData = new FormData();
+  formData.append("file", file, file.name);
+  if (options.versionBaremo?.trim()) {
+    formData.append("version_baremo", options.versionBaremo.trim());
+  }
+  formData.append(
+    "replace_active_version",
+    String(options.replaceActiveVersion ?? true),
+  );
+  return apiFetchFormData<BaremoExcelImportResponse>(
+    "/v1/admin/baremo/import-excel",
+    formData,
+    { signal: options.signal },
+  );
+}
+
+export async function listOemParts(
+  options: {
+    q?: string;
+    vinPrefijo?: string;
+    codigoPieza?: PieceCode;
+    signal?: AbortSignal;
+  } = {},
+): Promise<ApiFetchResponse<OemPartListResponse>> {
+  const params = new URLSearchParams();
+  if (options.q?.trim()) {
+    params.set("q", options.q.trim());
+  }
+  if (options.vinPrefijo?.trim()) {
+    params.set("vin_prefijo", options.vinPrefijo.trim().toUpperCase());
+  }
+  if (options.codigoPieza) {
+    params.set("codigo_pieza", options.codigoPieza);
+  }
+  const query = params.toString();
+  return apiFetch<OemPartListResponse>(
+    `/v1/admin/oem-parts${query ? `?${query}` : ""}`,
+    {
+      method: "GET",
+      signal: options.signal,
+    },
+  );
+}
+
+export async function createOemPart(
+  payload: OemPartCreateRequest,
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<OemPartResponse>> {
+  return apiFetch<OemPartResponse>("/v1/admin/oem-parts", {
+    method: "POST",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateOemPart(
+  partId: string,
+  payload: OemPartUpdateRequest,
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<OemPartResponse>> {
+  return apiFetch<OemPartResponse>(`/v1/admin/oem-parts/${partId}`, {
+    method: "PATCH",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function listAdminUsers(
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<AdminUserListResponse>> {
+  return apiFetch<AdminUserListResponse>("/v1/admin/users", {
+    method: "GET",
+    signal,
+  });
+}
+
+export async function createAdminUser(
+  payload: AdminUserCreateRequest,
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<AdminUserResponse>> {
+  return apiFetch<AdminUserResponse>("/v1/admin/users", {
+    method: "POST",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateAdminUser(
+  userId: string,
+  payload: AdminUserUpdateRequest,
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<AdminUserResponse>> {
+  return apiFetch<AdminUserResponse>(`/v1/admin/users/${userId}`, {
+    method: "PATCH",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
 }

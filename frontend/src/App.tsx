@@ -4,6 +4,7 @@ import { ApiClientError, checkApiHealth } from "./api/client";
 import { AppShell, type ApiConnectionPhase } from "./components/AppShell";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { AdjusterConsolePage } from "./pages/AdjusterConsolePage";
+import { AdminCatalogPage } from "./pages/AdminCatalogPage";
 import { ClaimsListPage } from "./pages/ClaimsListPage";
 import { FinOpsDashboardPage } from "./pages/FinOpsDashboardPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -181,6 +182,16 @@ function AuthenticatedWorkspace() {
           userRole={user.rol}
           onOpenConsole={handleOpenConsole}
         />
+      ) : activeView === "admin-catalog" ? (
+        user.rol === "TALLER" ? (
+          <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-6 text-sm text-amber-200">
+            Acceso restringido: los catálogos oficiales CESVI, OEM y usuarios
+            están disponibles únicamente para Perito Auditor y Gerencia
+            Antifraude.
+          </div>
+        ) : (
+          <AdminCatalogPage currentUser={user} />
+        )
       ) : (
         <SystemHealthPage
           probe={probe}

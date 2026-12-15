@@ -1,5 +1,23 @@
 """Esquemas Pydantic v2 para contratos públicos de la API."""
 
+from app.schemas.admin import (
+    AdminUserCreateRequest,
+    AdminUserListResponse,
+    AdminUserResponse,
+    AdminUserUpdateRequest,
+    BaremoBulkTariffUpdateRequest,
+    BaremoBulkTariffUpdateResponse,
+    BaremoExcelImportErrorRow,
+    BaremoExcelImportResponse,
+    BaremoRuleCreateRequest,
+    BaremoRuleListResponse,
+    BaremoRuleResponse,
+    BaremoRuleUpdateRequest,
+    OemPartCreateRequest,
+    OemPartListResponse,
+    OemPartResponse,
+    OemPartUpdateRequest,
+)
 from app.schemas.analytics import (
     FinOpsAnalyticsResponse,
     SlaUrgentClaimItem,
@@ -60,9 +78,21 @@ from app.schemas.vision import (
 )
 
 __all__ = [
+    "AdminUserCreateRequest",
+    "AdminUserListResponse",
+    "AdminUserResponse",
+    "AdminUserUpdateRequest",
     "AiExecutionTelemetry",
     "AnalyzeDamageRequest",
     "AuthenticatedUserResponse",
+    "BaremoBulkTariffUpdateRequest",
+    "BaremoBulkTariffUpdateResponse",
+    "BaremoExcelImportErrorRow",
+    "BaremoExcelImportResponse",
+    "BaremoRuleCreateRequest",
+    "BaremoRuleListResponse",
+    "BaremoRuleResponse",
+    "BaremoRuleUpdateRequest",
     "BudgetItemCreateRequest",
     "ClaimAiAssessmentSummaryResponse",
     "ClaimAiDetectionResponse",
@@ -85,6 +115,10 @@ __all__ = [
     "FraudAndDuplicateScreening",
     "FraudClearRequest",
     "LoginRequest",
+    "OemPartCreateRequest",
+    "OemPartListResponse",
+    "OemPartResponse",
+    "OemPartUpdateRequest",
     "OnboardingPhotoListResponse",
     "OnboardingPhotoResponse",
     "OnboardingPhotoUploadResponse",

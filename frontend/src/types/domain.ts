@@ -91,6 +91,7 @@ export type AppView =
   | "mobile-capture"
   | "adjuster-console"
   | "finops-dashboard"
+  | "admin-catalog"
   | "system-health";
 
 export interface HealthCheckResponse {
@@ -662,6 +663,161 @@ export interface FinOpsAnalyticsResponse {
   sla_urgent_claims: SlaUrgentClaimItem[];
 }
 
+export interface BaremoRuleResponse {
+  id: string;
+  codigo_pieza: PieceCode;
+  severidad_dano: PhysicalSeverity;
+  accion_oficial: TechnicalAction;
+  horas_chapa_baremo: DecimalValue;
+  panos_pintura_baremo: DecimalValue;
+  tarifa_hora_chapa_ars: DecimalValue;
+  tarifa_pano_pintura_ars: DecimalValue;
+  version_baremo: string;
+  vigente: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BaremoRuleListResponse {
+  items: BaremoRuleResponse[];
+  total: number;
+  versions: string[];
+  active_version: string | null;
+}
+
+export interface BaremoRuleCreateRequest {
+  codigo_pieza: PieceCode;
+  severidad_dano: PhysicalSeverity;
+  accion_oficial: TechnicalAction;
+  horas_chapa_baremo: string;
+  panos_pintura_baremo: string;
+  tarifa_hora_chapa_ars: string;
+  tarifa_pano_pintura_ars: string;
+  version_baremo: string;
+  vigente?: boolean;
+  motivo?: string;
+}
+
+export interface BaremoRuleUpdateRequest {
+  accion_oficial?: TechnicalAction;
+  horas_chapa_baremo?: string;
+  panos_pintura_baremo?: string;
+  tarifa_hora_chapa_ars?: string;
+  tarifa_pano_pintura_ars?: string;
+  vigente?: boolean;
+  motivo?: string;
+}
+
+export interface BaremoBulkTariffUpdateRequest {
+  tarifa_hora_chapa_ars?: string;
+  tarifa_pano_pintura_ars?: string;
+  version_baremo?: string;
+  motivo: string;
+}
+
+export interface BaremoBulkTariffUpdateResponse {
+  updated_count: number;
+  version_baremo: string | null;
+  tarifa_hora_chapa_ars: DecimalValue | null;
+  tarifa_pano_pintura_ars: DecimalValue | null;
+  updated_at: string;
+}
+
+export interface BaremoExcelImportErrorRow {
+  row: number;
+  column: string;
+  message: string;
+}
+
+export interface BaremoExcelImportResponse {
+  version_baremo: string;
+  filename: string;
+  total_rows_processed: number;
+  inserted_count: number;
+  updated_count: number;
+  deactivated_previous_count: number;
+  replace_active_version: boolean;
+  imported_at: string;
+}
+
+export interface OemPartResponse {
+  id: string;
+  vin_prefijo_wmi_vds: string;
+  marca: string;
+  modelo: string;
+  anio: number;
+  codigo_pieza: PieceCode;
+  numero_parte_oem: string;
+  descripcion_oem: string;
+  precio_lista_oem_ars: DecimalValue;
+  disponibilidad_stock: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OemPartListResponse {
+  items: OemPartResponse[];
+  total: number;
+}
+
+export interface OemPartCreateRequest {
+  vin_prefijo_wmi_vds: string;
+  marca: string;
+  modelo: string;
+  anio: number;
+  codigo_pieza: PieceCode;
+  numero_parte_oem: string;
+  descripcion_oem: string;
+  precio_lista_oem_ars: string;
+  disponibilidad_stock?: boolean;
+  motivo?: string;
+}
+
+export interface OemPartUpdateRequest {
+  marca?: string;
+  modelo?: string;
+  anio?: number;
+  numero_parte_oem?: string;
+  descripcion_oem?: string;
+  precio_lista_oem_ars?: string;
+  disponibilidad_stock?: boolean;
+  motivo?: string;
+}
+
+export interface AdminUserResponse {
+  id: string;
+  email: string;
+  nombre_completo: string;
+  rol: UserRole;
+  taller_codigo: string | null;
+  activo: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminUserListResponse {
+  items: AdminUserResponse[];
+  total: number;
+}
+
+export interface AdminUserCreateRequest {
+  email: string;
+  password: string;
+  nombre_completo: string;
+  rol: UserRole;
+  taller_codigo?: string | null;
+  activo?: boolean;
+}
+
+export interface AdminUserUpdateRequest {
+  nombre_completo?: string;
+  rol?: UserRole;
+  taller_codigo?: string | null;
+  activo?: boolean;
+  password?: string;
+  motivo?: string;
+}
+
 export const ROLE_LABELS: Record<UserRole, string> = {
   TALLER: "Taller Homologado",
   PERITO_AUDITOR: "Perito Auditor Senior",
@@ -782,6 +938,14 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   SETTLEMENT_SIGN_OFF: "Resolución y firma ERP",
   ANTIFRAUD_FALSE_POSITIVE_CLEARED: "Falso positivo antifraude desestimado",
   VEHICLE_ONBOARDING_PHOTOS_UPLOADED: "Carga de fotos de inspección previa",
+  BAREMO_EXCEL_IMPORTED: "Importación Excel oficial CESVI",
+  BAREMO_RULE_CREATED: "Alta de regla baremo CESVI",
+  BAREMO_RULE_UPDATED: "Actualización de regla baremo CESVI",
+  BAREMO_BULK_TARIFFS_UPDATED: "Ajuste masivo de tarifas CESVI",
+  OEM_PART_CREATED: "Alta de repuesto OEM por VIN",
+  OEM_PART_UPDATED: "Actualización de repuesto OEM por VIN",
+  USER_CREATED: "Alta de usuario",
+  USER_UPDATED: "Actualización de usuario",
 };
 
 /**
