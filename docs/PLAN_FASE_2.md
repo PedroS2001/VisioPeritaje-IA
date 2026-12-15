@@ -366,6 +366,15 @@ VisioPeritaje-IA/
   - **Verificación:** Subida de Excel oficial `.xlsx` (con rechazo `422` por fila/columna inválida y `403` para roles no autorizados), recálculo determinístico de siniestro al centavo en `Decimal`, alta/baja de usuario con bloqueo de login, `pytest` (`150 passed`), `ruff check` y `npm run build` verdes.
   - **Commit:** `feat(admin): ABM de baremo CESVI con carga Excel oficial, catalogo OEM por VIN y gestion de usuarios`
 
+- [ ] **6.10 · Ajuste de Matriz RBAC Operativa, Decisión Antifraude Binaria y Seguimiento Neutro para Taller**
+  - **Entregables:**
+    - Retirar `UserRole.TALLER` de `POST /v1/claims/{claim_id}/analyze-damage` (`backend/app/api/v1/claims.py`) y ocultar el botón *"Analizar IA"* para talleres en `AdjusterConsolePage.tsx` (exclusivo de `PERITO_AUDITOR` y `GERENTE_ANTIFRAUDE`).
+    - Confidencialidad antifraude y seguimiento neutro para `TALLER`: mientras el expediente esté en auditoría o en `BLOQUEADO_ANTIFRAUDE`, el taller visualiza estado neutro (*"En revisión técnica"*) y solo su propia evidencia/presupuesto, sin exponer `flag_sospecha_fraude`, `twin_claim_id` ni desgloses internos de baremo hasta `LIQUIDADO_OFICIAL` (momento en que ve la liquidación aprobada y habilita la descarga de la Orden de Reparación PDF).
+    - Capacidades operativas completas para `GERENTE_ANTIFRAUDE` (manteniendo el nombre/etiqueta actual del rol sin renombrarlo): habilitar creación de siniestros, carga de evidencia, OCR/carga de presupuestos y ampliaciones (`claims.py`, `AppShell.tsx`, `App.tsx`, `MobileCapturePage.tsx`) y alta de vehículos + fotos de inspección previa (`vehicles.py`, `VehiclesPage.tsx`), todo trazado en `AuditLog`.
+    - Decisión antifraude binaria exclusiva de `GERENTE_ANTIFRAUDE`: incorporar `POST /v1/claims/{claim_id}/fraud/reject` (*Confirmar fraude y rechazar siniestro*) junto al existente `POST /v1/claims/{claim_id}/fraud/clear` (*Desestimar alerta y continuar*), exigiendo motivo obligatorio, transicionando atómicamente a `SiniestroEstado.RECHAZADO` / `LiquidacionEstado.RECHAZADA` con reserva e indemnización en `Decimal("0.00")`, registro inmutable en `AuditLog` (`accion="FRAUD_CONFIRMED_REJECTED"`), y modal `<dialog>` nativo de confirmación en `CesviAuditPanel.tsx` / `OnboardingCompare.tsx`.
+  - **Verificación:** `pytest` validando `403` para `TALLER` en `analyze-damage`, ocultamiento de señales de fraude y baremo previo al cierre para `TALLER`, habilitación operativa completa de `GERENTE_ANTIFRAUDE`, flujo binario `fraud/clear` vs. `fraud/reject` en `Decimal("0.00")` con `AuditLog`, más `ruff check`, `npm run typecheck` y `npm run build` verdes.
+  - **Commit:** `feat(rbac): matriz operativa por rol, decision antifraude binaria y vista neutra de taller`
+
 ---
 
 ### Fase 7 · Blindaje OWASP y Prueba de IA Local (`SLMs`)
