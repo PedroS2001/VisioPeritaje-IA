@@ -46,6 +46,8 @@ from app.schemas.claim import (
     OnboardingPhotoResponse,
     ParsedBudgetDraftItem,
     ParsedBudgetDraftResponse,
+    WorkshopListResponse,
+    WorkshopOptionResponse,
 )
 from app.schemas.settlement import (
     ClaimAuditLogItemResponse,
@@ -156,4 +158,6 @@ __all__ = [
     "VehicleSummaryResponse",
     "VisionDamageAssessmentResponse",
     "VlmPerceptionOutput",
+    "WorkshopListResponse",
+    "WorkshopOptionResponse",
 ]

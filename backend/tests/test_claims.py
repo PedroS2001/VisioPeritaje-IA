@@ -1273,3 +1273,173 @@ async def test_taller_rbac_analyze_forbidden_and_neutral_antifraud_masking() -> 
     finally:
         await _cleanup_test_tenant(session_factory, tenant_id)
         await engine.dispose()
+
+
+async def test_workshops_endpoint_and_claim_workshop_attribution() -> None:
+    """Valida GET /v1/claims/workshops y atribución de taller en listado/detalle."""
+    settings = get_settings()
+    engine = create_db_engine(settings)
+    session_factory = create_session_factory(engine)
+    tenant_id = uuid4()
+    other_tenant_id = uuid4()
+    suffix = tenant_id.hex[:8]
+    pw = "WorkshopTest#2026"
+    now = datetime.now(UTC)
+
+    perito_email = f"perito-ws-{suffix}@visioperitaje.ar"
+    taller_active_email = f"taller-ws-act-{suffix}@redhomologada.ar"
+    taller_inactive_email = f"taller-ws-inact-{suffix}@redhomologada.ar"
+    other_taller_email = f"taller-ws-other-{suffix}@redhomologada.ar"
+
+    taller_active_id = uuid4()
+    poliza_id = uuid4()
+    vehiculo_id = uuid4()
+    app = create_app(settings)
+
+    try:
+        async with session_factory() as session, session.begin():
+            await set_tenant_context(session, tenant_id)
+            session.add_all(
+                [
+                    Tenant(
+                        id=tenant_id,
+                        slug=f"ws-{suffix}",
+                        nombre="Aseguradora WS",
+                        activo=True,
+                    ),
+                    User(
+                        id=uuid4(),
+                        tenant_id=tenant_id,
+                        email=perito_email,
+                        password_hash=hash_password(pw),
+                        nombre_completo="Perito WS",
+                        rol=UserRole.PERITO_AUDITOR,
+                        activo=True,
+                    ),
+                    User(
+                        id=taller_active_id,
+                        tenant_id=tenant_id,
+                        email=taller_active_email,
+                        password_hash=hash_password(pw),
+                        nombre_completo="Taller Homologado Sur",
+                        rol=UserRole.TALLER,
+                        taller_codigo="TAL-SUR-01",
+                        activo=True,
+                    ),
+                    User(
+                        id=uuid4(),
+                        tenant_id=tenant_id,
+                        email=taller_inactive_email,
+                        password_hash=hash_password(pw),
+                        nombre_completo="Taller Inactivo",
+                        rol=UserRole.TALLER,
+                        taller_codigo="TAL-OLD-99",
+                        activo=False,
+                    ),
+                    Poliza(
+                        id=poliza_id,
+                        tenant_id=tenant_id,
+                        numero_poliza=f"POL-WS-{suffix}",
+                        asegurado_nombre="Asegurado WS",
+                        estado=PolizaEstado.VIGENTE,
+                        cobertura_tipo="TODO_RIESGO",
+                        suma_asegurada=Decimal("15000000.00"),
+                        tipo_franquicia=FranquiciaTipo.FIJA,
+                        valor_franquicia=Decimal("100000.00"),
+                        vigencia_desde=now - timedelta(days=20),
+                        vigencia_hasta=now + timedelta(days=345),
+                    ),
+                    Vehiculo(
+                        id=vehiculo_id,
+                        tenant_id=tenant_id,
+                        poliza_id=poliza_id,
+                        vin=f"8ADWS{suffix.upper()}9999",
+                        patente=f"WS{suffix[:3].upper()}01",
+                        marca="Toyota",
+                        modelo="Corolla",
+                        anio=2024,
+                    ),
+                ]
+            )
+
+        async with session_factory() as other_sess, other_sess.begin():
+            await set_tenant_context(other_sess, other_tenant_id)
+            other_sess.add_all(
+                [
+                    Tenant(
+                        id=other_tenant_id,
+                        slug=f"ws-other-{suffix}",
+                        nombre="Aseguradora WS B",
+                        activo=True,
+                    ),
+                    User(
+                        id=uuid4(),
+                        tenant_id=other_tenant_id,
+                        email=other_taller_email,
+                        password_hash=hash_password(pw),
+                        nombre_completo="Taller Otro Tenant",
+                        rol=UserRole.TALLER,
+                        taller_codigo="TAL-EXT-01",
+                        activo=True,
+                    ),
+                ]
+            )
+
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                assert (await client.get("/v1/claims/workshops")).status_code == 401
+
+                perito_token = (
+                    await client.post(
+                        "/v1/auth/login", json={"email": perito_email, "password": pw}
+                    )
+                ).json()["access_token"]
+                taller_token = (
+                    await client.post(
+                        "/v1/auth/login", json={"email": taller_active_email, "password": pw}
+                    )
+                ).json()["access_token"]
+
+                ws_res = await client.get(
+                    "/v1/claims/workshops",
+                    headers={"Authorization": f"Bearer {perito_token}"},
+                )
+                assert ws_res.status_code == 200
+                ws_body = ws_res.json()
+                assert ws_body["total"] == 1
+                assert ws_body["items"][0]["id"] == str(taller_active_id)
+                assert ws_body["items"][0]["nombre_completo"] == "Taller Homologado Sur"
+                assert ws_body["items"][0]["taller_codigo"] == "TAL-SUR-01"
+                assert "email" not in ws_body["items"][0]
+
+                c_res = await client.post(
+                    "/v1/claims",
+                    headers={"Authorization": f"Bearer {taller_token}"},
+                    json={
+                        "vehiculo_id": str(vehiculo_id),
+                        "fecha_ocurrencia": (now - timedelta(days=1)).isoformat(),
+                        "relato_denuncia": "Daño en puerta delantera por roce de columna.",
+                    },
+                )
+                assert c_res.status_code == 201
+                c_body = c_res.json()
+                assert c_body["creado_por_nombre"] == "Taller Homologado Sur"
+                assert c_body["creado_por_rol"] == "TALLER"
+                assert c_body["taller_codigo"] == "TAL-SUR-01"
+                assert c_body["taller_origen_nombre"] == "Taller Homologado Sur"
+
+                list_res = await client.get(
+                    "/v1/claims",
+                    headers={"Authorization": f"Bearer {perito_token}"},
+                )
+                assert list_res.status_code == 200
+                item = list_res.json()["items"][0]
+                assert item["creado_por_nombre"] == "Taller Homologado Sur"
+                assert item["creado_por_rol"] == "TALLER"
+                assert item["taller_codigo"] == "TAL-SUR-01"
+                assert item["taller_origen_nombre"] == "Taller Homologado Sur"
+    finally:
+        await _cleanup_test_tenant(session_factory, tenant_id)
+        await _cleanup_test_tenant(session_factory, other_tenant_id)
+        await engine.dispose()

@@ -262,8 +262,14 @@ export function AdjusterConsolePage({
           >
             {claimsList.map((item) => (
               <option key={item.id} value={item.id}>
-                {item.numero_siniestro} · {item.patente} ·{" "}
-                {CLAIM_STATUS_LABELS[item.estado]}
+                {item.numero_siniestro} · {item.patente}
+                {!isTaller && (item.taller_codigo || item.taller_origen_nombre)
+                  ? ` · ${item.taller_codigo ?? item.taller_origen_nombre}`
+                  : ""}{" "}
+                ·{" "}
+                {isTaller && item.estado === "PENDIENTE_AUDITORIA_HUMANA"
+                  ? "En revisión técnica"
+                  : CLAIM_STATUS_LABELS[item.estado]}
               </option>
             ))}
           </select>
@@ -280,6 +286,14 @@ export function AdjusterConsolePage({
               <strong className="font-mono text-slate-200">
                 {claimDetail.poliza.numero_poliza}
               </strong>
+              {!isTaller && claimDetail.taller_origen_nombre ? (
+                <span className="ml-2 rounded border border-slate-700 bg-slate-800/80 px-1.5 py-0.5 text-[11px] font-medium text-slate-200">
+                  {claimDetail.taller_codigo
+                    ? `${claimDetail.taller_codigo} · `
+                    : ""}
+                  {claimDetail.taller_origen_nombre}
+                </span>
+              ) : null}
             </span>
           ) : null}
         </div>

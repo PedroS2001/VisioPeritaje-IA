@@ -18,6 +18,7 @@ from app.models.enums import (
     PolizaEstado,
     SiniestroEstado,
     TechnicalAction,
+    UserRole,
     VlmModelTier,
 )
 
@@ -187,6 +188,10 @@ class ClaimSummaryResponse(BaseModel):
     flag_destruccion_total: bool
     flag_alerta_exif: bool
     twin_claim_id: UUID | None = None
+    creado_por_nombre: str | None = None
+    creado_por_rol: UserRole | None = None
+    taller_codigo: str | None = None
+    taller_origen_nombre: str | None = None
 
 
 class ClaimListResponse(BaseModel):
@@ -195,6 +200,25 @@ class ClaimListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     items: list[ClaimSummaryResponse]
+    total: int
+
+
+class WorkshopOptionResponse(BaseModel):
+    """Taller homologado activo disponible para asignar o cargar presupuestos."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    nombre_completo: str
+    taller_codigo: str | None = None
+
+
+class WorkshopListResponse(BaseModel):
+    """Lista de talleres homologados activos dentro del tenant."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[WorkshopOptionResponse]
     total: int
 
 
@@ -376,6 +400,10 @@ class ClaimDetailResponse(BaseModel):
     numero_siniestro: str
     estado: SiniestroEstado
     creado_por_user_id: UUID | None = None
+    creado_por_nombre: str | None = None
+    creado_por_rol: UserRole | None = None
+    taller_codigo: str | None = None
+    taller_origen_nombre: str | None = None
     fecha_ocurrencia: datetime
     fecha_denuncia: datetime
     sla_vencimiento_art56: datetime

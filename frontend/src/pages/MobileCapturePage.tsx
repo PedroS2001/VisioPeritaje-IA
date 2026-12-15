@@ -21,6 +21,7 @@ import {
   createClaim,
   listClaims,
   listVehicles,
+  listWorkshops,
   parseBudgetDocument,
   uploadEvidencePack,
 } from "../api/client";
@@ -31,6 +32,7 @@ import {
   type CapturedPhotoMap,
 } from "../components/GuidedCamera";
 import { VehicleCreateModal } from "../components/VehicleCreateModal";
+import { useAuth } from "../context/AuthContext";
 import {
   ACTION_LABELS,
   ANGLE_LABELS,
@@ -47,6 +49,7 @@ import {
   type UserRole,
   type VehicleSummaryResponse,
   type VisionDamageAssessmentResponse,
+  type WorkshopOptionResponse,
 } from "../types/domain";
 import type { CompressedImageResult } from "../utils/imageCompressor";
 
@@ -96,11 +99,13 @@ export function MobileCapturePage({
   onOpenConsole,
   onBackToInbox,
 }: MobileCapturePageProps) {
+  const { user } = useAuth();
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(
     initialClaimId ? 2 : 1,
   );
   const [claims, setClaims] = useState<ClaimSummaryResponse[]>([]);
   const [vehicles, setVehicles] = useState<VehicleSummaryResponse[]>([]);
+  const [workshops, setWorkshops] = useState<WorkshopOptionResponse[]>([]);
   const [isLoadingVehicles, setIsLoadingVehicles] = useState(true);
   const [vehiclesError, setVehiclesError] = useState<string | null>(null);
   const [vehicleCreateOpen, setVehicleCreateOpen] = useState(false);
@@ -214,10 +219,44 @@ export function MobileCapturePage({
         }
       });
 
+    listWorkshops(controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        const loadedWorkshops = res.data.items;
+        setWorkshops(loadedWorkshops);
+        if (loadedWorkshops.length > 0) {
+          setTallerNombre((prev) => {
+            if (userRole === "TALLER" && user) {
+              const own = loadedWorkshops.find(
+                (w) =>
+                  w.id === user.id ||
+                  (user.taller_codigo && w.taller_codigo === user.taller_codigo),
+              );
+              if (own) {
+                return own.nombre_completo;
+              }
+            }
+            if (
+              prev &&
+              prev !== "Taller Homologado Central" &&
+              loadedWorkshops.some((w) => w.nombre_completo === prev)
+            ) {
+              return prev;
+            }
+            return loadedWorkshops[0].nombre_completo;
+          });
+        }
+      })
+      .catch(() => {
+        // Mantiene valor de respaldo si falla la carga de talleres
+      });
+
     return () => {
       controller.abort();
     };
-  }, [initialClaimId, initialPatente]);
+  }, [initialClaimId, initialPatente, user, userRole]);
 
   useEffect(() => {
     const urls = capturedUrlsRef.current;
@@ -1004,15 +1043,29 @@ export function MobileCapturePage({
                             htmlFor="budget-taller-name"
                             className="mb-1 block text-[11px] text-slate-400"
                           >
-                            Nombre del taller
+                            Taller homologado
                           </label>
-                          <input
+                          <select
                             id="budget-taller-name"
-                            type="text"
                             value={tallerNombre}
                             onChange={(e) => setTallerNombre(e.target.value)}
                             className="w-full rounded-lg border border-slate-700 bg-[#111827] px-3 py-1.5 text-xs text-slate-100"
-                          />
+                          >
+                            {workshops.map((w) => (
+                              <option key={w.id} value={w.nombre_completo}>
+                                {w.taller_codigo ? `${w.taller_codigo} · ` : ""}
+                                {w.nombre_completo}
+                              </option>
+                            ))}
+                            {tallerNombre &&
+                            !workshops.some(
+                              (w) => w.nombre_completo === tallerNombre,
+                            ) ? (
+                              <option value={tallerNombre}>
+                                {tallerNombre}
+                              </option>
+                            ) : null}
+                          </select>
                         </div>
                         <div>
                           <label

@@ -45,6 +45,7 @@ import type {
   VehicleListResponse,
   VehicleSummaryResponse,
   VisionDamageAssessmentResponse,
+  WorkshopListResponse,
 } from "../types/domain";
 
 export const API_BASE_URL = (
@@ -547,6 +548,15 @@ export async function fetchCurrentUser(
   signal?: AbortSignal,
 ): Promise<ApiFetchResponse<AuthenticatedUserResponse>> {
   return apiFetch<AuthenticatedUserResponse>("/v1/auth/me", {
+    method: "GET",
+    signal,
+  });
+}
+
+export async function listWorkshops(
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<WorkshopListResponse>> {
+  return apiFetch<WorkshopListResponse>("/v1/claims/workshops", {
     method: "GET",
     signal,
   });

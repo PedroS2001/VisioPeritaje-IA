@@ -66,6 +66,8 @@ from app.schemas.claim import (
     EvidenceUploadPackResponse,
     OnboardingPhotoResponse,
     ParsedBudgetDraftResponse,
+    WorkshopListResponse,
+    WorkshopOptionResponse,
 )
 from app.schemas.vision import AnalyzeDamageRequest, VisionDamageAssessmentResponse
 from app.services.budget_ocr import (
@@ -200,6 +202,24 @@ def _photo_to_response(
     )
 
 
+def _resolve_workshop_attribution(
+    siniestro: Siniestro,
+    latest_presup: PresupuestoTaller | None,
+) -> tuple[str | None, UserRole | None, str | None, str | None]:
+    """Resuelve creador y taller de origen para trazabilidad en bandeja y consola."""
+    creator = siniestro.creado_por_user
+    creado_por_nombre = creator.nombre_completo if creator is not None else None
+    creado_por_rol = UserRole(creator.rol) if creator is not None else None
+    taller_codigo = creator.taller_codigo if creator is not None else None
+    if creator is not None and creator.rol == UserRole.TALLER.value:
+        taller_origen_nombre = creator.nombre_completo
+    elif latest_presup is not None:
+        taller_origen_nombre = latest_presup.taller_nombre
+    else:
+        taller_origen_nombre = None
+    return creado_por_nombre, creado_por_rol, taller_codigo, taller_origen_nombre
+
+
 def _claim_to_detail_response(
     siniestro: Siniestro,
     now: datetime,
@@ -270,11 +290,20 @@ def _claim_to_detail_response(
         else None
     )
 
+    latest_presup = presupuestos[0] if presupuestos else None
+    creado_por_nombre, creado_por_rol, taller_codigo, taller_origen_nombre = (
+        _resolve_workshop_attribution(siniestro, latest_presup)
+    )
+
     return ClaimDetailResponse(
         id=siniestro.id,
         numero_siniestro=siniestro.numero_siniestro,
         estado=visible_estado,
         creado_por_user_id=siniestro.creado_por_user_id,
+        creado_por_nombre=creado_por_nombre,
+        creado_por_rol=creado_por_rol,
+        taller_codigo=taller_codigo,
+        taller_origen_nombre=taller_origen_nombre,
         fecha_ocurrencia=siniestro.fecha_ocurrencia,
         fecha_denuncia=siniestro.fecha_denuncia,
         sla_vencimiento_art56=siniestro.sla_vencimiento_art56,
@@ -418,6 +447,7 @@ async def _get_authorized_claim(
             selectinload(Siniestro.presupuestos).selectinload(PresupuestoTaller.items),
             selectinload(Siniestro.dictamenes_ia).selectinload(DictamenPericialIA.detecciones),
             selectinload(Siniestro.liquidacion_oficial),
+            selectinload(Siniestro.creado_por_user),
         )
 
     siniestro = (await db.execute(stmt)).scalar_one_or_none()
@@ -498,6 +528,33 @@ async def parse_budget_document_endpoint(
     return result
 
 
+@router.get("/workshops", response_model=WorkshopListResponse)
+async def list_active_workshops(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db_session),
+) -> WorkshopListResponse:
+    """Lista los talleres homologados activos del tenant para selección sin error de tipeo."""
+    stmt = (
+        select(User)
+        .where(
+            User.tenant_id == current_user.tenant_id,
+            User.rol == UserRole.TALLER.value,
+            User.activo.is_(True),
+        )
+        .order_by(User.nombre_completo.asc(), User.taller_codigo.asc())
+    )
+    workshops = (await db.execute(stmt)).scalars().all()
+    items = [
+        WorkshopOptionResponse(
+            id=w.id,
+            nombre_completo=w.nombre_completo,
+            taller_codigo=w.taller_codigo,
+        )
+        for w in workshops
+    ]
+    return WorkshopListResponse(items=items, total=len(items))
+
+
 @router.get("", response_model=ClaimListResponse)
 async def list_claims(
     estado: SiniestroEstado | None = None,
@@ -511,7 +568,9 @@ async def list_claims(
             selectinload(Siniestro.vehiculo).selectinload(Vehiculo.poliza),
             selectinload(Siniestro.presupuestos),
             selectinload(Siniestro.liquidacion_oficial),
+            selectinload(Siniestro.creado_por_user),
         )
+        .where(Siniestro.tenant_id == current_user.tenant_id)
         .order_by(Siniestro.numero_siniestro.asc())
     )
     is_taller = current_user.rol == UserRole.TALLER.value
@@ -559,6 +618,9 @@ async def list_claims(
         if vehiculo.version:
             vehiculo_parts.append(vehiculo.version)
         vehiculo_parts.append(str(vehiculo.anio))
+        creado_por_nombre, creado_por_rol, taller_codigo, taller_origen_nombre = (
+            _resolve_workshop_attribution(siniestro, latest_presup)
+        )
 
         items.append(
             ClaimSummaryResponse(
@@ -596,6 +658,10 @@ async def list_claims(
                 flag_destruccion_total=siniestro.flag_destruccion_total,
                 flag_alerta_exif=False if is_taller else siniestro.flag_alerta_exif,
                 twin_claim_id=None if is_taller else siniestro.twin_claim_id,
+                creado_por_nombre=creado_por_nombre,
+                creado_por_rol=creado_por_rol,
+                taller_codigo=taller_codigo,
+                taller_origen_nombre=taller_origen_nombre,
             )
         )
 

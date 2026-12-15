@@ -206,6 +206,21 @@ export interface ClaimSummaryResponse {
   flag_destruccion_total: boolean;
   flag_alerta_exif: boolean;
   twin_claim_id: string | null;
+  creado_por_nombre: string | null;
+  creado_por_rol: UserRole | null;
+  taller_codigo: string | null;
+  taller_origen_nombre: string | null;
+}
+
+export interface WorkshopOptionResponse {
+  id: string;
+  nombre_completo: string;
+  taller_codigo: string | null;
+}
+
+export interface WorkshopListResponse {
+  items: WorkshopOptionResponse[];
+  total: number;
 }
 
 export interface ClaimListResponse {
@@ -412,6 +427,10 @@ export interface ClaimDetailResponse {
   numero_siniestro: string;
   estado: SiniestroEstado;
   creado_por_user_id: string | null;
+  creado_por_nombre: string | null;
+  creado_por_rol: UserRole | null;
+  taller_codigo: string | null;
+  taller_origen_nombre: string | null;
   fecha_ocurrencia: string;
   fecha_denuncia: string;
   sla_vencimiento_art56: string;

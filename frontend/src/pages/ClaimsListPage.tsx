@@ -180,7 +180,10 @@ export function ClaimsListPage({
         claim.numero_siniestro.toLowerCase().includes(q) ||
         claim.patente.toLowerCase().includes(q) ||
         claim.vehiculo_descripcion.toLowerCase().includes(q) ||
-        claim.numero_poliza.toLowerCase().includes(q)
+        claim.numero_poliza.toLowerCase().includes(q) ||
+        Boolean(claim.taller_origen_nombre?.toLowerCase().includes(q)) ||
+        Boolean(claim.taller_codigo?.toLowerCase().includes(q)) ||
+        Boolean(claim.creado_por_nombre?.toLowerCase().includes(q))
       );
     });
   }, [claims, searchTerm, statusFilter, quickFilter]);
@@ -520,6 +523,23 @@ export function ClaimsListPage({
                         <p className="mt-0.5 text-xs text-slate-300">
                           {claim.vehiculo_descripcion}
                         </p>
+                        {!isTaller &&
+                        (claim.taller_origen_nombre || claim.creado_por_nombre) ? (
+                          <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+                            {claim.taller_origen_nombre ? (
+                              <span className="rounded border border-slate-700/80 bg-slate-900 px-1.5 py-0.5 font-medium text-slate-200">
+                                {claim.taller_codigo
+                                  ? `${claim.taller_codigo} · `
+                                  : ""}
+                                {claim.taller_origen_nombre}
+                              </span>
+                            ) : (
+                              <span>
+                                Carga: {claim.creado_por_nombre}
+                              </span>
+                            )}
+                          </p>
+                        ) : null}
                       </th>
 
                       <td data-label="Estado" className="px-3 py-3 align-middle">

@@ -26,6 +26,7 @@ import {
   clearClaimFraudBlock,
   createClaimBudgetSupplement,
   downloadSettlementPdf,
+  listWorkshops,
   rejectClaimFraud,
   signOffClaimSettlement,
 } from "../api/client";
@@ -50,6 +51,7 @@ import {
   type SignOffDecision,
   type TechnicalAction,
   type UserRole,
+  type WorkshopOptionResponse,
 } from "../types/domain";
 
 interface CesviAuditPanelProps {
@@ -266,6 +268,7 @@ export function CesviAuditPanel({
   >(null);
 
   const [supplementModalOpen, setSupplementModalOpen] = useState(false);
+  const [workshops, setWorkshops] = useState<WorkshopOptionResponse[]>([]);
   const [supTallerNombre, setSupTallerNombre] = useState("");
   const [supNumero, setSupNumero] = useState("");
   const [supObservaciones, setSupObservaciones] = useState("");
@@ -280,7 +283,17 @@ export function CesviAuditPanel({
   const controllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
+    listWorkshops(controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setWorkshops(res.data.items);
+        }
+      })
+      .catch(() => {});
+
     return () => {
+      controller.abort();
       controllerRef.current?.abort();
     };
   }, []);
@@ -482,7 +495,10 @@ export function CesviAuditPanel({
   const openSupplementModal = () => {
     const baseBudget = claim.presupuestos[0];
     setSupTallerNombre(
-      baseBudget?.taller_nombre ?? "Taller Homologado Central",
+      baseBudget?.taller_nombre ??
+        claim.taller_origen_nombre ??
+        workshops[0]?.nombre_completo ??
+        "Taller Homologado Central",
     );
     setSupNumero(
       `${baseBudget?.numero_presupuesto ?? "PRE-2026"}-AMP${claim.presupuestos.length + 1}`,
@@ -1409,6 +1425,9 @@ export function CesviAuditPanel({
             onClick={() => {
               setSignOffMotivo("");
               setSignOffLocalError(null);
+              setSignOffWorkshopCode(
+                claim.taller_codigo ?? workshops[0]?.taller_codigo ?? "",
+              );
               setSignOffDialogDecision(approveDecision);
             }}
             className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
@@ -1660,15 +1679,35 @@ export function CesviAuditPanel({
                 htmlFor="signoff-workshop"
                 className="mb-1 block text-xs font-medium text-slate-300"
               >
-                Código de taller asignado (opcional)
+                Taller homologado asignado (opcional)
               </label>
-              <input
+              <select
                 id="signoff-workshop"
-                type="text"
                 value={signOffWorkshopCode}
                 onChange={(e) => setSignOffWorkshopCode(e.target.value)}
                 className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-3 py-2 text-sm text-slate-100"
-              />
+              >
+                <option value="">Sin asignar</option>
+                {workshops.map((w) => {
+                  const code = w.taller_codigo ?? w.nombre_completo;
+                  return (
+                    <option key={w.id} value={code}>
+                      {w.taller_codigo ? `${w.taller_codigo} · ` : ""}
+                      {w.nombre_completo}
+                    </option>
+                  );
+                })}
+                {signOffWorkshopCode &&
+                !workshops.some(
+                  (w) =>
+                    (w.taller_codigo ?? w.nombre_completo) ===
+                    signOffWorkshopCode,
+                ) ? (
+                  <option value={signOffWorkshopCode}>
+                    {signOffWorkshopCode}
+                  </option>
+                ) : null}
+              </select>
             </div>
           ) : null}
 
@@ -1949,16 +1988,26 @@ export function CesviAuditPanel({
                 htmlFor="sup-taller"
                 className="mb-1 block text-xs font-medium text-slate-300"
               >
-                Nombre del taller
+                Taller homologado
               </label>
-              <input
+              <select
                 id="sup-taller"
-                type="text"
                 required
                 value={supTallerNombre}
                 onChange={(e) => setSupTallerNombre(e.target.value)}
                 className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-3 py-2 text-xs text-white"
-              />
+              >
+                {workshops.map((w) => (
+                  <option key={w.id} value={w.nombre_completo}>
+                    {w.taller_codigo ? `${w.taller_codigo} · ` : ""}
+                    {w.nombre_completo}
+                  </option>
+                ))}
+                {supTallerNombre &&
+                !workshops.some((w) => w.nombre_completo === supTallerNombre) ? (
+                  <option value={supTallerNombre}>{supTallerNombre}</option>
+                ) : null}
+              </select>
             </div>
             <div>
               <label
