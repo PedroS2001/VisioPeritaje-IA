@@ -19,6 +19,9 @@ from app.schemas.admin import (
     OemPartUpdateRequest,
 )
 from app.schemas.analytics import (
+    DlqIncidentItemResponse,
+    DlqListResponse,
+    DlqRetryResponse,
     FinOpsAnalyticsResponse,
     SlaUrgentClaimItem,
     TierUsageBreakdown,
@@ -112,6 +115,9 @@ __all__ = [
     "ClaimSummaryResponse",
     "ClaimVehicleResponse",
     "DetectedDamageItem",
+    "DlqIncidentItemResponse",
+    "DlqListResponse",
+    "DlqRetryResponse",
     "EvidenceUploadPackResponse",
     "FinOpsAnalyticsResponse",
     "FraudAndDuplicateScreening",

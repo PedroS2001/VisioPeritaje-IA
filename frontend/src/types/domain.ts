@@ -694,6 +694,42 @@ export interface FinOpsAnalyticsResponse {
   sla_urgent_claims: SlaUrgentClaimItem[];
 }
 
+export interface DlqIncidentItemResponse {
+  dlq_id: string;
+  claim_id: string;
+  numero_siniestro: string;
+  claim_estado: SiniestroEstado | null;
+  backend: string;
+  tier: string;
+  reason: string;
+  error_code: string;
+  circuit_breaker_state: "CLOSED" | "OPEN" | "HALF_OPEN";
+  request_id: string | null;
+  sla_vencimiento_art56: string | null;
+  failed_at_utc: string;
+}
+
+export interface DlqListResponse {
+  generated_at_utc: string;
+  active_llm_backend: string;
+  circuit_breaker_state: "CLOSED" | "OPEN";
+  total: number;
+  items: DlqIncidentItemResponse[];
+}
+
+export interface DlqRetryResponse {
+  claim_id: string;
+  numero_siniestro: string;
+  retried_at_utc: string;
+  removed_dlq_entries: number;
+  fallback_triggered: boolean;
+  degraded_reason: string | null;
+  claim_status: SiniestroEstado;
+  vlm_backend: string;
+  vlm_model_tier: string;
+  audit_log_id: string;
+}
+
 export interface BaremoRuleResponse {
   id: string;
   codigo_pieza: PieceCode;
@@ -978,6 +1014,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   USER_CREATED: "Alta de usuario",
   USER_UPDATED: "Actualización de usuario",
   BUDGET_SUPPLEMENT_CREATED: "Ampliación de presupuesto de taller",
+  DLQ_VLM_RETRY: "Reprocesamiento manual desde cola DLQ",
 };
 
 /**

@@ -7,26 +7,35 @@ import logging
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.config import Settings, get_settings
+from app.core.database import set_tenant_context
 from app.core.security import get_tenant_db_session, require_roles
 from app.models.ai_assessment import DictamenPericialIA
-from app.models.claim import Siniestro
+from app.models.claim import PresupuestoTaller, Siniestro
 from app.models.enums import LiquidacionEstado, SiniestroEstado, UserRole, VlmModelTier
 from app.models.identity import User
-from app.models.settlement import LiquidacionOficial
+from app.models.policy import Vehiculo
+from app.models.settlement import AuditLog, LiquidacionOficial
 from app.schemas.analytics import (
+    DlqIncidentItemResponse,
+    DlqListResponse,
+    DlqRetryResponse,
     FinOpsAnalyticsResponse,
     SlaUrgentClaimItem,
     TierUsageBreakdown,
 )
 from app.schemas.settlement import SlaSemaphoreStatus
+from app.schemas.vision import AnalyzeDamageRequest
 from app.services.settlement_engine import evaluate_sla_art56
+from app.services.storage import StorageAdapter, get_storage_adapter
+from app.services.vlm import VLMOrchestrator, get_vlm_orchestrator
 from app.services.vlm.orchestrator import DLQ_VLM_FAILED_KEY
 
 logger = logging.getLogger(__name__)
@@ -413,4 +422,317 @@ async def get_finops_analytics(
         max_cosine_similarity_observed=max_cosine_observed,
         sla_art56_summary=sla_summary,
         sla_urgent_claims=sla_urgent_claims,
+    )
+
+
+def _parse_dlq_entry(raw_item: Any) -> dict[str, Any] | None:
+    """Decodifica un incidente DLQ serializado en Redis o memoria."""
+    if isinstance(raw_item, dict):
+        return raw_item
+    if isinstance(raw_item, (bytes, bytearray)):
+        raw_text = raw_item.decode("utf-8", errors="ignore")
+    elif isinstance(raw_item, str):
+        raw_text = raw_item
+    else:
+        return None
+    try:
+        parsed = json.loads(raw_text)
+    except json.JSONDecodeError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+async def _read_tenant_dlq_records(
+    request: Request,
+    tenant_id: UUID,
+) -> list[dict[str, Any]]:
+    """Lee incidentes DLQ desde Redis con fallback en memoria filtrados estrictamente por tenant."""
+    orchestrator = getattr(request.app.state, "vlm_orchestrator", None)
+    redis_client = getattr(request.app.state, "redis_client", None)
+    tenant_id_str = str(tenant_id)
+    raw_entries: list[Any] = []
+
+    if redis_client is not None:
+        try:
+            raw_entries = list(await redis_client.lrange(DLQ_VLM_FAILED_KEY, 0, -1) or ())
+        except Exception:
+            logger.warning(
+                "Redis no disponible al listar DLQ; usando respaldo en memoria",
+                extra={"event": "analytics_dlq_list_fallback"},
+            )
+            if orchestrator is not None and hasattr(orchestrator, "in_memory_dlq"):
+                raw_entries = list(orchestrator.in_memory_dlq)
+    elif orchestrator is not None and hasattr(orchestrator, "in_memory_dlq"):
+        raw_entries = list(orchestrator.in_memory_dlq)
+
+    matched: list[dict[str, Any]] = []
+    for raw_item in raw_entries:
+        parsed = _parse_dlq_entry(raw_item)
+        if parsed is None:
+            continue
+        if str(parsed.get("tenant_id", "")) == tenant_id_str:
+            matched.append(parsed)
+    matched.sort(key=lambda item: str(item.get("failed_at_utc", "")), reverse=True)
+    return matched
+
+
+async def _remove_claim_dlq_entries(
+    request: Request,
+    tenant_id: UUID,
+    claim_id: UUID,
+) -> int:
+    """Elimina exclusivamente entradas DLQ pertenecientes al (tenant_id, claim_id) resuelto."""
+    orchestrator = getattr(request.app.state, "vlm_orchestrator", None)
+    redis_client = getattr(request.app.state, "redis_client", None)
+    tenant_id_str = str(tenant_id)
+    claim_id_str = str(claim_id)
+    removed_redis = 0
+
+    if redis_client is not None:
+        try:
+            raw_entries = list(await redis_client.lrange(DLQ_VLM_FAILED_KEY, 0, -1) or ())
+            for raw_item in raw_entries:
+                parsed = _parse_dlq_entry(raw_item)
+                if parsed is None:
+                    continue
+                if (
+                    str(parsed.get("tenant_id", "")) == tenant_id_str
+                    and str(parsed.get("claim_id", "")) == claim_id_str
+                ):
+                    removed = await redis_client.lrem(DLQ_VLM_FAILED_KEY, 0, raw_item)
+                    removed_redis += int(removed or 0)
+        except Exception:
+            logger.warning(
+                "No se pudieron limpiar entradas DLQ en Redis tras reproceso exitoso",
+                extra={"event": "analytics_dlq_cleanup_warn", "claim_id": claim_id_str},
+            )
+
+    removed_memory = 0
+    if orchestrator is not None and hasattr(orchestrator, "in_memory_dlq"):
+        kept: list[Any] = []
+        for raw_item in list(orchestrator.in_memory_dlq):
+            parsed = _parse_dlq_entry(raw_item)
+            if (
+                parsed is not None
+                and str(parsed.get("tenant_id", "")) == tenant_id_str
+                and str(parsed.get("claim_id", "")) == claim_id_str
+            ):
+                removed_memory += 1
+            else:
+                kept.append(raw_item)
+        orchestrator.in_memory_dlq.clear()
+        orchestrator.in_memory_dlq.extend(kept)
+
+    return max(removed_redis, removed_memory)
+
+
+@router.get(
+    "/dlq",
+    response_model=DlqListResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def list_dlq_incidents(
+    request: Request,
+    current_user: User = Depends(
+        require_roles(UserRole.PERITO_AUDITOR, UserRole.GERENTE_ANTIFRAUDE)
+    ),
+    db: AsyncSession = Depends(get_tenant_db_session),
+) -> DlqListResponse:
+    """Lista los incidentes pendientes en dlq:vlm_failed filtrados por tenant_id."""
+    settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
+    cb_state, _ = await _read_resilience_telemetry(request, settings, current_user.tenant_id)
+    raw_records = await _read_tenant_dlq_records(request, current_user.tenant_id)
+
+    claim_uuids: list[UUID] = []
+    parsed_records: list[tuple[dict[str, Any], UUID]] = []
+    for rec in raw_records:
+        try:
+            cid = UUID(str(rec.get("claim_id", "")))
+        except ValueError:
+            continue
+        claim_uuids.append(cid)
+        parsed_records.append((rec, cid))
+
+    states_by_claim: dict[UUID, SiniestroEstado] = {}
+    if claim_uuids:
+        rows = (
+            await db.execute(
+                select(Siniestro.id, Siniestro.estado).where(
+                    Siniestro.tenant_id == current_user.tenant_id,
+                    Siniestro.id.in_(set(claim_uuids)),
+                )
+            )
+        ).all()
+        for cid_row, estado_row in rows:
+            states_by_claim[cid_row] = SiniestroEstado(estado_row)
+
+    items: list[DlqIncidentItemResponse] = []
+    for rec, cid in parsed_records:
+        raw_cb = str(rec.get("circuit_breaker_state", "OPEN"))
+        cb_literal: Literal["CLOSED", "OPEN", "HALF_OPEN"]
+        if raw_cb in ("CLOSED", "OPEN", "HALF_OPEN"):
+            cb_literal = raw_cb  # type: ignore[assignment]
+        else:
+            cb_literal = "OPEN"
+
+        items.append(
+            DlqIncidentItemResponse(
+                dlq_id=str(rec.get("dlq_id") or cid),
+                claim_id=cid,
+                numero_siniestro=str(rec.get("numero_siniestro") or cid),
+                claim_estado=states_by_claim.get(cid),
+                backend=str(rec.get("backend") or settings.llm_backend),
+                tier=str(rec.get("tier") or "TIER_1"),
+                reason=str(rec.get("reason") or "Falla en proveedor VLM"),
+                error_code=str(rec.get("error_code") or "VLM_FAILED"),
+                circuit_breaker_state=cb_literal,
+                request_id=(
+                    str(rec["request_id"]) if rec.get("request_id") is not None else None
+                ),
+                sla_vencimiento_art56=(
+                    str(rec["sla_vencimiento_art56"])
+                    if rec.get("sla_vencimiento_art56") is not None
+                    else None
+                ),
+                failed_at_utc=str(rec.get("failed_at_utc") or ""),
+            )
+        )
+
+    return DlqListResponse(
+        generated_at_utc=datetime.now(UTC),
+        active_llm_backend=settings.llm_backend,
+        circuit_breaker_state=cb_state,
+        total=len(items),
+        items=items,
+    )
+
+
+@router.post(
+    "/dlq/{claim_id}/retry",
+    response_model=DlqRetryResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def retry_dlq_claim(
+    request: Request,
+    claim_id: UUID,
+    current_user: User = Depends(
+        require_roles(UserRole.PERITO_AUDITOR, UserRole.GERENTE_ANTIFRAUDE)
+    ),
+    db: AsyncSession = Depends(get_tenant_db_session),
+    storage: StorageAdapter = Depends(get_storage_adapter),
+    orchestrator: VLMOrchestrator = Depends(get_vlm_orchestrator),
+) -> DlqRetryResponse:
+    """Reprocesa un expediente caído en dlq:vlm_failed y registra AuditLog."""
+    settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
+    siniestro = (
+        await db.execute(
+            select(Siniestro)
+            .options(
+                selectinload(Siniestro.vehiculo).selectinload(Vehiculo.poliza),
+                selectinload(Siniestro.vehiculo).selectinload(Vehiculo.fotos_inspeccion_previa),
+                selectinload(Siniestro.fotos),
+                selectinload(Siniestro.presupuestos).selectinload(PresupuestoTaller.items),
+                selectinload(Siniestro.dictamenes_ia),
+                selectinload(Siniestro.liquidacion_oficial),
+            )
+            .where(
+                Siniestro.id == claim_id,
+                Siniestro.tenant_id == current_user.tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+
+    if siniestro is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Siniestro no encontrado.",
+        )
+
+    tenant_records = await _read_tenant_dlq_records(request, current_user.tenant_id)
+    matching_entries = [
+        rec for rec in tenant_records if str(rec.get("claim_id", "")) == str(claim_id)
+    ]
+    if not matching_entries:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="El siniestro no posee incidentes pendientes en la cola DLQ.",
+        )
+
+    if await orchestrator.circuit_breaker.get_state(settings.llm_backend) == "OPEN":
+        await orchestrator.circuit_breaker.record_success(settings.llm_backend)
+
+    request_id = getattr(request.state, "request_id", None) or "-"
+    result = await orchestrator.analyze_claim_damage(
+        db=db,
+        storage=storage,
+        siniestro=siniestro,
+        current_user=current_user,
+        payload=AnalyzeDamageRequest(),
+        request_id=request_id,
+    )
+
+    telemetry = result.ai_execution_telemetry
+    recovered_cleanly = (
+        not telemetry.fallback_triggered and telemetry.degraded_reason is None
+    )
+    removed_entries = 0
+    if recovered_cleanly:
+        removed_entries = await _remove_claim_dlq_entries(
+            request, current_user.tenant_id, claim_id
+        )
+
+    await set_tenant_context(db, current_user.tenant_id)
+    audit_id = uuid4()
+    final_status = result.claim_status or SiniestroEstado(siniestro.estado)
+    ip_origen = request.client.host if request.client else None
+
+    db.add(
+        AuditLog(
+            id=audit_id,
+            tenant_id=current_user.tenant_id,
+            user_id=current_user.id,
+            siniestro_id=claim_id,
+            entidad="dlq_vlm_failed",
+            entidad_id=str(claim_id),
+            accion="DLQ_VLM_RETRY",
+            motivo=(
+                f"Reproceso manual desde FinOps sobre {siniestro.numero_siniestro} "
+                f"(backend={telemetry.vlm_backend}, limpiados={removed_entries})."
+            ),
+            valores_anteriores_json={"dlq_entries_before": len(matching_entries)},
+            valores_nuevos_json={
+                "removed_dlq_entries": removed_entries,
+                "fallback_triggered": telemetry.fallback_triggered,
+                "degraded_reason": telemetry.degraded_reason,
+                "vlm_backend": telemetry.vlm_backend,
+                "claim_status": final_status.value,
+            },
+            request_id=request_id,
+            ip_origen=ip_origen,
+        )
+    )
+    await db.commit()
+
+    logger.info(
+        "Reproceso DLQ ejecutado desde FinOps",
+        extra={
+            "event": "dlq_vlm_retry",
+            "claim_id": str(claim_id),
+            "removed_dlq_entries": removed_entries,
+            "fallback_triggered": telemetry.fallback_triggered,
+            "audit_log_id": str(audit_id),
+        },
+    )
+
+    return DlqRetryResponse(
+        claim_id=claim_id,
+        numero_siniestro=siniestro.numero_siniestro,
+        retried_at_utc=datetime.now(UTC),
+        removed_dlq_entries=removed_entries,
+        fallback_triggered=telemetry.fallback_triggered,
+        degraded_reason=telemetry.degraded_reason,
+        claim_status=final_status,
+        vlm_backend=telemetry.vlm_backend,
+        vlm_model_tier=telemetry.vlm_model_tier.value,
+        audit_log_id=audit_id,
     )

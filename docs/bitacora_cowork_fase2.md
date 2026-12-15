@@ -404,3 +404,16 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
   - Frontend: `cd frontend; npm run typecheck; npm run build` (`tsc --noEmit` + `vite build`, código `0`).
   - Docker & Healthcheck: `docker compose up -d --build backend frontend` y `GET http://localhost:8000/v1/health` → `200 OK`.
   - Backend Lint & Tests: `docker compose exec -T backend ruff check app tests alembic` (`All checks passed!`) y suite completa `docker compose exec -T backend python -m pytest -v` (`157 passed in 35.37s`, incluyendo `tests/test_settlement_pdf.py` y `test_seed.py`).
+
+### Iteración #35 · Inspección y Reprocesamiento de Cola DLQ (`dlq:vlm_failed`) desde FinOps (2026-12-14)
+
+- **Contexto / Sub-tarea:** Sub-tarea `6.8` (`PLAN_FASE_2.md`).
+- **Cambios implementados:**
+  1. **Backend (`GET /v1/analytics/dlq` + `POST /v1/analytics/dlq/{claim_id}/retry`):** Se definieron `DlqIncidentItemResponse`, `DlqListResponse` y `DlqRetryResponse` en `backend/app/schemas/analytics.py` (`schemas/__init__.py`, sin punto flotante y `extra="forbid"`); se implementaron los endpoints en `backend/app/api/v1/analytics.py` (RBAC `PERITO_AUDITOR` y `GERENTE_ANTIFRAUDE`, filtro estricto por `tenant_id` tanto en Redis `dlq:vlm_failed` como en fallback `in_memory_dlq`, lectura unificada de `request.app.state.settings`, recuperación automática del Circuit Breaker al reprocesar, eliminación selectiva de `(tenant_id, claim_id)` al completar análisis no degradado, restauración de `set_tenant_context` post-commit del orquestador y registro en `AuditLog(accion="DLQ_VLM_RETRY")`).
+  2. **Frontend (`FinOpsDashboardPage.tsx`):** Tipos espejo y etiqueta `DLQ_VLM_RETRY` en `frontend/src/types/domain.ts`, helpers `fetchDlqIncidents` y `retryDlqClaim` en `frontend/src/api/client.ts`, y nueva pestaña `Cola DLQ` en `FinOpsDashboardPage.tsx` con contador en vivo, estado del Circuit Breaker, tabla responsiva de incidentes, botón `Reintentar` por fila y acceso directo `Auditar`.
+- **Incidencias resueltas:**
+  - Durante las pruebas de integración se detectó que `Depends(get_settings)` en los nuevos endpoints ignoraba `request.app.state.settings` (`llm_backend="mock"` en `create_app`), causando discrepancia al consultar el Circuit Breaker respecto a `get_finops_analytics`. Se unificó la resolución con `getattr(request.app.state, "settings", None) or get_settings()`.
+- **Verificación integral:**
+  - Frontend: `cd frontend; npm run typecheck; npm run build` (`tsc --noEmit` + `vite build`, código `0`).
+  - Docker & Healthcheck: `docker compose up -d --build backend frontend` y `GET http://localhost:8000/v1/health` → `200 OK` (`postgres: true`, `postgres_pgvector: true`, `redis: true`).
+  - Backend Lint & Tests: `docker compose exec -T backend ruff check app tests alembic` (`All checks passed!`) y suite completa `docker compose exec -T backend python -m pytest -v` (`158 passed in 42.73s`, incluyendo `tests/test_dlq_analytics.py` y `test_seed.py`).

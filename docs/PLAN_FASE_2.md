@@ -356,9 +356,9 @@ VisioPeritaje-IA/
   - **Verificación:** `tests/test_settlement_pdf.py` validando AST cero-`float`, RBAC `401/403/404`, `%PDF-` y lectura real con `pypdf` verificando contenido y hash `sha256_integrity` (`157 passed`, `ruff check` y `npm run build` verdes).
   - **Commit:** `feat(settlement): exportacion PDF de dictamen pericial y orden de reparacion`
 
-- [ ] **6.8 · Inspección y Reprocesamiento de Cola DLQ (`dlq:vlm_failed`) desde FinOps**
-  - **Entregables:** Endpoints `GET /v1/analytics/dlq` y `POST /v1/analytics/dlq/{claim_id}/retry` (RBAC `PERITO_AUDITOR`/`GERENTE_ANTIFRAUDE`, aislamiento estricto por `tenant_id`) para listar incidentes en `dlq:vlm_failed`, reencolar/reintentar el análisis VLM cuando el proveedor se recupere y dejar registro en `AuditLog` + tabla operativa con botón `Reintentar` en `FinOpsDashboardPage.tsx`.
-  - **Verificación:** Test de integración enviando un siniestro a DLQ, verificando aislamiento multi-tenant y reprocesamiento exitoso (`HTTP 200`).
+- [x] **6.8 · Inspección y Reprocesamiento de Cola DLQ (`dlq:vlm_failed`) desde FinOps**
+  - **Entregables:** Esquemas `DlqIncidentItemResponse`, `DlqListResponse`, `DlqRetryResponse` (`backend/app/schemas/analytics.py`, cero punto flotante), endpoints `GET /v1/analytics/dlq` y `POST /v1/analytics/dlq/{claim_id}/retry` en `backend/app/api/v1/analytics.py` (RBAC `PERITO_AUDITOR`/`GERENTE_ANTIFRAUDE`, aislamiento estricto por `tenant_id`, recuperación de Circuit Breaker, limpieza selectiva de `dlq:vlm_failed` y `AuditLog(accion="DLQ_VLM_RETRY")`), más pestaña operativa `Cola DLQ` y acción `Reintentar` en `FinOpsDashboardPage.tsx`.
+  - **Verificación:** `tests/test_dlq_analytics.py` validando `401/403`, aislamiento cross-tenant (`404` y conservación de entradas de otro tenant) y reproceso exitoso con `AuditLog` (`158 passed`, `ruff check` y `npm run build` verdes).
   - **Commit:** `feat(finops): inspeccion y reprocesamiento de cola DLQ vlm_failed desde UI`
 
 - [x] **6.9 · ABM Administrativo de Baremo CESVI (con Importación Excel Oficial), Catálogo OEM por VIN y Usuarios**

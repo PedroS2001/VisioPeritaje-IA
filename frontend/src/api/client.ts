@@ -20,6 +20,8 @@ import type {
   ClaimCreateRequest,
   ClaimDetailResponse,
   ClaimListResponse,
+  DlqListResponse,
+  DlqRetryResponse,
   EvidenceUploadPackResponse,
   FinOpsAnalyticsResponse,
   FraudClearRequest,
@@ -1049,4 +1051,23 @@ export async function downloadSettlementPdf(
   } finally {
     combined.cleanup();
   }
+}
+
+export async function fetchDlqIncidents(
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<DlqListResponse>> {
+  return apiFetch<DlqListResponse>("/v1/analytics/dlq", {
+    method: "GET",
+    signal,
+  });
+}
+
+export async function retryDlqClaim(
+  claimId: string,
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<DlqRetryResponse>> {
+  return apiFetch<DlqRetryResponse>(`/v1/analytics/dlq/${claimId}/retry`, {
+    method: "POST",
+    signal,
+  });
 }

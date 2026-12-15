@@ -131,3 +131,51 @@ class FinOpsAnalyticsResponse(BaseModel):
     @classmethod
     def _quantize_similarity(cls, value: Decimal) -> Decimal:
         return _q4(value)
+
+
+class DlqIncidentItemResponse(BaseModel):
+    """Incidente en cola DLQ (`dlq:vlm_failed`) perteneciente al tenant autenticado."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dlq_id: str
+    claim_id: UUID
+    numero_siniestro: str
+    claim_estado: SiniestroEstado | None = None
+    backend: str
+    tier: str
+    reason: str
+    error_code: str
+    circuit_breaker_state: Literal["CLOSED", "OPEN", "HALF_OPEN"]
+    request_id: str | None = None
+    sla_vencimiento_art56: str | None = None
+    failed_at_utc: str
+
+
+class DlqListResponse(BaseModel):
+    """Listado multi-tenant de incidentes VLM pendientes en DLQ y estado del Circuit Breaker."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    generated_at_utc: datetime
+    active_llm_backend: str
+    circuit_breaker_state: Literal["CLOSED", "OPEN"]
+    total: int
+    items: list[DlqIncidentItemResponse]
+
+
+class DlqRetryResponse(BaseModel):
+    """Resultado de reprocesamiento manual desde FinOps de un expediente en DLQ."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    claim_id: UUID
+    numero_siniestro: str
+    retried_at_utc: datetime
+    removed_dlq_entries: int
+    fallback_triggered: bool
+    degraded_reason: str | None = None
+    claim_status: SiniestroEstado
+    vlm_backend: str
+    vlm_model_tier: str
+    audit_log_id: UUID

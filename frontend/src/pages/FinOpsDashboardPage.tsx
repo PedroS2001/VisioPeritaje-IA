@@ -12,7 +12,12 @@ import {
   X,
 } from "lucide-react";
 
-import { ApiClientError, fetchFinOpsAnalytics } from "../api/client";
+import {
+  ApiClientError,
+  fetchDlqIncidents,
+  fetchFinOpsAnalytics,
+  retryDlqClaim,
+} from "../api/client";
 import { ErrorAlert } from "../components/ErrorAlert";
 import {
   CLAIM_STATUS_LABELS,
@@ -24,6 +29,7 @@ import {
   SLA_SEMAPHORE_LABELS,
   VLM_BACKEND_LABELS,
   VLM_TIER_LABELS,
+  type DlqListResponse,
   type FinOpsAnalyticsResponse,
   type SiniestroEstado,
   type SlaSemaphoreStatus,
@@ -35,7 +41,7 @@ interface FinOpsDashboardPageProps {
   onOpenConsole: (claimId: string) => void;
 }
 
-type FinOpsTab = "costs" | "antifraud" | "sla";
+type FinOpsTab = "costs" | "antifraud" | "sla" | "dlq";
 
 const SLA_ORDER: SlaSemaphoreStatus[] = ["VERDE", "AMARILLO", "ROJO", "VENCIDO"];
 
@@ -57,8 +63,11 @@ export function FinOpsDashboardPage({
   onOpenConsole,
 }: FinOpsDashboardPageProps) {
   const [data, setData] = useState<FinOpsAnalyticsResponse | null>(null);
+  const [dlqData, setDlqData] = useState<DlqListResponse | null>(null);
   const [activeTab, setActiveTab] = useState<FinOpsTab>("costs");
   const [isLoading, setIsLoading] = useState<boolean>(userRole !== "TALLER");
+  const [retryingClaimId, setRetryingClaimId] = useState<string | null>(null);
+  const [dlqFeedback, setDlqFeedback] = useState<string | null>(null);
   const [error, setError] = useState<ApiClientError | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
@@ -76,9 +85,13 @@ export function FinOpsDashboardPage({
     setError(null);
 
     try {
-      const res = await fetchFinOpsAnalytics(controller.signal);
+      const [res, dlqRes] = await Promise.all([
+        fetchFinOpsAnalytics(controller.signal),
+        fetchDlqIncidents(controller.signal),
+      ]);
       if (controllerRef.current === controller) {
         setData(res.data);
+        setDlqData(dlqRes.data);
       }
     } catch (err) {
       if (controllerRef.current === controller) {
@@ -95,6 +108,34 @@ export function FinOpsDashboardPage({
       }
     }
   }, [userRole]);
+
+  const handleRetryDlqClaim = async (claimId: string) => {
+    if (retryingClaimId) {
+      return;
+    }
+    setRetryingClaimId(claimId);
+    setError(null);
+    setDlqFeedback(null);
+
+    try {
+      const res = await retryDlqClaim(claimId);
+      const out = res.data;
+      setDlqFeedback(
+        out.fallback_triggered
+          ? `Expediente ${out.numero_siniestro} reintentado, pero continuó en fallback (${out.degraded_reason ?? "sin detalle"}). AuditLog ${out.audit_log_id.slice(0, 8)}.`
+          : `Expediente ${out.numero_siniestro} reprocesado correctamente vía ${out.vlm_backend} (${out.removed_dlq_entries} incidente/s limpiado/s). AuditLog ${out.audit_log_id.slice(0, 8)}.`,
+      );
+      await loadAnalytics();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err
+          : new ApiClientError("No se pudo reprocesar el incidente de la cola DLQ."),
+      );
+    } finally {
+      setRetryingClaimId(null);
+    }
+  };
 
   useEffect(() => {
     void loadAnalytics();
@@ -327,6 +368,25 @@ export function FinOpsDashboardPage({
               >
                 SLA Art. 56
               </button>
+              <button
+                id="finops-tab-dlq"
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "dlq"}
+                onClick={() => setActiveTab("dlq")}
+                className="ui-tab inline-flex items-center gap-1.5"
+              >
+                <span>Cola DLQ</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                    (dlqData?.total ?? data.dlq_vlm_failed_count) > 0
+                      ? "bg-rose-500/20 text-rose-200"
+                      : "bg-slate-800 text-slate-300"
+                  }`}
+                >
+                  {dlqData?.total ?? data.dlq_vlm_failed_count}
+                </span>
+              </button>
             </div>
 
             <div className="p-4">
@@ -517,7 +577,7 @@ export function FinOpsDashboardPage({
                     </div>
                   </div>
                 </div>
-              ) : (
+              ) : activeTab === "sla" ? (
                 <div
                   role="tabpanel"
                   aria-labelledby="finops-tab-sla"
@@ -635,6 +695,165 @@ export function FinOpsDashboardPage({
                               </td>
                             </tr>
                           ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  role="tabpanel"
+                  aria-labelledby="finops-tab-dlq"
+                  className="space-y-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                    <span className="flex items-center gap-1.5 font-medium text-slate-200">
+                      <ShieldAlert className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
+                      <span>
+                        Incidentes pendientes en cola{" "}
+                        <code className="text-sky-300">dlq:vlm_failed</code>
+                      </span>
+                    </span>
+                    <span>
+                      Circuit Breaker:{" "}
+                      <strong
+                        className={
+                          (dlqData?.circuit_breaker_state ?? data.circuit_breaker_state) ===
+                          "CLOSED"
+                            ? "text-emerald-300"
+                            : "text-rose-300"
+                        }
+                      >
+                        {dlqData?.circuit_breaker_state ?? data.circuit_breaker_state}
+                      </strong>
+                    </span>
+                  </div>
+
+                  {dlqFeedback ? (
+                    <div
+                      role="status"
+                      className="rounded-lg border border-emerald-500/40 bg-emerald-950/30 px-3 py-2 text-xs text-emerald-200"
+                    >
+                      {dlqFeedback}
+                    </div>
+                  ) : null}
+
+                  <div
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Incidentes en cola DLQ vlm_failed"
+                    className="table-wrapper responsive-table"
+                  >
+                    <table className="text-left text-xs">
+                      <thead className="bg-[#0b1120] uppercase tracking-wider text-slate-400">
+                        <tr>
+                          <th scope="col" className="border-b border-slate-800 px-3 py-2.5">
+                            Siniestro
+                          </th>
+                          <th scope="col" className="border-b border-slate-800 px-3 py-2.5">
+                            Estado
+                          </th>
+                          <th scope="col" className="border-b border-slate-800 px-3 py-2.5">
+                            Backend / Tier
+                          </th>
+                          <th scope="col" className="border-b border-slate-800 px-3 py-2.5">
+                            Código y motivo
+                          </th>
+                          <th scope="col" className="border-b border-slate-800 px-3 py-2.5">
+                            Falla UTC
+                          </th>
+                          <th
+                            scope="col"
+                            className="border-b border-slate-800 px-3 py-2.5 text-right"
+                          >
+                            Acciones
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/80">
+                        {!dlqData || dlqData.items.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="px-3 py-4 text-slate-400">
+                              Sin incidentes pendientes en <code>dlq:vlm_failed</code>.
+                            </td>
+                          </tr>
+                        ) : (
+                          dlqData.items.map((item) => {
+                            const isRowRetrying = retryingClaimId === item.claim_id;
+                            return (
+                              <tr key={item.dlq_id} className="hover:bg-slate-900/50">
+                                <th
+                                  scope="row"
+                                  className="px-3 py-2.5 font-mono font-semibold text-sky-300"
+                                >
+                                  {item.numero_siniestro}
+                                </th>
+                                <td
+                                  data-label="Estado"
+                                  className="px-3 py-2.5 text-slate-200"
+                                >
+                                  {item.claim_estado
+                                    ? CLAIM_STATUS_LABELS[item.claim_estado]
+                                    : "—"}
+                                </td>
+                                <td
+                                  data-label="Backend / Tier"
+                                  className="px-3 py-2.5 font-mono text-slate-300"
+                                >
+                                  {item.backend} · {item.tier}
+                                </td>
+                                <td
+                                  data-label="Código y motivo"
+                                  className="px-3 py-2.5 text-slate-200"
+                                >
+                                  <span className="inline-flex rounded border border-rose-500/40 bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-200">
+                                    {item.error_code}
+                                  </span>
+                                  <span className="ml-2 text-slate-300">{item.reason}</span>
+                                </td>
+                                <td
+                                  data-label="Falla UTC"
+                                  className="px-3 py-2.5 tabular-nums text-slate-300"
+                                >
+                                  {formatDateTimeAr(item.failed_at_utc)}
+                                </td>
+                                <td
+                                  data-label="Acciones"
+                                  className="px-3 py-2.5 text-right"
+                                >
+                                  <div className="inline-flex items-center justify-end gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={Boolean(retryingClaimId)}
+                                      onClick={() => void handleRetryDlqClaim(item.claim_id)}
+                                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                      <RefreshCw
+                                        className={`h-3.5 w-3.5 ${
+                                          isRowRetrying ? "animate-spin" : ""
+                                        }`}
+                                        aria-hidden="true"
+                                      />
+                                      <span>
+                                        {isRowRetrying ? "Reintentando..." : "Reintentar"}
+                                      </span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenConsole(item.claim_id)}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/25"
+                                    >
+                                      <FileSearch
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                      />
+                                      <span>Auditar</span>
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
                         )}
                       </tbody>
                     </table>
