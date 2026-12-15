@@ -351,9 +351,9 @@ VisioPeritaje-IA/
   - **Verificación:** `tests/test_budget_ocr.py` validando AST cero-`float`, neutralización de prompt injection, adaptadores Gemini/Ollama vía `MockTransport`, RBAC `401/403` y parseo PDF/imagen; `pytest` (`154 passed`), `ruff check` y `npm run build` verdes.
   - **Commit:** `feat(ocr): extraccion estructurada de presupuestos PDF/foto protegida contra LLM01`
 
-- [ ] **6.7 · Exportación PDF de Dictamen Pericial y Orden de Reparación**
-  - **Entregables:** Endpoint `GET /v1/claims/{claim_id}/settlement/export-pdf` generando PDF oficial determinístico (`application/pdf`) con resumen del expediente, comparativa CESVI vs. presupuesto, franquicia/DT 80% y hash `sha256_integrity` del payload ERP (versión *Orden de Reparación* descargable por el `TALLER` propietario cuando el caso está aprobado) + botones de descarga en `AdjusterConsolePage.tsx` / `CesviAuditPanel.tsx`.
-  - **Verificación:** `pytest` validando cabecera `%PDF-`, RBAC (`403` para taller en casos no aprobados o ajenos) y descarga real desde el navegador.
+- [x] **6.7 · Exportación PDF de Dictamen Pericial y Orden de Reparación**
+  - **Entregables:** Dependencia `fpdf2` (`backend/pyproject.toml`), servicio determinístico cero-`float` `backend/app/services/pdf_export.py` (`DICTAMEN_PERICIAL` y `ORDEN_REPARACION` con `sha256_integrity` ERP y hash PDF), endpoint `GET /v1/claims/{claim_id}/settlement/export-pdf` (`backend/app/api/v1/settlement.py`), helper `downloadSettlementPdf` (`frontend/src/api/client.ts`) y botones por rol en `CesviAuditPanel.tsx`.
+  - **Verificación:** `tests/test_settlement_pdf.py` validando AST cero-`float`, RBAC `401/403/404`, `%PDF-` y lectura real con `pypdf` verificando contenido y hash `sha256_integrity` (`157 passed`, `ruff check` y `npm run build` verdes).
   - **Commit:** `feat(settlement): exportacion PDF de dictamen pericial y orden de reparacion`
 
 - [ ] **6.8 · Inspección y Reprocesamiento de Cola DLQ (`dlq:vlm_failed`) desde FinOps**

@@ -393,3 +393,14 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
   - Frontend: `cd frontend; npm run typecheck; npm run build` (`tsc --noEmit` + `vite build`, código `0`).
   - Docker & Healthcheck: `docker compose up -d --build backend frontend` y `GET http://localhost:8000/v1/health` → `200 OK` (`postgres: true`, `postgres_pgvector: true`, `redis: true`).
   - Backend Lint & Tests: `docker compose exec -T backend ruff check app tests alembic` (`All checks passed!`) y suite completa `docker compose exec -T backend python -m pytest -v` (`155 passed in 33.20s`, incluyendo `tests/test_budget_supplements.py` y `test_seed.py`).
+
+### Iteración #34 · Exportación PDF de Dictamen Pericial y Orden de Reparación (2026-12-14)
+
+- **Contexto / Sub-tarea:** Sub-tarea `6.7` (`PLAN_FASE_2.md`).
+- **Cambios implementados:**
+  1. **Backend (`fpdf2` + `pdf_export.py` + `GET /v1/claims/{claim_id}/settlement/export-pdf`):** Se incorporó `"fpdf2>=2.8.0,<3.0.0"` en `backend/pyproject.toml`; se implementó `backend/app/services/pdf_export.py` libre de punto flotante (`Decimal` formateado ARS, saneamiento Latin-1 estricto, modos `DICTAMEN_PERICIAL` con desglose completo CESVI vs. Taller y `ORDEN_REPARACION` para taller homologado incluyendo `sha256_integrity` del payload ERP); y se agregó `GET /v1/claims/{claim_id}/settlement/export-pdf` en `backend/app/api/v1/settlement.py` con RBAC por rol/propiedad y bloqueo `403` para `TALLER` si la liquidación no está en `APROBADA_OFICIAL`.
+  2. **Frontend (`client.ts` + `CesviAuditPanel.tsx`):** Se agregó `downloadSettlementPdf` en `frontend/src/api/client.ts` y botón condicional (`"Dictamen PDF"` para Perito/Gerencia Antifraude cuando existe liquidación, y `"Orden de reparación PDF"` para `TALLER` una vez aprobada oficialmente).
+- **Verificación integral:**
+  - Frontend: `cd frontend; npm run typecheck; npm run build` (`tsc --noEmit` + `vite build`, código `0`).
+  - Docker & Healthcheck: `docker compose up -d --build backend frontend` y `GET http://localhost:8000/v1/health` → `200 OK`.
+  - Backend Lint & Tests: `docker compose exec -T backend ruff check app tests alembic` (`All checks passed!`) y suite completa `docker compose exec -T backend python -m pytest -v` (`157 passed in 35.37s`, incluyendo `tests/test_settlement_pdf.py` y `test_seed.py`).

@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Download,
   Edit3,
   FileCheck,
   Flame,
@@ -24,6 +25,7 @@ import {
   calculateClaimSettlement,
   clearClaimFraudBlock,
   createClaimBudgetSupplement,
+  downloadSettlementPdf,
   signOffClaimSettlement,
 } from "../api/client";
 import { getDetectionBoxPalette } from "./DamageCanvas";
@@ -368,6 +370,72 @@ export function CesviAuditPanel({
 
   const canAddSupplement =
     (userRole === "TALLER" || userRole === "PERITO_AUDITOR") &&
+    !isFinalized &&
+    !isBlockedByFraud &&
+    claim.estado !== "DESTRUCCION_TOTAL" &&
+    !isBusy;
+
+  const canDownloadPdf =
+    !isBusy &&
+    Boolean(liq) &&
+    (isPeritoOrFraude ||
+      (userRole === "TALLER" && liqStatus === "APROBADA_OFICIAL"));
+
+  const handleDownloadPdf = async () => {
+    if (!canDownloadPdf) {
+      return;
+    }
+
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+
+    setIsBusy(true);
+    setError(null);
+    setStatusFeedback(null);
+
+    const safeNumber = claim.numero_siniestro.replace(/[^A-Za-z0-9_-]+/g, "_");
+    const fallbackName =
+      userRole === "TALLER"
+        ? `orden_reparacion_${safeNumber}.pdf`
+        : `dictamen_pericial_${safeNumber}.pdf`;
+
+    try {
+      const { blob, filename } = await downloadSettlementPdf(
+        claim.id,
+        fallbackName,
+        controller.signal,
+      );
+      if (controllerRef.current === controller) {
+        const objectUrl = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = objectUrl;
+        anchor.download = filename;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+        setStatusFeedback(
+          userRole === "TALLER"
+            ? `Orden oficial descargada (${filename}).`
+            : `Dictamen pericial descargado (${filename}).`,
+        );
+      }
+    } catch (err) {
+      if (controllerRef.current === controller) {
+        setError(
+          err instanceof ApiClientError
+            ? err
+            : new ApiClientError("No se pudo descargar el PDF oficial."),
+        );
+      }
+    } finally {
+      if (controllerRef.current === controller) {
+        setIsBusy(false);
+        controllerRef.current = null;
+      }
+    }
+  };
     !isFinalized &&
     !isBlockedByFraud &&
     claim.estado !== "DESTRUCCION_TOTAL" &&
@@ -748,6 +816,21 @@ export function CesviAuditPanel({
             >
               <Calculator className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{liq ? "Recalcular" : "Calcular Baremo"}</span>
+            </button>
+          ) : null}
+
+          {canDownloadPdf ? (
+            <button
+              type="button"
+              onClick={() => void handleDownloadPdf()}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-3 text-xs font-medium text-emerald-200 transition-colors hover:bg-emerald-500/25"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>
+                {userRole === "TALLER"
+                  ? "Orden de reparación PDF"
+                  : "Dictamen PDF"}
+              </span>
             </button>
           ) : null}
 

@@ -1004,3 +1004,49 @@ export async function createClaimBudgetSupplement(
     body: JSON.stringify(payload),
   });
 }
+
+export async function downloadSettlementPdf(
+  claimId: string,
+  fallbackFilename: string,
+  signal?: AbortSignal,
+): Promise<{ blob: Blob; filename: string; sha256: string | null }> {
+  const url = `${API_BASE_URL}/v1/claims/${claimId}/settlement/export-pdf`;
+  const combined = buildCombinedSignal(signal, DEFAULT_TIMEOUT_MS);
+  const resolvedHeaders = buildAuthHeaders({ Accept: "application/pdf,*/*" });
+
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      signal: combined.signal,
+      headers: resolvedHeaders,
+    });
+
+    const requestId = response.headers.get("X-Request-ID");
+    if (!response.ok) {
+      let parsedBody: unknown = null;
+      const contentType = response.headers.get("content-type") ?? "";
+      if (contentType.includes("application/json")) {
+        try {
+          parsedBody = await response.json();
+        } catch {
+          parsedBody = null;
+        }
+      }
+      throwFromResponseError(response.status, parsedBody, requestId);
+    }
+
+    const blob = await response.blob();
+    const disposition = response.headers.get("content-disposition") ?? "";
+    const match = /filename="?([^";]+)"?/i.exec(disposition);
+    const filename = match?.[1]?.trim() || fallbackFilename;
+    return {
+      blob,
+      filename,
+      sha256: response.headers.get("X-Document-SHA256"),
+    };
+  } catch (error) {
+    mapNetworkOrAbortError(error, combined.didTimeout);
+  } finally {
+    combined.cleanup();
+  }
+}

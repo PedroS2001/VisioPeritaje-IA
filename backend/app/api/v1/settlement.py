@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import logging
+import re
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.security import get_tenant_db_session, require_roles
 from app.models.claim import Siniestro
-from app.models.enums import UserRole
+from app.models.enums import LiquidacionEstado, UserRole
 from app.models.identity import User
+from app.models.policy import Vehiculo
 from app.models.settlement import AuditLog
 from app.schemas.settlement import (
     ClaimAuditLogItemResponse,
@@ -23,10 +26,12 @@ from app.schemas.settlement import (
     SettlementResponse,
     SettlementSignOffRequest,
 )
+from app.services.pdf_export import DocumentKind, render_settlement_pdf
 from app.services.settlement_engine import (
     adjust_settlement_with_audit,
     calculate_and_persist_settlement,
     clear_fraud_block_with_audit,
+    evaluate_sla_art56,
     sign_off_settlement_with_erp,
 )
 
@@ -258,3 +263,106 @@ async def list_claim_audit_logs(
         for audit, user_email, user_nombre, user_rol in rows
     ]
     return ClaimAuditLogListResponse(siniestro_id=claim_id, items=items, total=len(items))
+
+
+@router.get(
+    "/{claim_id}/settlement/export-pdf",
+    status_code=status.HTTP_200_OK,
+    responses={
+        200: {"content": {"application/pdf": {}}},
+    },
+)
+async def export_settlement_pdf(
+    claim_id: UUID,
+    current_user: User = Depends(
+        require_roles(
+            UserRole.TALLER,
+            UserRole.PERITO_AUDITOR,
+            UserRole.GERENTE_ANTIFRAUDE,
+        )
+    ),
+    db: AsyncSession = Depends(get_tenant_db_session),
+) -> Response:
+    """Exporta el PDF oficial del dictamen pericial o de la orden oficial de reparación."""
+    siniestro = (
+        await db.execute(
+            select(Siniestro)
+            .options(
+                selectinload(Siniestro.vehiculo).selectinload(Vehiculo.poliza),
+                selectinload(Siniestro.liquidacion_oficial),
+            )
+            .where(
+                Siniestro.id == claim_id,
+                Siniestro.tenant_id == current_user.tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+
+    if siniestro is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Siniestro no encontrado.",
+        )
+
+    liq = siniestro.liquidacion_oficial
+    if current_user.rol == UserRole.TALLER.value:
+        if siniestro.creado_por_user_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="El taller solo puede exportar órdenes de sus propios siniestros.",
+            )
+        if liq is None or liq.estado != LiquidacionEstado.APROBADA_OFICIAL.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "La orden oficial de reparación solo está disponible "
+                    "cuando el expediente ha sido aprobado oficialmente."
+                ),
+            )
+        doc_kind: DocumentKind = "ORDEN_REPARACION"
+        prefix = "orden_reparacion"
+    else:
+        if liq is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="El siniestro aún no tiene una liquidación CESVI calculada.",
+            )
+        doc_kind = "DICTAMEN_PERICIAL"
+        prefix = "dictamen_pericial"
+
+    vehiculo = siniestro.vehiculo
+    poliza = vehiculo.poliza if vehiculo is not None else None
+    if vehiculo is None or poliza is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Falta vehículo o póliza asociada al siniestro para emitir el PDF.",
+        )
+
+    sla_status = evaluate_sla_art56(
+        siniestro.fecha_denuncia,
+        siniestro.sla_vencimiento_art56,
+    )
+    pdf_bytes, pdf_sha256 = render_settlement_pdf(
+        doc_kind=doc_kind,
+        siniestro=siniestro,
+        vehiculo=vehiculo,
+        poliza=poliza,
+        liquidacion=liq,
+        sla_status=sla_status,
+    )
+    safe_number = (
+        re.sub(r"[^A-Za-z0-9_-]+", "_", siniestro.numero_siniestro).strip("_")
+        or str(siniestro.id)
+    )
+    filename = f"{prefix}_{safe_number}.pdf"
+
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Document-Kind": doc_kind,
+            "X-Document-SHA256": pdf_sha256,
+            "Cache-Control": "private, no-store",
+        },
+    )
