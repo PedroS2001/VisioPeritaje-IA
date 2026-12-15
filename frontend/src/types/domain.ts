@@ -446,6 +446,37 @@ export interface EvidenceUploadPackResponse {
   fotos: ClaimPhotoResponse[];
 }
 
+export interface ParsedBudgetDraftItem {
+  codigo_pieza: PieceCode;
+  descripcion_taller: string;
+  accion_cotizada: TechnicalAction;
+  horas_chapa_cotizadas: DecimalValue;
+  panos_pintura_cotizados: DecimalValue;
+  costo_repuesto_cotizado: DecimalValue;
+  costo_mano_obra_cotizado: DecimalValue;
+  subtotal_item_cotizado: DecimalValue;
+}
+
+export interface ParsedBudgetDraftResponse {
+  taller_nombre: string;
+  taller_cuit: string | null;
+  numero_presupuesto: string;
+  moneda: string;
+  observaciones_taller: string | null;
+  items: ParsedBudgetDraftItem[];
+  total_presupuestado: DecimalValue;
+  source_filename: string;
+  source_mime_type: string;
+  llm_backend: string;
+  model_name: string;
+  latency_ms: number;
+  prompt_injection_detected: boolean;
+  detected_injection_patterns: string[];
+  pii_masked: boolean;
+  requires_human_confirmation: boolean;
+  warnings: string[];
+}
+
 export interface DetectedDamageItem {
   piece_id: PieceCode;
   display_name: string;

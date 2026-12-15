@@ -361,3 +361,16 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
   - Frontend: `cd frontend; npm run typecheck; npm run build` (`tsc --noEmit` + `vite build`, código `0`).
   - Docker & Healthcheck: `docker compose up -d --build backend frontend` y `GET http://localhost:8000/v1/health` → `200 OK` (`postgres: true`, `postgres_pgvector: true`, `redis: true`).
   - Backend Lint & Tests: `docker compose exec -T backend ruff check app tests alembic` (`All checks passed!`) y suite completa `docker compose exec -T backend python -m pytest -v` (`150 passed in 32.89s`, incluyendo los 4 tests nuevos de `tests/test_admin_catalogs.py` y `test_seed.py`).
+
+### Iteración #31 · Extracción OCR / Parseo Estructurado de Presupuestos (PDF / Foto) Protegida contra OWASP LLM01 (2026-12-14)
+
+- **Contexto / Sub-tarea:** Sub-tarea `6.6` (`PLAN_FASE_2.md`).
+- **Cambios implementados:**
+  1. **Backend (`POST /v1/claims/budgets/parse-document` + `budget_ocr.py`):** Se incorporó `"pypdf>=5.0.0,<7.0.0"` en `backend/pyproject.toml`; se añadieron `ParsedBudgetDraftItem` y `ParsedBudgetDraftResponse` en `backend/app/schemas/claim.py` (`schemas/__init__.py`) con `extra="forbid"` y `Decimal` cuantizado a 2 decimales; se creó `backend/app/services/budget_ocr.py` (cero `float`) validando magic bytes (PDF/JPEG/PNG/WebP, límite 10 MB), sanitizando el texto extraído mediante `sanitize_untrusted_text(..., source="budget_document_ocr")` con encapsulamiento `<untrusted_document_text>` (OWASP LLM01) + enmascaramiento PII (Ley 25.326), y conmutando entre `mock`, `gemini` (REST Structured Outputs) y `local_ollama` (`/api/chat`); y se expuso `POST /v1/claims/budgets/parse-document` en `backend/app/api/v1/claims.py` (RBAC `TALLER` y `PERITO_AUDITOR`).
+  2. **Frontend (`MobileCapturePage.tsx`):** Tipos `ParsedBudgetDraftItem`/`ParsedBudgetDraftResponse` en `frontend/src/types/domain.ts`, helper `parseBudgetDocument` en `frontend/src/api/client.ts` y botón *"Importar desde PDF/Foto"* cancelable con `AbortController` dentro del bloque `Presupuesto del taller` en `MobileCapturePage.tsx`, presentando un panel de confirmación humana previa (alerta ante `prompt_injection_detected`, advertencias y desglose en `Decimal`/ARS) antes de poblar los campos editables.
+- **Incidencias resueltas:**
+  - Durante las pruebas de PDF con `LLM_BACKEND=mock`, se verificó que `mask_pii` redactaba el CUIT antes de la inferencia (lo cual refuerza Ley 25.326) y se ajustó `_PRESUPUESTO_NUM_RE` para reconocer la abreviatura `Presupuesto Nro:` además de `N°`.
+- **Verificación integral:**
+  - Frontend: `cd frontend; npm run typecheck; npm run build` (`tsc --noEmit` + `vite build`, código `0`).
+  - Docker & Healthcheck: `docker compose up -d --build backend frontend` y `GET http://localhost:8000/v1/health` → `200 OK` (`postgres: true`, `postgres_pgvector: true`, `redis: true`).
+  - Backend Lint & Tests: `docker compose exec -T backend ruff check app tests alembic` (`All checks passed!`) y suite completa `docker compose exec -T backend python -m pytest -v` (`154 passed in 31.48s`, incluyendo los 4 tests nuevos de `tests/test_budget_ocr.py` y `test_seed.py`).

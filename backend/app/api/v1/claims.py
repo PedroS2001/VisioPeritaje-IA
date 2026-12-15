@@ -64,8 +64,16 @@ from app.schemas.claim import (
     ClaimVehicleResponse,
     EvidenceUploadPackResponse,
     OnboardingPhotoResponse,
+    ParsedBudgetDraftResponse,
 )
 from app.schemas.vision import AnalyzeDamageRequest, VisionDamageAssessmentResponse
+from app.services.budget_ocr import (
+    MAX_BUDGET_DOCUMENT_BYTES,
+    BudgetDocumentTooLargeError,
+    BudgetDocumentValidationError,
+    BudgetOcrProviderUnavailableError,
+    parse_budget_document,
+)
 from app.services.forensics import (
     ForensicAnalysisResult,
     ForensicsError,
@@ -397,6 +405,64 @@ async def _get_authorized_claim(
             detail="No tiene permisos para acceder a este siniestro.",
         )
     return siniestro
+
+
+@router.post(
+    "/budgets/parse-document",
+    response_model=ParsedBudgetDraftResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def parse_budget_document_endpoint(
+    request: Request,
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_roles(UserRole.TALLER, UserRole.PERITO_AUDITOR)),
+    _db: AsyncSession = Depends(get_tenant_db_session),
+) -> ParsedBudgetDraftResponse:
+    """Extrae un borrador estructurado de presupuesto desde PDF o foto con defensa LLM01."""
+    raw_bytes = await file.read(MAX_BUDGET_DOCUMENT_BYTES + 1)
+    if len(raw_bytes) > MAX_BUDGET_DOCUMENT_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="El documento supera el límite máximo permitido de 10 MB.",
+        )
+
+    settings = getattr(request.app.state, "settings", None)
+    try:
+        result = await parse_budget_document(
+            raw_bytes=raw_bytes,
+            filename=file.filename,
+            settings=settings,
+        )
+    except BudgetDocumentTooLargeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=str(exc),
+        ) from exc
+    except BudgetDocumentValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+    except BudgetOcrProviderUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+
+    logger.info(
+        "Presupuesto parseado vía OCR estructurado",
+        extra={
+            "event": "budget_document_parsed",
+            "user_id": str(current_user.id),
+            "tenant_id": str(current_user.tenant_id),
+            "llm_backend": result.llm_backend,
+            "items_count": len(result.items),
+            "prompt_injection_detected": result.prompt_injection_detected,
+            "pii_masked": result.pii_masked,
+            "latency_ms": result.latency_ms,
+        },
+    )
+    return result
 
 
 @router.get("", response_model=ClaimListResponse)

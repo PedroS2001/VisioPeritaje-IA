@@ -29,6 +29,7 @@ import type {
   OemPartResponse,
   OemPartUpdateRequest,
   OnboardingPhotoUploadResponse,
+  ParsedBudgetDraftResponse,
   PieceCode,
   SettlementAdjustRequest,
   SettlementCalculateRequest,
@@ -974,4 +975,17 @@ export async function updateAdminUser(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+}
+
+export async function parseBudgetDocument(
+  file: File,
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<ParsedBudgetDraftResponse>> {
+  const formData = new FormData();
+  formData.append("file", file, file.name);
+  return apiFetchFormData<ParsedBudgetDraftResponse>(
+    "/v1/claims/budgets/parse-document",
+    formData,
+    { signal },
+  );
 }

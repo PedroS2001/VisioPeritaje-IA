@@ -346,9 +346,9 @@ VisioPeritaje-IA/
   - **Verificación:** `pytest` validando alta de ampliación por `TALLER` (403 si es siniestro ajeno), recálculo CESVI actualizado y visualización del dictamen por el taller.
   - **Commit:** `feat(claims): ampliaciones de presupuesto de taller y vista de resolucion`
 
-- [ ] **6.6 · Extracción OCR / Parseo Estructurado de Presupuestos (PDF / Foto)**
-  - **Entregables:** Endpoint `POST /v1/claims/budgets/parse-document` que recibe PDF o imagen de presupuesto, encapsula todo texto extraído en `<untrusted_document_text>` (OWASP LLM01) y utiliza el adaptador Local-Ready (`gemini` / `local_ollama` / `mock`) para devolver un borrador Pydantic cerrado (`ParsedBudgetDraftResponse` con `Decimal`) + botón *"Importar desde PDF/Foto"* en `MobileCapturePage.tsx` con confirmación humana antes de guardar.
-  - **Verificación:** Tests unitarios/API de parseo (incluyendo intento de prompt injection neutralizado) y prellenado interactivo verificado en UI.
+- [x] **6.6 · Extracción OCR / Parseo Estructurado de Presupuestos (PDF / Foto)**
+  - **Entregables:** Dependencia `pypdf` (`backend/pyproject.toml`), servicio Local-Ready `backend/app/services/budget_ocr.py` (`gemini` / `local_ollama` / `mock`, defensa OWASP LLM01 `<untrusted_document_text>`, enmascaramiento PII Ley 25.326 y `Decimal` estricto sin `float`), endpoint `POST /v1/claims/budgets/parse-document` (RBAC `TALLER`/`PERITO_AUDITOR`, `ParsedBudgetDraftResponse`), y botón *"Importar desde PDF/Foto"* en `MobileCapturePage.tsx` con tarjeta de confirmación humana antes de completar el formulario.
+  - **Verificación:** `tests/test_budget_ocr.py` validando AST cero-`float`, neutralización de prompt injection, adaptadores Gemini/Ollama vía `MockTransport`, RBAC `401/403` y parseo PDF/imagen; `pytest` (`154 passed`), `ruff check` y `npm run build` verdes.
   - **Commit:** `feat(ocr): extraccion estructurada de presupuestos PDF/foto protegida contra LLM01`
 
 - [ ] **6.7 · Exportación PDF de Dictamen Pericial y Orden de Reparación**

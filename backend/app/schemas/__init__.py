@@ -41,6 +41,8 @@ from app.schemas.claim import (
     ClaimVehicleResponse,
     EvidenceUploadPackResponse,
     OnboardingPhotoResponse,
+    ParsedBudgetDraftItem,
+    ParsedBudgetDraftResponse,
 )
 from app.schemas.settlement import (
     ClaimAuditLogItemResponse,
@@ -123,6 +125,8 @@ __all__ = [
     "OnboardingPhotoResponse",
     "OnboardingPhotoUploadResponse",
     "PIECE_DISPLAY_NAMES",
+    "ParsedBudgetDraftItem",
+    "ParsedBudgetDraftResponse",
     "PreexistenceCheck",
     "SettlementAdjustRequest",
     "SettlementAuditLineItem",

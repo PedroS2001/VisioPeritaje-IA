@@ -412,3 +412,103 @@ class EvidenceUploadPackResponse(BaseModel):
     alerta_exif_detectada: bool
     alerta_ela_detectada: bool
     fotos: list[ClaimPhotoResponse]
+
+
+class ParsedBudgetDraftItem(BaseModel):
+    """Ítem de presupuesto extraído vía OCR/SLM antes de confirmación humana."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    codigo_pieza: PieceCode
+    descripcion_taller: str = Field(min_length=2, max_length=240)
+    accion_cotizada: TechnicalAction
+    horas_chapa_cotizadas: Decimal = Field(
+        default=Decimal("0.00"),
+        ge=Decimal("0.00"),
+        le=Decimal("999999999999.99"),
+        allow_inf_nan=False,
+    )
+    panos_pintura_cotizados: Decimal = Field(
+        default=Decimal("0.00"),
+        ge=Decimal("0.00"),
+        le=Decimal("999999999999.99"),
+        allow_inf_nan=False,
+    )
+    costo_repuesto_cotizado: Decimal = Field(
+        default=Decimal("0.00"),
+        ge=Decimal("0.00"),
+        le=Decimal("999999999999.99"),
+        allow_inf_nan=False,
+    )
+    costo_mano_obra_cotizado: Decimal = Field(
+        default=Decimal("0.00"),
+        ge=Decimal("0.00"),
+        le=Decimal("999999999999.99"),
+        allow_inf_nan=False,
+    )
+    subtotal_item_cotizado: Decimal = Field(
+        default=Decimal("0.00"),
+        ge=Decimal("0.00"),
+        le=Decimal("999999999999.99"),
+        allow_inf_nan=False,
+    )
+
+    @field_validator("descripcion_taller")
+    @classmethod
+    def _clean_description(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("La descripción del ítem debe tener al menos 2 caracteres.")
+        return cleaned[:240]
+
+    @field_validator(
+        "horas_chapa_cotizadas",
+        "panos_pintura_cotizados",
+        "costo_repuesto_cotizado",
+        "costo_mano_obra_cotizado",
+        "subtotal_item_cotizado",
+    )
+    @classmethod
+    def _quantize_amounts(cls, value: Decimal) -> Decimal:
+        return _quantize_money(value)
+
+    @model_validator(mode="after")
+    def _ensure_subtotal(self) -> ParsedBudgetDraftItem:
+        if self.subtotal_item_cotizado == Decimal("0.00"):
+            component_sum = self.costo_repuesto_cotizado + self.costo_mano_obra_cotizado
+            if component_sum > Decimal("0.00"):
+                self.subtotal_item_cotizado = _quantize_money(component_sum)
+        return self
+
+
+class ParsedBudgetDraftResponse(BaseModel):
+    """Borrador estructurado de presupuesto extraído de PDF/foto con defensa LLM01."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    taller_nombre: str = Field(min_length=2, max_length=160)
+    taller_cuit: str | None = Field(default=None, max_length=32)
+    numero_presupuesto: str = Field(min_length=2, max_length=64)
+    moneda: str = Field(default="ARS", min_length=3, max_length=3)
+    observaciones_taller: str | None = Field(default=None, max_length=2000)
+    items: list[ParsedBudgetDraftItem] = Field(min_length=1, max_length=50)
+    total_presupuestado: Decimal = Field(
+        ge=Decimal("0.00"),
+        le=Decimal("999999999999.99"),
+        allow_inf_nan=False,
+    )
+    source_filename: str
+    source_mime_type: str
+    llm_backend: str
+    model_name: str
+    latency_ms: int = Field(ge=0)
+    prompt_injection_detected: bool
+    detected_injection_patterns: list[str] = Field(default_factory=list)
+    pii_masked: bool
+    requires_human_confirmation: bool = True
+    warnings: list[str] = Field(default_factory=list)
+
+    @field_validator("total_presupuestado")
+    @classmethod
+    def _quantize_total(cls, value: Decimal) -> Decimal:
+        return _quantize_money(value)

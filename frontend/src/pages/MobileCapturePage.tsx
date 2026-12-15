@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
   Cpu,
   FileCheck2,
+  FileUp,
   Plus,
   RotateCcw,
   Send,
@@ -19,6 +21,7 @@ import {
   createClaim,
   listClaims,
   listVehicles,
+  parseBudgetDocument,
   uploadEvidencePack,
 } from "../api/client";
 import { ErrorAlert } from "../components/ErrorAlert";
@@ -38,6 +41,7 @@ import {
   type BudgetItemCreateRequest,
   type ClaimSummaryResponse,
   type EvidenceUploadPackResponse,
+  type ParsedBudgetDraftResponse,
   type PieceCode,
   type TechnicalAction,
   type UserRole,
@@ -142,8 +146,16 @@ export function MobileCapturePage({
   const [createdClaimNumber, setCreatedClaimNumber] = useState<string | null>(
     null,
   );
+  const [ocrDraft, setOcrDraft] = useState<ParsedBudgetDraftResponse | null>(
+    null,
+  );
+  const [isParsingOcr, setIsParsingOcr] = useState(false);
+  const [ocrError, setOcrError] = useState<string | null>(null);
+  const [ocrNotice, setOcrNotice] = useState<string | null>(null);
 
   const requestControllerRef = useRef<AbortController | null>(null);
+  const ocrControllerRef = useRef<AbortController | null>(null);
+  const ocrFileInputRef = useRef<HTMLInputElement | null>(null);
   const capturedUrlsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -211,6 +223,7 @@ export function MobileCapturePage({
     const urls = capturedUrlsRef.current;
     return () => {
       requestControllerRef.current?.abort();
+      ocrControllerRef.current?.abort();
       for (const url of urls) {
         URL.revokeObjectURL(url);
       }
@@ -277,6 +290,81 @@ export function MobileCapturePage({
     setVehicleNotice(
       `Vehículo ${created.patente} (${created.vehiculo_descripcion}) registrado y seleccionado.`,
     );
+  }, []);
+
+  const handleOcrFileSelected = useCallback(
+    async (file: File | null) => {
+      if (!file) {
+        return;
+      }
+      ocrControllerRef.current?.abort();
+      const controller = new AbortController();
+      ocrControllerRef.current = controller;
+
+      setIsParsingOcr(true);
+      setOcrError(null);
+      setOcrNotice(null);
+      setOcrDraft(null);
+      setIncludeBudget(true);
+
+      try {
+        const res = await parseBudgetDocument(file, controller.signal);
+        if (ocrControllerRef.current === controller) {
+          setOcrDraft(res.data);
+        }
+      } catch (err) {
+        if (ocrControllerRef.current === controller) {
+          if (err instanceof ApiClientError && err.isAborted) {
+            setOcrError("Lectura OCR cancelada por el usuario.");
+          } else if (err instanceof ApiClientError) {
+            setOcrError(err.message);
+          } else {
+            setOcrError(
+              "No se pudo procesar el PDF o fotografía del presupuesto.",
+            );
+          }
+        }
+      } finally {
+        if (ocrControllerRef.current === controller) {
+          setIsParsingOcr(false);
+          ocrControllerRef.current = null;
+          if (ocrFileInputRef.current) {
+            ocrFileInputRef.current.value = "";
+          }
+        }
+      }
+    },
+    [],
+  );
+
+  const handleConfirmOcrDraft = useCallback(() => {
+    if (!ocrDraft) {
+      return;
+    }
+    setIncludeBudget(true);
+    setTallerNombre(ocrDraft.taller_nombre);
+    setNumeroPresupuesto(ocrDraft.numero_presupuesto);
+    setBudgetItems(
+      ocrDraft.items.map((item) => ({
+        codigo_pieza: item.codigo_pieza,
+        descripcion_taller: item.descripcion_taller,
+        accion_cotizada: item.accion_cotizada,
+        horas_chapa_cotizadas: item.horas_chapa_cotizadas,
+        panos_pintura_cotizados: item.panos_pintura_cotizados,
+        costo_repuesto_cotizado: item.costo_repuesto_cotizado,
+        costo_mano_obra_cotizado: item.costo_mano_obra_cotizado,
+        subtotal_item_cotizado: item.subtotal_item_cotizado,
+      })),
+    );
+    setOcrNotice(
+      `Borrador OCR aplicado (${ocrDraft.items.length} ítem(s) · ${formatArs(ocrDraft.total_presupuestado)}). Podés editar cualquier valor antes de guardar el siniestro.`,
+    );
+    setOcrDraft(null);
+  }, [ocrDraft]);
+
+  const handleDiscardOcrDraft = useCallback(() => {
+    setOcrDraft(null);
+    setOcrError(null);
   }, []);
 
   const capturedEntries = useMemo(
@@ -712,7 +800,10 @@ export function MobileCapturePage({
                 />
               </div>
 
-              <details className="ui-details rounded-xl border border-slate-800 bg-[#0b1120] p-3.5">
+              <details
+                open={includeBudget || Boolean(ocrDraft)}
+                className="ui-details rounded-xl border border-slate-800 bg-[#0b1120] p-3.5"
+              >
                 <summary className="justify-between text-xs font-semibold text-slate-200">
                   <span>
                     Presupuesto del taller (
@@ -726,6 +817,170 @@ export function MobileCapturePage({
                 </summary>
 
                 <div className="mt-3 space-y-3">
+                  <div className="flex flex-col gap-2 rounded-lg border border-sky-500/25 bg-[#111827] p-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-xs font-medium text-slate-200">
+                        Prellenado inteligente desde presupuesto del taller
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        Subí un PDF o fotografía del presupuesto (máx. 10 MB) y
+                        confirmá los importes antes de guardar.
+                      </p>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      <input
+                        ref={ocrFileInputRef}
+                        type="file"
+                        accept=".pdf,application/pdf,image/jpeg,image/png,image/webp"
+                        className="sr-only"
+                        aria-label="Importar presupuesto desde PDF o foto"
+                        onChange={(e) =>
+                          void handleOcrFileSelected(e.target.files?.[0] ?? null)
+                        }
+                      />
+                      <button
+                        type="button"
+                        disabled={isParsingOcr}
+                        onClick={() => ocrFileInputRef.current?.click()}
+                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 transition-colors hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        <FileUp className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>
+                          {isParsingOcr
+                            ? "Analizando documento…"
+                            : "Importar desde PDF/Foto"}
+                        </span>
+                      </button>
+                      {isParsingOcr ? (
+                        <button
+                          type="button"
+                          onClick={() => ocrControllerRef.current?.abort()}
+                          className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-slate-700"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Cancelar</span>
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  {ocrError ? (
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs text-rose-200"
+                    >
+                      {ocrError}
+                    </div>
+                  ) : null}
+
+                  {ocrNotice ? (
+                    <div
+                      role="status"
+                      className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-2.5 text-xs text-emerald-200"
+                    >
+                      {ocrNotice}
+                    </div>
+                  ) : null}
+
+                  {ocrDraft ? (
+                    <div className="space-y-3 rounded-xl border border-amber-500/40 bg-[#111827] p-3.5">
+                      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                          <p className="text-xs font-semibold text-white">
+                            Confirmación requerida: borrador extraído ({ocrDraft.source_filename})
+                          </p>
+                          <p className="text-[11px] text-slate-400">
+                            {ocrDraft.taller_nombre} · {ocrDraft.numero_presupuesto} · Motor:{" "}
+                            <span className="font-mono text-sky-300">
+                              {ocrDraft.llm_backend}
+                            </span>{" "}
+                            ({ocrDraft.latency_ms} ms)
+                          </p>
+                        </div>
+                        <span className="font-mono text-sm font-semibold text-emerald-300">
+                          {formatArs(ocrDraft.total_presupuestado)}
+                        </span>
+                      </div>
+
+                      {ocrDraft.prompt_injection_detected ? (
+                        <div
+                          role="alert"
+                          className="flex items-start gap-2 rounded-lg border border-rose-500/50 bg-rose-500/15 p-2.5 text-xs text-rose-200"
+                        >
+                          <ShieldAlert
+                            className="mt-0.5 h-4 w-4 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <div>
+                            <p className="font-semibold">
+                              Contenido sospechoso neutralizado (OWASP LLM01)
+                            </p>
+                            <p className="text-[11px] text-rose-200/90">
+                              El documento contenía directivas ignoradas por el
+                              sanitizador. Verificá cada importe manualmente antes
+                              de confirmar.
+                            </p>
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {ocrDraft.warnings.length > 0 ? (
+                        <div className="flex items-start gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 p-2.5 text-[11px] text-amber-200">
+                          <AlertTriangle
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <ul className="list-disc space-y-0.5 pl-4">
+                            {ocrDraft.warnings.map((warn, wIdx) => (
+                              <li key={wIdx}>{warn}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+
+                      <ul className="divide-y divide-slate-800 rounded-lg border border-slate-800 bg-[#0b1120] text-xs">
+                        {ocrDraft.items.map((item, idx) => (
+                          <li
+                            key={`${item.codigo_pieza}-${idx}`}
+                            className="flex items-center justify-between gap-2 px-3 py-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate font-medium text-slate-100">
+                                {PIECE_LABELS[item.codigo_pieza]}
+                              </p>
+                              <p className="truncate text-[11px] text-slate-400">
+                                {ACTION_LABELS[item.accion_cotizada]} ·{" "}
+                                {item.descripcion_taller}
+                              </p>
+                            </div>
+                            <span className="shrink-0 font-mono text-emerald-300">
+                              {formatArs(item.subtotal_item_cotizado)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={handleDiscardOcrDraft}
+                          className="cursor-pointer rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                        >
+                          Descartar borrador
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleConfirmOcrDraft}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Confirmar y completar formulario</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+
                   <label className="flex items-center gap-2 text-xs text-slate-300">
                     <input
                       type="checkbox"
