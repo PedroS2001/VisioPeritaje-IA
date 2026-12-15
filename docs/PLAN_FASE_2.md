@@ -375,6 +375,15 @@ VisioPeritaje-IA/
   - **Verificación:** `pytest` (`160 passed`) validando `403` para `TALLER` en `analyze-damage`, ocultamiento de señales de fraude y baremo previo al cierre para `TALLER`, habilitación operativa completa de `GERENTE_ANTIFRAUDE`, flujo binario `fraud/clear` vs. `fraud/reject` en `Decimal("0.00")` con `AuditLog`, más `ruff check` (`All checks passed!`), `npm run typecheck`, `npm run build` y `GET /v1/health` (`200 OK`) verdes.
   - **Commit:** `feat(rbac): matriz operativa por rol, decision antifraude binaria y vista neutra de taller`
 
+- [x] **6.11 · Atribución Visible de Taller en Auditorías y Selector Combobox de Talleres Disponibles**
+  - **Entregables:**
+    - Exponer `creado_por_nombre`, `creado_por_rol`, `taller_codigo` y `taller_origen_nombre` en `ClaimSummaryResponse` y `ClaimDetailResponse` (`backend/app/schemas/claim.py`, `backend/app/api/v1/claims.py`) con `selectinload(Siniestro.creado_por_user)`.
+    - Nuevo endpoint `GET /v1/claims/workshops` (`WorkshopListResponse`, `WorkshopOptionResponse`) en `claims.py` devolviendo los talleres activos (`UserRole.TALLER`) del tenant autenticado sin exponer emails ni credenciales.
+    - Mostrar badge de taller/origen en filas y búsqueda de `ClaimsListPage.tsx`, y en la barra contextual + selector de `AdjusterConsolePage.tsx` para `PERITO_AUDITOR` y `GERENTE_ANTIFRAUDE`.
+    - Reemplazar entradas de texto libre de taller por selectores combobox (`<select>`) alimentados por `GET /v1/claims/workshops` en `MobileCapturePage.tsx` (presupuesto inicial), `CesviAuditPanel.tsx` (modal de ampliación de presupuesto y selector de taller asignado en sign-off ERP).
+  - **Verificación:** `pytest` (`test_workshops_endpoint_and_claim_workshop_attribution` y `test_claims.py` verdes; `160 passed`, `1` fallo en `test_seed_is_idempotent_and_populates_expected_counts` por usuario manual `taller@taller.com` creado en BD local), `ruff check` (`All checks passed!`), `npm run typecheck`, `npm run build` y `GET /v1/health` (`200 OK`) verdes.
+  - **Commit:** `feat(claims): atribucion visible de taller en auditorias y selector combobox de talleres`
+
 ---
 
 ### Fase 7 · Blindaje OWASP y Prueba de IA Local (`SLMs`)
