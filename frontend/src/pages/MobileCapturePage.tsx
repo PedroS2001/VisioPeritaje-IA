@@ -397,7 +397,13 @@ export function MobileCapturePage({
     claims.find((c) => c.id === selectedClaimId) ?? null;
 
   const canUploadRole =
-    userRole === "TALLER" || userRole === "PERITO_AUDITOR";
+    userRole === "TALLER" ||
+    userRole === "PERITO_AUDITOR" ||
+    userRole === "GERENTE_ANTIFRAUDE";
+  const canAnalyzeRole =
+    userRole === "PERITO_AUDITOR" || userRole === "GERENTE_ANTIFRAUDE";
+  const canCreateVehicleRole =
+    userRole === "PERITO_AUDITOR" || userRole === "GERENTE_ANTIFRAUDE";
   const isStep1Valid =
     mode === "existing"
       ? Boolean(selectedClaimId)
@@ -713,7 +719,7 @@ export function MobileCapturePage({
                     >
                       Vehículo asegurado
                     </label>
-                    {userRole === "PERITO_AUDITOR" ? (
+                    {canCreateVehicleRole ? (
                       <button
                         type="button"
                         onClick={() => setVehicleCreateOpen(true)}
@@ -744,7 +750,7 @@ export function MobileCapturePage({
                     <div className="rounded-lg border border-dashed border-slate-700 bg-[#0b1120] px-3 py-2 text-xs text-slate-300">
                       {vehiclesError ? (
                         <span className="text-rose-300">{vehiclesError}</span>
-                      ) : userRole === "PERITO_AUDITOR" ? (
+                      ) : canCreateVehicleRole ? (
                         <span>
                           No hay vehículos con póliza vigente. Usá{" "}
                           <strong>+ Nuevo vehículo</strong> para dar de alta uno.
@@ -1321,24 +1327,35 @@ export function MobileCapturePage({
               </ul>
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={isAnalyzing}
-                  onClick={() => void handleRunVlmAnalysis()}
-                  className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-sky-500/45 bg-sky-500/20 px-3.5 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/30 disabled:opacity-50"
-                >
-                  <Cpu className="h-4 w-4" aria-hidden="true" />
-                  <span>
-                    {isAnalyzing ? "Analizando daños…" : "Analizar daños con IA"}
-                  </span>
-                </button>
+                {canAnalyzeRole ? (
+                  <button
+                    type="button"
+                    disabled={isAnalyzing}
+                    onClick={() => void handleRunVlmAnalysis()}
+                    className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-sky-500/45 bg-sky-500/20 px-3.5 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/30 disabled:opacity-50"
+                  >
+                    <Cpu className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {isAnalyzing ? "Analizando daños…" : "Analizar daños con IA"}
+                    </span>
+                  </button>
+                ) : (
+                  <p className="w-full text-xs text-slate-300">
+                    Evidencia registrada. El cuerpo de peritos de la aseguradora
+                    realizará el análisis técnico.
+                  </p>
+                )}
 
                 <button
                   type="button"
                   onClick={() => onOpenConsole(uploadResult.claim_id)}
                   className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
                 >
-                  <span>Abrir en Consola Perito</span>
+                  <span>
+                    {canAnalyzeRole
+                      ? "Abrir en Consola Perito"
+                      : "Ver seguimiento del siniestro"}
+                  </span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>

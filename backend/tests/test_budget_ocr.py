@@ -293,7 +293,7 @@ async def test_parse_budget_document_endpoint_rbac_pdf_and_image() -> None:
                     headers=hdr_fraude,
                     files={"file": ("presupuesto.pdf", pdf_bytes, "application/pdf")},
                 )
-                assert r_fraude.status_code == 403
+                assert r_fraude.status_code == 200, r_fraude.text
 
                 r_pdf = await client.post(
                     "/v1/claims/budgets/parse-document",

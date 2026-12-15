@@ -78,9 +78,8 @@ function AuthenticatedWorkspace() {
       return;
     }
     if (
-      (user.rol === "GERENTE_ANTIFRAUDE" && activeView === "mobile-capture") ||
-      (user.rol === "TALLER" &&
-        (activeView === "finops-dashboard" || activeView === "admin-catalog"))
+      user.rol === "TALLER" &&
+      (activeView === "finops-dashboard" || activeView === "admin-catalog")
     ) {
       setActiveView("claims-inbox");
     }
@@ -175,30 +174,14 @@ function AuthenticatedWorkspace() {
           onStartClaimForVehicle={handleStartClaimForVehicle}
         />
       ) : activeView === "mobile-capture" ? (
-        user.rol === "GERENTE_ANTIFRAUDE" ? (
-          <div className="space-y-3 rounded-xl border border-amber-500/35 bg-amber-500/10 p-6 text-sm text-amber-200">
-            <p>
-              Acceso restringido: la carga de nuevos siniestros y presupuestos
-              está habilitada únicamente para Taller Homologado y Perito Auditor.
-            </p>
-            <button
-              type="button"
-              onClick={() => setActiveView("claims-inbox")}
-              className="rounded-lg border border-amber-400/40 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-amber-500/30"
-            >
-              Volver a Siniestros
-            </button>
-          </div>
-        ) : (
-          <MobileCapturePage
-            key={captureSessionKey}
-            userRole={user.rol}
-            initialClaimId={captureClaimId}
-            initialPatente={captureVehiclePatente}
-            onOpenConsole={handleOpenConsole}
-            onBackToInbox={() => setActiveView("claims-inbox")}
-          />
-        )
+        <MobileCapturePage
+          key={captureSessionKey}
+          userRole={user.rol}
+          initialClaimId={captureClaimId}
+          initialPatente={captureVehiclePatente}
+          onOpenConsole={handleOpenConsole}
+          onBackToInbox={() => setActiveView("claims-inbox")}
+        />
       ) : activeView === "adjuster-console" ? (
         <AdjusterConsolePage
           userRole={user.rol}

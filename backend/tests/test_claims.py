@@ -18,22 +18,27 @@ from PIL import Image, ImageDraw
 from sqlalchemy import func, select, text
 
 from app.core.config import get_settings
-from app.core.database import create_db_engine, create_session_factory
+from app.core.database import create_db_engine, create_session_factory, set_tenant_context
 from app.core.security import hash_password
 from app.main import create_app
 from app.models import (
     AnguloFoto,
+    DictamenPericialIA,
     FotoSiniestro,
     FranquiciaTipo,
+    LiquidacionEstado,
+    LiquidacionOficial,
     PieceCode,
     Poliza,
     PolizaEstado,
+    Siniestro,
     SiniestroEstado,
     TechnicalAction,
     Tenant,
     User,
     UserRole,
     Vehiculo,
+    VlmModelTier,
 )
 from app.seeds.seed_data import CASE_1_ID, seed_demo_data
 
@@ -289,17 +294,18 @@ async def test_claims_crud_rbac_and_seeded_detail_read() -> None:
                     )
                 ).json()["access_token"]
 
-                # GERENTE_ANTIFRAUDE no puede crear siniestros -> 403
-                forbidden_create = await client.post(
+                # GERENTE_ANTIFRAUDE puede crear siniestros -> 201
+                gerente_create = await client.post(
                     "/v1/claims",
                     headers={"Authorization": f"Bearer {gerente_token}"},
                     json={
                         "vehiculo_id": str(vehiculo_vigente_id),
                         "fecha_ocurrencia": (now - timedelta(days=1)).isoformat(),
-                        "relato_denuncia": "Intento no autorizado.",
+                        "relato_denuncia": "Carga directa por gerencia antifraude.",
                     },
                 )
-                assert forbidden_create.status_code == 403
+                assert gerente_create.status_code == 201
+                assert gerente_create.json()["estado"] == SiniestroEstado.BORRADOR.value
 
                 # Póliza suspendida -> 422
                 susp_res = await client.post(
@@ -987,4 +993,283 @@ async def test_openapi_exposes_claims_and_upload_pack_endpoints() -> None:
             ).scalar_one()
             assert count_fotos >= 4
     finally:
+        await engine.dispose()
+
+
+async def test_taller_rbac_analyze_forbidden_and_neutral_antifraud_masking() -> None:
+    """Valida bloqueo IA para TALLER y vista neutra sin exponer fraude ni baremo previo."""
+    settings = get_settings()
+    engine = create_db_engine(settings)
+    session_factory = create_session_factory(engine)
+    tenant_id = uuid4()
+    suffix = tenant_id.hex[:8]
+    pw = "TallerMask#2026"
+    now = datetime.now(UTC)
+
+    taller_id = uuid4()
+    poliza_id = uuid4()
+    vehiculo_id = uuid4()
+    claim_fraud_id = uuid4()
+    claim_approved_id = uuid4()
+    twin_id = uuid4()
+    taller_email = f"taller-mask-{suffix}@redhomologada.ar"
+
+    app = create_app(settings)
+
+    try:
+        async with session_factory() as session, session.begin():
+            await set_tenant_context(session, tenant_id)
+            session.add_all(
+                [
+                    Tenant(
+                        id=tenant_id,
+                        slug=f"mask-{suffix}",
+                        nombre="Aseguradora Mask SA",
+                        activo=True,
+                    ),
+                    User(
+                        id=taller_id,
+                        tenant_id=tenant_id,
+                        email=taller_email,
+                        password_hash=hash_password(pw),
+                        nombre_completo="Taller Mask",
+                        rol=UserRole.TALLER,
+                        taller_codigo="TAL-M1",
+                        activo=True,
+                    ),
+                    Poliza(
+                        id=poliza_id,
+                        tenant_id=tenant_id,
+                        numero_poliza=f"POL-MK-{suffix}",
+                        asegurado_nombre="Asegurado Mask",
+                        estado=PolizaEstado.VIGENTE,
+                        cobertura_tipo="TODO_RIESGO",
+                        suma_asegurada=Decimal("20000000.00"),
+                        tipo_franquicia=FranquiciaTipo.FIJA,
+                        valor_franquicia=Decimal("100000.00"),
+                        vigencia_desde=now - timedelta(days=30),
+                        vigencia_hasta=now + timedelta(days=335),
+                    ),
+                    Vehiculo(
+                        id=vehiculo_id,
+                        tenant_id=tenant_id,
+                        poliza_id=poliza_id,
+                        vin=f"8ADMK{suffix.upper()}1234",
+                        patente=f"MK{suffix[:3].upper()}01",
+                        marca="Volkswagen",
+                        modelo="Polo",
+                        anio=2024,
+                    ),
+                    Siniestro(
+                        id=twin_id,
+                        tenant_id=tenant_id,
+                        vehiculo_id=vehiculo_id,
+                        creado_por_user_id=None,
+                        numero_siniestro=f"#TWIN-{suffix}",
+                        estado=SiniestroEstado.LIQUIDADO_OFICIAL.value,
+                        fecha_ocurrencia=now - timedelta(days=60),
+                        fecha_denuncia=now - timedelta(days=59),
+                        sla_vencimiento_art56=now - timedelta(days=29),
+                        relato_denuncia="Siniestro previo histórico.",
+                    ),
+                    Siniestro(
+                        id=claim_fraud_id,
+                        tenant_id=tenant_id,
+                        vehiculo_id=vehiculo_id,
+                        creado_por_user_id=taller_id,
+                        numero_siniestro=f"#FRD-{suffix}",
+                        estado=SiniestroEstado.BLOQUEADO_ANTIFRAUDE.value,
+                        fecha_ocurrencia=now - timedelta(days=3),
+                        fecha_denuncia=now - timedelta(days=2),
+                        sla_vencimiento_art56=now + timedelta(days=28),
+                        relato_denuncia="Siniestro en revisión antifraude.",
+                        reserva_economica_acid=Decimal("450000.00"),
+                        flag_sospecha_fraude=True,
+                        flag_alerta_exif=True,
+                        twin_claim_id=twin_id,
+                    ),
+                    Siniestro(
+                        id=claim_approved_id,
+                        tenant_id=tenant_id,
+                        vehiculo_id=vehiculo_id,
+                        creado_por_user_id=taller_id,
+                        numero_siniestro=f"#APR-{suffix}",
+                        estado=SiniestroEstado.LIQUIDADO_OFICIAL.value,
+                        fecha_ocurrencia=now - timedelta(days=5),
+                        fecha_denuncia=now - timedelta(days=4),
+                        sla_vencimiento_art56=now + timedelta(days=26),
+                        relato_denuncia="Siniestro aprobado oficialmente.",
+                        reserva_economica_acid=Decimal("250000.00"),
+                    ),
+                ]
+            )
+            await session.flush()
+
+            session.add(
+                FotoSiniestro(
+                    id=uuid4(),
+                    tenant_id=tenant_id,
+                    siniestro_id=claim_fraud_id,
+                    angulo=AnguloFoto.FRONTAL.value,
+                    s3_key_raw=f"{tenant_id}/{claim_fraud_id}/raw.jpg",
+                    s3_key_webp_1024=f"{tenant_id}/{claim_fraud_id}/web.webp",
+                    mime_type="image/webp",
+                    tamano_bytes_raw=1024,
+                    tamano_bytes_webp=512,
+                    sha256_raw="b" * 64,
+                    server_timestamp_utc=now,
+                    varianza_laplaciano=Decimal("210.0000"),
+                    brillo_medio=Decimal("120.0000"),
+                    validacion_forense_ok=True,
+                    alerta_exif=True,
+                    alerta_ela=True,
+                )
+            )
+            session.add(
+                DictamenPericialIA(
+                    id=uuid4(),
+                    tenant_id=tenant_id,
+                    siniestro_id=claim_fraud_id,
+                    vlm_backend="mock",
+                    vlm_model_tier=VlmModelTier.MOCK.value,
+                    vlm_model_name="mock-v1",
+                    latency_ms=10,
+                    prompt_tokens=10,
+                    completion_tokens=10,
+                    total_tokens=20,
+                    telemetry_estimated_cost_usd=Decimal("0.000100"),
+                    max_cosine_similarity=Decimal("0.9500"),
+                    duplicate_detected=True,
+                    twin_claim_id=twin_id,
+                )
+            )
+            session.add(
+                LiquidacionOficial(
+                    id=uuid4(),
+                    tenant_id=tenant_id,
+                    siniestro_id=claim_fraud_id,
+                    estado=LiquidacionEstado.BLOQUEADA_ANTIFRAUDE.value,
+                    total_presupuesto_taller=Decimal("600000.00"),
+                    total_baremo_cesvi=Decimal("450000.00"),
+                    ahorro_sobreprecio_detectado=Decimal("150000.00"),
+                    monto_franquicia_aplicada=Decimal("100000.00"),
+                    monto_a_indemnizar_neto=Decimal("350000.00"),
+                    suma_asegurada_referencia=Decimal("20000000.00"),
+                    ratio_destruccion_total_pct=Decimal("2.25"),
+                    es_destruccion_total=False,
+                    bloqueada_por_fraude=True,
+                    desglose_auditoria_json=[],
+                )
+            )
+            session.add(
+                LiquidacionOficial(
+                    id=uuid4(),
+                    tenant_id=tenant_id,
+                    siniestro_id=claim_approved_id,
+                    estado=LiquidacionEstado.APROBADA_OFICIAL.value,
+                    total_presupuesto_taller=Decimal("400000.00"),
+                    total_baremo_cesvi=Decimal("350000.00"),
+                    ahorro_sobreprecio_detectado=Decimal("50000.00"),
+                    monto_franquicia_aplicada=Decimal("100000.00"),
+                    monto_a_indemnizar_neto=Decimal("250000.00"),
+                    suma_asegurada_referencia=Decimal("20000000.00"),
+                    ratio_destruccion_total_pct=Decimal("1.75"),
+                    es_destruccion_total=False,
+                    bloqueada_por_fraude=False,
+                    desglose_auditoria_json=[],
+                )
+            )
+
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                token = (
+                    await client.post(
+                        "/v1/auth/login",
+                        json={"email": taller_email, "password": pw},
+                    )
+                ).json()["access_token"]
+                hdr = {"Authorization": f"Bearer {token}"}
+
+                # 1. TALLER propietario NO puede disparar analyze-damage -> 403
+                r_analyze = await client.post(
+                    f"/v1/claims/{claim_fraud_id}/analyze-damage",
+                    headers=hdr,
+                )
+                assert r_analyze.status_code == 403
+
+                # 2. Filtro por BLOQUEADO_ANTIFRAUDE devuelve vacío para TALLER
+                r_list_fraud = await client.get(
+                    "/v1/claims?estado=BLOQUEADO_ANTIFRAUDE",
+                    headers=hdr,
+                )
+                assert r_list_fraud.status_code == 200
+                assert r_list_fraud.json()["total"] == 0
+
+                # 3. Filtro PENDIENTE_AUDITORIA_HUMANA enmascara el bloqueo antifraude
+                r_list_pending = await client.get(
+                    "/v1/claims?estado=PENDIENTE_AUDITORIA_HUMANA",
+                    headers=hdr,
+                )
+                assert r_list_pending.status_code == 200
+                pending_items = r_list_pending.json()["items"]
+                assert len(pending_items) == 1
+                fraud_summary = pending_items[0]
+                assert fraud_summary["id"] == str(claim_fraud_id)
+                assert fraud_summary["estado"] == "PENDIENTE_AUDITORIA_HUMANA"
+                assert fraud_summary["flag_sospecha_fraude"] is False
+                assert fraud_summary["flag_alerta_exif"] is False
+                assert fraud_summary["twin_claim_id"] is None
+                assert fraud_summary["total_baremo_cesvi"] is None
+                assert fraud_summary["monto_a_indemnizar_neto"] is None
+                assert fraud_summary["reserva_economica_acid"] == "0.00"
+
+                # 4. Detalle bloqueado oculta fraude, EXIF, dictamen y liquidación previa
+                r_detail_fraud = await client.get(f"/v1/claims/{claim_fraud_id}", headers=hdr)
+                assert r_detail_fraud.status_code == 200
+                detail_fraud = r_detail_fraud.json()
+                assert detail_fraud["estado"] == "PENDIENTE_AUDITORIA_HUMANA"
+                assert detail_fraud["flag_sospecha_fraude"] is False
+                assert detail_fraud["fraude_desestimado"] is False
+                assert detail_fraud["flag_alerta_exif"] is False
+                assert detail_fraud["twin_claim_id"] is None
+                assert detail_fraud["dictamenes_ia"] == []
+                assert detail_fraud["liquidacion_oficial"] is None
+                assert detail_fraud["reserva_economica_acid"] == "0.00"
+                assert detail_fraud["fotos"][0]["alerta_exif"] is False
+                assert detail_fraud["fotos"][0]["alerta_ela"] is False
+
+                # 5. Ampliación sobre expediente bloqueado responde 409 neutro
+                r_supp = await client.post(
+                    f"/v1/claims/{claim_fraud_id}/budgets",
+                    headers=hdr,
+                    json={
+                        "taller_nombre": "Taller Mask",
+                        "numero_presupuesto": "PRE-MASK-2",
+                        "items": [
+                            {
+                                "codigo_pieza": PieceCode.PIEZA_CAPOT.value,
+                                "descripcion_taller": "Reparación capot",
+                                "accion_cotizada": TechnicalAction.REPARAR_Y_PINTAR.value,
+                                "horas_chapa_cotizadas": "3.00",
+                                "panos_pintura_cotizados": "1.00",
+                                "costo_repuesto_cotizado": "0.00",
+                                "costo_mano_obra_cotizado": "150000.00",
+                                "subtotal_item_cotizado": "150000.00",
+                            }
+                        ],
+                    },
+                )
+                assert r_supp.status_code == 409
+                assert "BLOQUEADO_ANTIFRAUDE" not in r_supp.text
+
+                # 6. Una vez LIQUIDADO_OFICIAL + APROBADA_OFICIAL, TALLER sí ve liquidación aprobada
+                r_detail_ok = await client.get(f"/v1/claims/{claim_approved_id}", headers=hdr)
+                assert r_detail_ok.status_code == 200
+                detail_ok = r_detail_ok.json()
+                assert detail_ok["estado"] == "LIQUIDADO_OFICIAL"
+                assert detail_ok["liquidacion_oficial"] is not None
+                assert detail_ok["liquidacion_oficial"]["monto_a_indemnizar_neto"] == "250000.00"
+    finally:
+        await _cleanup_test_tenant(session_factory, tenant_id)
         await engine.dispose()

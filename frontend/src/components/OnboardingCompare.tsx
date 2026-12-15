@@ -8,6 +8,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Wrench,
+  XCircle,
 } from "lucide-react";
 
 import { fetchOnboardingPhotoBlob } from "../api/client";
@@ -31,8 +32,11 @@ interface OnboardingCompareProps {
   flagAlertaExif: boolean;
   flagRequiereFosaMecanica: boolean;
   twinClaimId: string | null;
+  hideInternalFraud?: boolean;
   canClearFraud?: boolean;
+  canRejectFraud?: boolean;
   onRequestClearFraud?: () => void;
+  onRequestRejectFraud?: () => void;
   onOpenTwinClaim?: (claimId: string) => void;
 }
 
@@ -56,8 +60,11 @@ export function OnboardingCompare({
   flagAlertaExif,
   flagRequiereFosaMecanica,
   twinClaimId,
+  hideInternalFraud = false,
   canClearFraud = false,
+  canRejectFraud = false,
   onRequestClearFraud,
+  onRequestRejectFraud,
   onOpenTwinClaim,
 }: OnboardingCompareProps) {
   const [selectedOnboardingId, setSelectedOnboardingId] = useState<string>(
@@ -284,13 +291,13 @@ export function OnboardingCompare({
                 <span>Requiere inspección en fosa mecánica</span>
               </span>
             ) : null}
-            {flagAlertaExif ? (
+            {!hideInternalFraud && flagAlertaExif ? (
               <span className="inline-flex items-center gap-1 rounded border border-amber-500/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
                 <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                 <span>Foto con metadatos inconsistentes</span>
               </span>
             ) : null}
-            {!flagRequiereFosaMecanica && !flagAlertaExif ? (
+            {!flagRequiereFosaMecanica && (hideInternalFraud || !flagAlertaExif) ? (
               <p className="text-[11px] text-slate-400">
                 Sin inconsistencias de captura ni alertas de chasis.
               </p>
@@ -299,72 +306,85 @@ export function OnboardingCompare({
         </article>
       </div>
 
-      {/* Banner Antifraude limpio en lenguaje asegurador */}
-      <div
-        data-testid="pgvector-screening-banner"
-        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs ${
-          isDuplicateFraud
-            ? "border-rose-500/50 bg-rose-950/35 text-rose-100"
-            : isClearedFalsePositive
-              ? "border-amber-500/45 bg-amber-950/30 text-amber-100"
-              : "border-emerald-500/40 bg-emerald-950/25 text-emerald-100"
-        }`}
-      >
-        <div className="flex items-center gap-2 font-semibold">
-          {isDuplicateFraud ? (
-            <>
-              <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-              <span className="text-rose-200">
-                Alerta: fotografía reutilizada de otro siniestro
-              </span>
-            </>
-          ) : isClearedFalsePositive ? (
-            <>
-              <ShieldCheck className="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
-              <span className="text-amber-100">
-                Coincidencia revisada y desestimada por Gerencia Antifraude
-              </span>
-            </>
-          ) : (
-            <>
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
-              <span className="text-emerald-200">
-                Fotografía original — Sin coincidencias en otros siniestros
-              </span>
-            </>
-          )}
-        </div>
+      {/* Banner Antifraude limpio en lenguaje asegurador (oculto para TALLER) */}
+      {!hideInternalFraud ? (
+        <div
+          data-testid="pgvector-screening-banner"
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs ${
+            isDuplicateFraud
+              ? "border-rose-500/50 bg-rose-950/35 text-rose-100"
+              : isClearedFalsePositive
+                ? "border-amber-500/45 bg-amber-950/30 text-amber-100"
+                : "border-emerald-500/40 bg-emerald-950/25 text-emerald-100"
+          }`}
+        >
+          <div className="flex items-center gap-2 font-semibold">
+            {isDuplicateFraud ? (
+              <>
+                <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
+                <span className="text-rose-200">
+                  Alerta: fotografía reutilizada de otro siniestro
+                </span>
+              </>
+            ) : isClearedFalsePositive ? (
+              <>
+                <ShieldCheck className="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+                <span className="text-amber-100">
+                  Coincidencia revisada y desestimada por Gerencia Antifraude
+                </span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+                <span className="text-emerald-200">
+                  Fotografía original — Sin coincidencias en otros siniestros
+                </span>
+              </>
+            )}
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {isDuplicateFraud && canClearFraud && onRequestClearFraud ? (
-            <button
-              type="button"
-              onClick={onRequestClearFraud}
-              className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/30"
-            >
-              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Desestimar falso positivo</span>
-            </button>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            {isDuplicateFraud && canClearFraud && onRequestClearFraud ? (
+              <button
+                type="button"
+                onClick={onRequestClearFraud}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/30"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Desestimar falso positivo</span>
+              </button>
+            ) : null}
 
-          {(isDuplicateFraud || isClearedFalsePositive) &&
-          effectiveTwinId &&
-          onOpenTwinClaim ? (
-            <button
-              type="button"
-              onClick={() => onOpenTwinClaim(effectiveTwinId)}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
-                isDuplicateFraud
-                  ? "border-rose-400/50 bg-rose-500/20 text-rose-100 hover:bg-rose-500/30"
-                  : "border-amber-400/45 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25"
-              }`}
-            >
-              <span>Ver siniestro gemelo</span>
-              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          ) : null}
+            {isDuplicateFraud && canRejectFraud && onRequestRejectFraud ? (
+              <button
+                type="button"
+                onClick={onRequestRejectFraud}
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-400/55 bg-rose-500/20 px-2.5 py-1 text-[11px] font-semibold text-rose-100 hover:bg-rose-500/30"
+              >
+                <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Confirmar fraude y rechazar</span>
+              </button>
+            ) : null}
+
+            {(isDuplicateFraud || isClearedFalsePositive) &&
+            effectiveTwinId &&
+            onOpenTwinClaim ? (
+              <button
+                type="button"
+                onClick={() => onOpenTwinClaim(effectiveTwinId)}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                  isDuplicateFraud
+                    ? "border-rose-400/50 bg-rose-500/20 text-rose-100 hover:bg-rose-500/30"
+                    : "border-amber-400/45 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25"
+                }`}
+              >
+                <span>Ver siniestro gemelo</span>
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
         </div>
-      </div>
+      ) : null}
     </section>
   );
 }

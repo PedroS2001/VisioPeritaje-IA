@@ -38,6 +38,7 @@ from app.models.policy import Poliza, Vehiculo
 from app.models.settlement import AuditLog, LiquidacionOficial
 from app.schemas.settlement import (
     FraudClearRequest,
+    FraudRejectRequest,
     SettlementAdjustRequest,
     SettlementAuditLineItem,
     SettlementCalculateRequest,
@@ -2040,5 +2041,213 @@ async def clear_fraud_block_with_audit(
         siniestro=siniestro,
         poliza=poliza,
         audit_lines=computation.desglose_auditoria,
+        audit_log_id=audit_entry.id,
+    )
+
+
+async def reject_fraud_claim_with_audit(
+    db: AsyncSession,
+    *,
+    claim_id: UUID,
+    current_user: User,
+    payload: FraudRejectRequest,
+    request_id: str | None = None,
+    ip_origen: str | None = None,
+) -> SettlementResponse:
+    """Confirma fraude EXC-03 exclusivamente por GERENTE_ANTIFRAUDE y rechaza el siniestro."""
+    if current_user.rol != UserRole.GERENTE_ANTIFRAUDE.value:
+        raise SettlementForbiddenError(
+            "Solo el rol GERENTE_ANTIFRAUDE puede confirmar fraude y rechazar el siniestro."
+        )
+
+    tenant_id = current_user.tenant_id
+    siniestro, vehiculo, poliza = await _load_locked_claim(
+        db,
+        claim_id=claim_id,
+        tenant_id=tenant_id,
+    )
+
+    if siniestro.estado in {
+        SiniestroEstado.LIQUIDADO_OFICIAL.value,
+        SiniestroEstado.RECHAZADO.value,
+    }:
+        raise SettlementConflictError(
+            f"No es posible rechazar por fraude un siniestro finalizado ('{siniestro.estado}')."
+        )
+
+    existing_liq = (
+        await db.execute(
+            select(LiquidacionOficial).where(
+                LiquidacionOficial.siniestro_id == claim_id,
+                LiquidacionOficial.tenant_id == tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+
+    if existing_liq is not None and existing_liq.estado in {
+        LiquidacionEstado.APROBADA_OFICIAL.value,
+        LiquidacionEstado.RECHAZADA.value,
+    }:
+        raise SettlementConflictError(
+            f"La liquidación ya se encuentra resuelta en estado '{existing_liq.estado}'."
+        )
+
+    is_fraud_blocked = bool(
+        siniestro.flag_sospecha_fraude
+        or siniestro.estado == SiniestroEstado.BLOQUEADO_ANTIFRAUDE.value
+        or (
+            existing_liq is not None
+            and (
+                existing_liq.bloqueada_por_fraude
+                or existing_liq.estado == LiquidacionEstado.BLOQUEADA_ANTIFRAUDE.value
+            )
+        )
+    )
+    if not is_fraud_blocked:
+        raise SettlementConflictError(
+            "El expediente no presenta un bloqueo antifraude activo para confirmar rechazo."
+        )
+
+    dictamen = (
+        await db.execute(
+            select(DictamenPericialIA)
+            .options(selectinload(DictamenPericialIA.detecciones))
+            .where(
+                DictamenPericialIA.siniestro_id == claim_id,
+                DictamenPericialIA.tenant_id == tenant_id,
+            )
+            .order_by(DictamenPericialIA.created_at.desc(), DictamenPericialIA.id.desc())
+        )
+    ).scalars().first()
+
+    presupuesto = (
+        await db.execute(
+            select(PresupuestoTaller)
+            .options(selectinload(PresupuestoTaller.items))
+            .where(
+                PresupuestoTaller.siniestro_id == claim_id,
+                PresupuestoTaller.tenant_id == tenant_id,
+            )
+            .order_by(PresupuestoTaller.created_at.desc(), PresupuestoTaller.id.desc())
+        )
+    ).scalars().first()
+
+    prev_snapshot: dict[str, Any] = {
+        "estado_siniestro": siniestro.estado,
+        "flag_sospecha_fraude": siniestro.flag_sospecha_fraude,
+        "twin_claim_id": str(siniestro.twin_claim_id) if siniestro.twin_claim_id else None,
+        "max_cosine_similarity_historica": (
+            str(dictamen.max_cosine_similarity) if dictamen is not None else None
+        ),
+        "liquidacion": (
+            _settlement_snapshot(existing_liq, siniestro) if existing_liq is not None else None
+        ),
+    }
+
+    now_utc = datetime.now(UTC)
+    clean_motivo = mask_pii(payload.motivo)
+    total_presup = (
+        quantize_money(presupuesto.total_presupuestado) if presupuesto is not None else ZERO_ARS
+    )
+    suma_asegurada = quantize_money(poliza.suma_asegurada)
+
+    if existing_liq is None:
+        liq = LiquidacionOficial(
+            id=uuid4(),
+            tenant_id=tenant_id,
+            siniestro_id=claim_id,
+            dictamen_ia_id=dictamen.id if dictamen is not None else None,
+            presupuesto_taller_id=presupuesto.id if presupuesto is not None else None,
+            estado=LiquidacionEstado.RECHAZADA.value,
+            total_presupuesto_taller=total_presup,
+            total_baremo_cesvi=ZERO_ARS,
+            ahorro_sobreprecio_detectado=total_presup,
+            monto_franquicia_aplicada=ZERO_ARS,
+            monto_a_indemnizar_neto=ZERO_ARS,
+            suma_asegurada_referencia=suma_asegurada,
+            ratio_destruccion_total_pct=ZERO_ARS,
+            es_destruccion_total=False,
+            bloqueada_por_fraude=True,
+            desglose_auditoria_json=[],
+        )
+        db.add(liq)
+    else:
+        liq = existing_liq
+        liq.estado = LiquidacionEstado.RECHAZADA.value
+        liq.bloqueada_por_fraude = True
+        liq.monto_franquicia_aplicada = ZERO_ARS
+        liq.monto_a_indemnizar_neto = ZERO_ARS
+        liq.es_destruccion_total = False
+
+    erp_payload = build_erp_payload(
+        liquidacion_id=liq.id,
+        siniestro_id=siniestro.id,
+        numero_siniestro=siniestro.numero_siniestro,
+        numero_poliza=poliza.numero_poliza,
+        vin=vehiculo.vin,
+        patente=vehiculo.patente,
+        decision=SignOffDecision.RECHAZAR,
+        total_presupuesto_taller=liq.total_presupuesto_taller,
+        total_baremo_cesvi=liq.total_baremo_cesvi,
+        ahorro_sobreprecio_detectado=liq.ahorro_sobreprecio_detectado,
+        monto_franquicia_aplicada=ZERO_ARS,
+        monto_a_indemnizar_neto=ZERO_ARS,
+        suma_asegurada_referencia=liq.suma_asegurada_referencia,
+        ratio_destruccion_total_pct=liq.ratio_destruccion_total_pct,
+        es_destruccion_total=False,
+        bloqueada_por_fraude=True,
+        aprobado_por_user_id=current_user.id,
+        aprobado_por_email=current_user.email,
+        aprobado_en=now_utc,
+        motivo=clean_motivo,
+    )
+    liq.erp_payload_json = erp_payload
+    liq.aprobado_por_user_id = current_user.id
+    liq.aprobado_en = now_utc
+
+    siniestro.estado = SiniestroEstado.RECHAZADO.value
+    siniestro.flag_sospecha_fraude = True
+    siniestro.flag_destruccion_total = False
+    siniestro.reserva_economica_acid = ZERO_ARS
+
+    await db.flush()
+
+    max_cosine = dictamen.max_cosine_similarity if dictamen is not None else Decimal("0.0000")
+    twin_claim_id = siniestro.twin_claim_id or (
+        dictamen.twin_claim_id if dictamen is not None else None
+    )
+    audit_entry = AuditLog(
+        id=uuid4(),
+        tenant_id=tenant_id,
+        user_id=current_user.id,
+        siniestro_id=siniestro.id,
+        entidad="siniestros",
+        entidad_id=str(siniestro.id),
+        accion="FRAUD_CONFIRMED_REJECTED",
+        motivo=clean_motivo,
+        valores_anteriores_json=prev_snapshot,
+        valores_nuevos_json={
+            "estado_siniestro": siniestro.estado,
+            "flag_sospecha_fraude": True,
+            "twin_claim_id_confirmado": str(twin_claim_id) if twin_claim_id else None,
+            "max_cosine_similarity_historica": str(max_cosine),
+            "rejected_by_user_id": str(current_user.id),
+            "rejected_by_email": current_user.email,
+            "erp_tipo_orden": erp_payload["tipo_orden"],
+            "erp_sha256_integrity": erp_payload["sha256_integrity"],
+            "liquidacion": _settlement_snapshot(liq, siniestro),
+        },
+        request_id=request_id,
+        ip_origen=ip_origen,
+    )
+    db.add(audit_entry)
+    await db.flush()
+
+    parsed_lines = _parse_audit_lines_from_json(liq.desglose_auditoria_json)
+    return _to_settlement_response(
+        liq=liq,
+        siniestro=siniestro,
+        poliza=poliza,
+        audit_lines=parsed_lines,
         audit_log_id=audit_entry.id,
     )

@@ -594,6 +594,10 @@ export interface FraudClearRequest {
   motivo: string;
 }
 
+export interface FraudRejectRequest {
+  motivo: string;
+}
+
 export interface ClaimAuditLogItemResponse {
   id: string;
   siniestro_id: string | null;
@@ -1004,6 +1008,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   SETTLEMENT_MANUAL_ADJUST: "Ajuste manual de baremo",
   SETTLEMENT_SIGN_OFF: "Resolución y firma ERP",
   ANTIFRAUD_FALSE_POSITIVE_CLEARED: "Falso positivo antifraude desestimado",
+  FRAUD_CONFIRMED_REJECTED: "Fraude confirmado · Siniestro rechazado",
   VEHICLE_ONBOARDING_PHOTOS_UPLOADED: "Carga de fotos de inspección previa",
   BAREMO_EXCEL_IMPORTED: "Importación Excel oficial CESVI",
   BAREMO_RULE_CREATED: "Alta de regla baremo CESVI",

@@ -170,7 +170,11 @@ def _parse_angles(raw_angles: list[str] | None, file_count: int) -> list[AnguloF
     return resolved
 
 
-def _photo_to_response(foto: FotoSiniestro) -> ClaimPhotoResponse:
+def _photo_to_response(
+    foto: FotoSiniestro,
+    *,
+    mask_internal_alerts: bool = False,
+) -> ClaimPhotoResponse:
     """Serializa una entidad FotoSiniestro a su esquema público."""
     return ClaimPhotoResponse(
         id=foto.id,
@@ -185,8 +189,8 @@ def _photo_to_response(foto: FotoSiniestro) -> ClaimPhotoResponse:
         brillo_medio=foto.brillo_medio,
         ela_score=foto.ela_score,
         validacion_forense_ok=foto.validacion_forense_ok,
-        alerta_exif=foto.alerta_exif,
-        alerta_ela=foto.alerta_ela,
+        alerta_exif=False if mask_internal_alerts else foto.alerta_exif,
+        alerta_ela=False if mask_internal_alerts else foto.alerta_ela,
         exif_fecha_captura=foto.exif_fecha_captura,
         exif_lat=foto.exif_lat,
         exif_lon=foto.exif_lon,
@@ -201,10 +205,12 @@ def _claim_to_detail_response(
     now: datetime,
     *,
     fraude_desestimado: bool = False,
+    viewer_role: UserRole = UserRole.PERITO_AUDITOR,
 ) -> ClaimDetailResponse:
     """Construye la respuesta integral de detalle a partir de un Siniestro ya cargado."""
     vehiculo = siniestro.vehiculo
     poliza = vehiculo.poliza
+    is_taller = viewer_role == UserRole.TALLER
 
     fotos_previas = sorted(
         vehiculo.fotos_inspeccion_previa,
@@ -225,11 +231,49 @@ def _claim_to_detail_response(
         reverse=True,
     )
     liq = siniestro.liquidacion_oficial
+    is_official_approved = (
+        siniestro.estado == SiniestroEstado.LIQUIDADO_OFICIAL.value
+        and liq is not None
+        and liq.estado == LiquidacionEstado.APROBADA_OFICIAL.value
+    )
+
+    visible_estado = (
+        SiniestroEstado.PENDIENTE_AUDITORIA_HUMANA
+        if is_taller and siniestro.estado == SiniestroEstado.BLOQUEADO_ANTIFRAUDE.value
+        else SiniestroEstado(siniestro.estado)
+    )
+    visible_reserva = (
+        siniestro.reserva_economica_acid
+        if (not is_taller or is_official_approved)
+        else Decimal("0.00")
+    )
+    visible_liq = (
+        ClaimSettlementSummaryResponse(
+            id=liq.id,
+            dictamen_ia_id=liq.dictamen_ia_id,
+            presupuesto_taller_id=liq.presupuesto_taller_id,
+            estado=LiquidacionEstado(liq.estado),
+            total_presupuesto_taller=liq.total_presupuesto_taller,
+            total_baremo_cesvi=liq.total_baremo_cesvi,
+            ahorro_sobreprecio_detectado=liq.ahorro_sobreprecio_detectado,
+            monto_franquicia_aplicada=liq.monto_franquicia_aplicada,
+            monto_a_indemnizar_neto=liq.monto_a_indemnizar_neto,
+            suma_asegurada_referencia=liq.suma_asegurada_referencia,
+            ratio_destruccion_total_pct=liq.ratio_destruccion_total_pct,
+            es_destruccion_total=liq.es_destruccion_total,
+            bloqueada_por_fraude=liq.bloqueada_por_fraude,
+            desglose_auditoria_json=list(liq.desglose_auditoria_json or []),
+            aprobado_por_user_id=liq.aprobado_por_user_id,
+            aprobado_en=liq.aprobado_en,
+        )
+        if liq is not None and (not is_taller or is_official_approved)
+        else None
+    )
 
     return ClaimDetailResponse(
         id=siniestro.id,
         numero_siniestro=siniestro.numero_siniestro,
-        estado=SiniestroEstado(siniestro.estado),
+        estado=visible_estado,
         creado_por_user_id=siniestro.creado_por_user_id,
         fecha_ocurrencia=siniestro.fecha_ocurrencia,
         fecha_denuncia=siniestro.fecha_denuncia,
@@ -238,13 +282,13 @@ def _claim_to_detail_response(
         relato_denuncia=siniestro.relato_denuncia,
         ubicacion_lat=siniestro.ubicacion_lat,
         ubicacion_lon=siniestro.ubicacion_lon,
-        reserva_economica_acid=siniestro.reserva_economica_acid,
-        flag_sospecha_fraude=siniestro.flag_sospecha_fraude,
-        fraude_desestimado=fraude_desestimado,
+        reserva_economica_acid=visible_reserva,
+        flag_sospecha_fraude=False if is_taller else siniestro.flag_sospecha_fraude,
+        fraude_desestimado=False if is_taller else fraude_desestimado,
         flag_destruccion_total=siniestro.flag_destruccion_total,
-        flag_alerta_exif=siniestro.flag_alerta_exif,
+        flag_alerta_exif=False if is_taller else siniestro.flag_alerta_exif,
         flag_requiere_fosa_mecanica=siniestro.flag_requiere_fosa_mecanica,
-        twin_claim_id=siniestro.twin_claim_id,
+        twin_claim_id=None if is_taller else siniestro.twin_claim_id,
         vehiculo=ClaimVehicleResponse(
             id=vehiculo.id,
             vin=vehiculo.vin,
@@ -281,7 +325,10 @@ def _claim_to_detail_response(
             )
             for foto in fotos_previas
         ],
-        fotos=[_photo_to_response(foto) for foto in fotos_siniestro],
+        fotos=[
+            _photo_to_response(foto, mask_internal_alerts=is_taller)
+            for foto in fotos_siniestro
+        ],
         presupuestos=[
             ClaimBudgetResponse(
                 id=presup.id,
@@ -309,62 +356,45 @@ def _claim_to_detail_response(
             )
             for presup in presupuestos
         ],
-        dictamenes_ia=[
-            ClaimAiAssessmentSummaryResponse(
-                id=dictamen.id,
-                vlm_backend=dictamen.vlm_backend,
-                vlm_model_tier=VlmModelTier(dictamen.vlm_model_tier),
-                vlm_model_name=dictamen.vlm_model_name,
-                latency_ms=dictamen.latency_ms,
-                prompt_tokens=dictamen.prompt_tokens,
-                completion_tokens=dictamen.completion_tokens,
-                total_tokens=dictamen.total_tokens,
-                telemetry_estimated_cost_usd=dictamen.telemetry_estimated_cost_usd,
-                max_cosine_similarity=dictamen.max_cosine_similarity,
-                duplicate_detected=dictamen.duplicate_detected,
-                twin_claim_id=dictamen.twin_claim_id,
-                created_at=dictamen.created_at,
-                detecciones=[
-                    ClaimAiDetectionResponse(
-                        id=det.id,
-                        foto_siniestro_id=det.foto_siniestro_id,
-                        codigo_pieza=PieceCode(det.codigo_pieza),
-                        display_name=det.display_name,
-                        severidad_fisica=PhysicalSeverity(det.severidad_fisica),
-                        accion_tecnica_prescrita=TechnicalAction(det.accion_tecnica_prescrita),
-                        requiere_reemplazo=det.requiere_reemplazo,
-                        bounding_box_normalized=list(det.bounding_box_normalized or []),
-                        presente_en_inspeccion_previa=det.presente_en_inspeccion_previa,
-                        confianza_perceptual=det.confianza_perceptual,
-                        notas_fisicas=det.notas_fisicas,
-                    )
-                    for det in dictamen.detecciones
-                ],
-            )
-            for dictamen in dictamenes
-        ],
-        liquidacion_oficial=(
-            ClaimSettlementSummaryResponse(
-                id=liq.id,
-                dictamen_ia_id=liq.dictamen_ia_id,
-                presupuesto_taller_id=liq.presupuesto_taller_id,
-                estado=LiquidacionEstado(liq.estado),
-                total_presupuesto_taller=liq.total_presupuesto_taller,
-                total_baremo_cesvi=liq.total_baremo_cesvi,
-                ahorro_sobreprecio_detectado=liq.ahorro_sobreprecio_detectado,
-                monto_franquicia_aplicada=liq.monto_franquicia_aplicada,
-                monto_a_indemnizar_neto=liq.monto_a_indemnizar_neto,
-                suma_asegurada_referencia=liq.suma_asegurada_referencia,
-                ratio_destruccion_total_pct=liq.ratio_destruccion_total_pct,
-                es_destruccion_total=liq.es_destruccion_total,
-                bloqueada_por_fraude=liq.bloqueada_por_fraude,
-                desglose_auditoria_json=list(liq.desglose_auditoria_json or []),
-                aprobado_por_user_id=liq.aprobado_por_user_id,
-                aprobado_en=liq.aprobado_en,
-            )
-            if liq is not None
-            else None
+        dictamenes_ia=(
+            []
+            if is_taller
+            else [
+                ClaimAiAssessmentSummaryResponse(
+                    id=dictamen.id,
+                    vlm_backend=dictamen.vlm_backend,
+                    vlm_model_tier=VlmModelTier(dictamen.vlm_model_tier),
+                    vlm_model_name=dictamen.vlm_model_name,
+                    latency_ms=dictamen.latency_ms,
+                    prompt_tokens=dictamen.prompt_tokens,
+                    completion_tokens=dictamen.completion_tokens,
+                    total_tokens=dictamen.total_tokens,
+                    telemetry_estimated_cost_usd=dictamen.telemetry_estimated_cost_usd,
+                    max_cosine_similarity=dictamen.max_cosine_similarity,
+                    duplicate_detected=dictamen.duplicate_detected,
+                    twin_claim_id=dictamen.twin_claim_id,
+                    created_at=dictamen.created_at,
+                    detecciones=[
+                        ClaimAiDetectionResponse(
+                            id=det.id,
+                            foto_siniestro_id=det.foto_siniestro_id,
+                            codigo_pieza=PieceCode(det.codigo_pieza),
+                            display_name=det.display_name,
+                            severidad_fisica=PhysicalSeverity(det.severidad_fisica),
+                            accion_tecnica_prescrita=TechnicalAction(det.accion_tecnica_prescrita),
+                            requiere_reemplazo=det.requiere_reemplazo,
+                            bounding_box_normalized=list(det.bounding_box_normalized or []),
+                            presente_en_inspeccion_previa=det.presente_en_inspeccion_previa,
+                            confianza_perceptual=det.confianza_perceptual,
+                            notas_fisicas=det.notas_fisicas,
+                        )
+                        for det in dictamen.detecciones
+                    ],
+                )
+                for dictamen in dictamenes
+            ]
         ),
+        liquidacion_oficial=visible_liq,
     )
 
 
@@ -416,7 +446,9 @@ async def _get_authorized_claim(
 async def parse_budget_document_endpoint(
     request: Request,
     file: UploadFile = File(...),
-    current_user: User = Depends(require_roles(UserRole.TALLER, UserRole.PERITO_AUDITOR)),
+    current_user: User = Depends(
+        require_roles(UserRole.TALLER, UserRole.PERITO_AUDITOR, UserRole.GERENTE_ANTIFRAUDE)
+    ),
     _db: AsyncSession = Depends(get_tenant_db_session),
 ) -> ParsedBudgetDraftResponse:
     """Extrae un borrador estructurado de presupuesto desde PDF o foto con defensa LLM01."""
@@ -482,9 +514,23 @@ async def list_claims(
         )
         .order_by(Siniestro.numero_siniestro.asc())
     )
-    if current_user.rol == UserRole.TALLER.value:
+    is_taller = current_user.rol == UserRole.TALLER.value
+    if is_taller:
+        if estado == SiniestroEstado.BLOQUEADO_ANTIFRAUDE:
+            return ClaimListResponse(items=[], total=0)
         stmt = stmt.where(Siniestro.creado_por_user_id == current_user.id)
-    if estado is not None:
+        if estado == SiniestroEstado.PENDIENTE_AUDITORIA_HUMANA:
+            stmt = stmt.where(
+                Siniestro.estado.in_(
+                    [
+                        SiniestroEstado.PENDIENTE_AUDITORIA_HUMANA.value,
+                        SiniestroEstado.BLOQUEADO_ANTIFRAUDE.value,
+                    ]
+                )
+            )
+        elif estado is not None:
+            stmt = stmt.where(Siniestro.estado == estado.value)
+    elif estado is not None:
         stmt = stmt.where(Siniestro.estado == estado.value)
 
     siniestros = (await db.execute(stmt)).scalars().all()
@@ -499,6 +545,16 @@ async def list_claims(
             else None
         )
         liquidacion = siniestro.liquidacion_oficial
+        is_official_approved = (
+            siniestro.estado == SiniestroEstado.LIQUIDADO_OFICIAL.value
+            and liquidacion is not None
+            and liquidacion.estado == LiquidacionEstado.APROBADA_OFICIAL.value
+        )
+        visible_estado = (
+            SiniestroEstado.PENDIENTE_AUDITORIA_HUMANA
+            if is_taller and siniestro.estado == SiniestroEstado.BLOQUEADO_ANTIFRAUDE.value
+            else SiniestroEstado(siniestro.estado)
+        )
         vehiculo_parts = [vehiculo.marca, vehiculo.modelo]
         if vehiculo.version:
             vehiculo_parts.append(vehiculo.version)
@@ -508,7 +564,7 @@ async def list_claims(
             ClaimSummaryResponse(
                 id=siniestro.id,
                 numero_siniestro=siniestro.numero_siniestro,
-                estado=SiniestroEstado(siniestro.estado),
+                estado=visible_estado,
                 fecha_ocurrencia=siniestro.fecha_ocurrencia,
                 fecha_denuncia=siniestro.fecha_denuncia,
                 sla_vencimiento_art56=siniestro.sla_vencimiento_art56,
@@ -518,20 +574,28 @@ async def list_claims(
                 numero_poliza=poliza.numero_poliza,
                 suma_asegurada=poliza.suma_asegurada,
                 valor_franquicia=poliza.valor_franquicia,
-                reserva_economica_acid=siniestro.reserva_economica_acid,
+                reserva_economica_acid=(
+                    siniestro.reserva_economica_acid
+                    if (not is_taller or is_official_approved)
+                    else Decimal("0.00")
+                ),
                 total_presupuestado=(
                     latest_presup.total_presupuestado if latest_presup is not None else None
                 ),
                 total_baremo_cesvi=(
-                    liquidacion.total_baremo_cesvi if liquidacion is not None else None
+                    liquidacion.total_baremo_cesvi
+                    if liquidacion is not None and (not is_taller or is_official_approved)
+                    else None
                 ),
                 monto_a_indemnizar_neto=(
-                    liquidacion.monto_a_indemnizar_neto if liquidacion is not None else None
+                    liquidacion.monto_a_indemnizar_neto
+                    if liquidacion is not None and (not is_taller or is_official_approved)
+                    else None
                 ),
-                flag_sospecha_fraude=siniestro.flag_sospecha_fraude,
+                flag_sospecha_fraude=False if is_taller else siniestro.flag_sospecha_fraude,
                 flag_destruccion_total=siniestro.flag_destruccion_total,
-                flag_alerta_exif=siniestro.flag_alerta_exif,
-                twin_claim_id=siniestro.twin_claim_id,
+                flag_alerta_exif=False if is_taller else siniestro.flag_alerta_exif,
+                twin_claim_id=None if is_taller else siniestro.twin_claim_id,
             )
         )
 
@@ -541,7 +605,9 @@ async def list_claims(
 @router.post("", response_model=ClaimDetailResponse, status_code=status.HTTP_201_CREATED)
 async def create_claim(
     payload: ClaimCreateRequest,
-    current_user: User = Depends(require_roles(UserRole.TALLER, UserRole.PERITO_AUDITOR)),
+    current_user: User = Depends(
+        require_roles(UserRole.TALLER, UserRole.PERITO_AUDITOR, UserRole.GERENTE_ANTIFRAUDE)
+    ),
     db: AsyncSession = Depends(get_tenant_db_session),
 ) -> ClaimDetailResponse:
     """Crea un expediente de siniestro calculando el vencimiento SLA Art. 56 (30 días)."""
@@ -671,7 +737,11 @@ async def create_claim(
         ) from exc
 
     loaded = await _get_authorized_claim(db, siniestro.id, current_user, load_details=True)
-    return _claim_to_detail_response(loaded, now)
+    return _claim_to_detail_response(
+        loaded,
+        now,
+        viewer_role=UserRole(current_user.rol),
+    )
 
 
 @router.get("/{claim_id}", response_model=ClaimDetailResponse)
@@ -708,6 +778,7 @@ async def get_claim_detail(
         siniestro,
         datetime.now(UTC),
         fraude_desestimado=fraude_desestimado,
+        viewer_role=UserRole(current_user.rol),
     )
 
 
@@ -721,7 +792,9 @@ async def upload_evidence_pack(
     claim_id: UUID,
     files: list[UploadFile] = File(...),
     angulos: list[str] | None = Form(default=None),
-    current_user: User = Depends(require_roles(UserRole.TALLER, UserRole.PERITO_AUDITOR)),
+    current_user: User = Depends(
+        require_roles(UserRole.TALLER, UserRole.PERITO_AUDITOR, UserRole.GERENTE_ANTIFRAUDE)
+    ),
     db: AsyncSession = Depends(get_tenant_db_session),
     storage: StorageAdapter = Depends(get_storage_adapter),
     forensics: ForensicsPipeline = Depends(get_forensics_pipeline),
@@ -985,7 +1058,6 @@ async def analyze_claim_damage(
     payload: AnalyzeDamageRequest | None = None,
     current_user: User = Depends(
         require_roles(
-            UserRole.TALLER,
             UserRole.PERITO_AUDITOR,
             UserRole.GERENTE_ANTIFRAUDE,
         )
@@ -1045,19 +1117,28 @@ async def create_claim_budget_supplement(
     request: Request,
     claim_id: UUID,
     payload: ClaimBudgetCreateRequest,
-    current_user: User = Depends(require_roles(UserRole.TALLER, UserRole.PERITO_AUDITOR)),
+    current_user: User = Depends(
+        require_roles(UserRole.TALLER, UserRole.PERITO_AUDITOR, UserRole.GERENTE_ANTIFRAUDE)
+    ),
     db: AsyncSession = Depends(get_tenant_db_session),
 ) -> ClaimBudgetResponse:
     """Registra una ampliación o versión revisada de presupuesto con traza en AuditLog."""
     siniestro = await _get_authorized_claim(db, claim_id, current_user, load_details=True)
 
     if siniestro.estado in _BUDGET_SUPPLEMENT_BLOCKED_STATES:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
+        detail = (
+            "El expediente se encuentra en revisión técnica y no admite "
+            "ampliaciones en este momento."
+            if current_user.rol == UserRole.TALLER.value
+            and siniestro.estado == SiniestroEstado.BLOQUEADO_ANTIFRAUDE.value
+            else (
                 "No se pueden cargar ampliaciones sobre un siniestro en estado "
                 f"'{siniestro.estado}'."
-            ),
+            )
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=detail,
         )
 
     total_presup = sum(

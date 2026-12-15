@@ -185,7 +185,19 @@ export function ClaimsListPage({
     });
   }, [claims, searchTerm, statusFilter, quickFilter]);
 
-  const canCapture = userRole === "TALLER" || userRole === "PERITO_AUDITOR";
+  const canCapture =
+    userRole === "TALLER" ||
+    userRole === "PERITO_AUDITOR" ||
+    userRole === "GERENTE_ANTIFRAUDE";
+  const isTaller = userRole === "TALLER";
+
+  const visibleStatuses = useMemo(
+    () =>
+      isTaller
+        ? ALL_STATUSES.filter((st) => st !== "BLOQUEADO_ANTIFRAUDE")
+        : ALL_STATUSES,
+    [isTaller],
+  );
 
   const statTabs = [
     {
@@ -202,13 +214,22 @@ export function ClaimsListPage({
       valueClass: "text-amber-300",
       icon: <Clock className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />,
     },
-    {
-      id: "FRAUD" as const,
-      label: "Alerta fraude",
-      count: kpis.fraudCount,
-      valueClass: "text-rose-300",
-      icon: <ShieldAlert className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />,
-    },
+    ...(!isTaller
+      ? [
+          {
+            id: "FRAUD" as const,
+            label: "Alerta fraude",
+            count: kpis.fraudCount,
+            valueClass: "text-rose-300",
+            icon: (
+              <ShieldAlert
+                className="h-3.5 w-3.5 text-rose-400"
+                aria-hidden="true"
+              />
+            ),
+          },
+        ]
+      : []),
     {
       id: "TOTAL_LOSS" as const,
       label: "Destrucción total",
@@ -368,15 +389,17 @@ export function ClaimsListPage({
                 className="rounded-lg border border-slate-700 bg-[#0b1120] py-2 pl-8 pr-3 text-xs font-medium text-slate-100 focus:border-sky-500 focus:outline-none"
               >
                 <option value="">Todos los estados ({claims.length})</option>
-                {ALL_STATUSES.map((st) => (
+                {visibleStatuses.map((st) => (
                   <option key={st} value={st}>
-                    {CLAIM_STATUS_LABELS[st]}
+                    {isTaller && st === "PENDIENTE_AUDITORIA_HUMANA"
+                      ? "En revisión técnica"
+                      : CLAIM_STATUS_LABELS[st]}
                   </option>
                 ))}
               </select>
             </div>
 
-            {kpis.exifCount > 0 ? (
+            {!isTaller && kpis.exifCount > 0 ? (
               <button
                 type="button"
                 aria-pressed={quickFilter === "EXIF"}
@@ -505,7 +528,10 @@ export function ClaimsListPage({
                             claim.estado,
                           )}`}
                         >
-                          {CLAIM_STATUS_LABELS[claim.estado]}
+                          {isTaller &&
+                          claim.estado === "PENDIENTE_AUDITORIA_HUMANA"
+                            ? "En revisión técnica"
+                            : CLAIM_STATUS_LABELS[claim.estado]}
                         </span>
                       </td>
 
@@ -550,7 +576,7 @@ export function ClaimsListPage({
                         className="px-3 py-3 align-middle text-right"
                       >
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
-                          {claim.flag_sospecha_fraude ? (
+                          {!isTaller && claim.flag_sospecha_fraude ? (
                             <span className="rounded border border-rose-500/45 bg-rose-500/15 px-2 py-0.5 text-[11px] font-semibold text-rose-300">
                               Fraude
                             </span>
@@ -560,7 +586,7 @@ export function ClaimsListPage({
                               DT ≥ 80%
                             </span>
                           ) : null}
-                          {claim.flag_alerta_exif ? (
+                          {!isTaller && claim.flag_alerta_exif ? (
                             <span className="rounded border border-amber-500/45 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
                               Foto a revisar
                             </span>

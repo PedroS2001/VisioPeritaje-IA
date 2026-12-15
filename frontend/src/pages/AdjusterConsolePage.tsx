@@ -58,6 +58,7 @@ export function AdjusterConsolePage({
     useState<PieceCode | null>(null);
   const [leftTab, setLeftTab] = useState<LeftConsoleTab>("evidence");
   const [clearFraudRequestNonce, setClearFraudRequestNonce] = useState(0);
+  const [rejectFraudRequestNonce, setRejectFraudRequestNonce] = useState(0);
   const [auditRefreshKey, setAuditRefreshKey] = useState(0);
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -202,7 +203,12 @@ export function AdjusterConsolePage({
     ? computeSlaSemaphoreFromDays(claimDetail.sla_dias_restantes)
     : "VERDE";
 
+  const isTaller = userRole === "TALLER";
+  const canAnalyzeRole =
+    userRole === "PERITO_AUDITOR" || userRole === "GERENTE_ANTIFRAUDE";
+
   const canRunAnalyze =
+    canAnalyzeRole &&
     Boolean(claimDetail) &&
     claimDetail?.fotos.length !== 0 &&
     claimDetail?.estado !== "LIQUIDADO_OFICIAL" &&
@@ -220,8 +226,8 @@ export function AdjusterConsolePage({
       ),
   );
   const hasPolicyAlert = Boolean(
-    claimDetail?.flag_sospecha_fraude ||
-      claimDetail?.flag_alerta_exif ||
+    (!isTaller && claimDetail?.flag_sospecha_fraude) ||
+      (!isTaller && claimDetail?.flag_alerta_exif) ||
       claimDetail?.flag_requiere_fosa_mecanica ||
       hasPreexisting,
   );
@@ -294,15 +300,17 @@ export function AdjusterConsolePage({
             </span>
           ) : null}
 
-          <button
-            type="button"
-            disabled={!canRunAnalyze || isAnalyzing || isLoading}
-            onClick={() => void handleRunAnalyze()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 text-xs font-medium text-sky-200 transition-colors hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{isAnalyzing ? "Analizando…" : "Analizar IA"}</span>
-          </button>
+          {canAnalyzeRole ? (
+            <button
+              type="button"
+              disabled={!canRunAnalyze || isAnalyzing || isLoading}
+              onClick={() => void handleRunAnalyze()}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 text-xs font-medium text-sky-200 transition-colors hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{isAnalyzing ? "Analizando…" : "Analizar IA"}</span>
+            </button>
+          ) : null}
 
           <button
             type="button"
@@ -350,18 +358,19 @@ export function AdjusterConsolePage({
         </div>
       ) : null}
 
-      {/* Banner prioritario condicional (solo fraude o destrucción total) */}
-      {claimDetail && (claimDetail.flag_sospecha_fraude || effectiveTotalLoss) ? (
+      {/* Banner prioritario condicional (solo fraude para roles internos o destrucción total) */}
+      {claimDetail &&
+      ((!isTaller && claimDetail.flag_sospecha_fraude) || effectiveTotalLoss) ? (
         <div
           role="alert"
           className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
-            claimDetail.flag_sospecha_fraude
+            !isTaller && claimDetail.flag_sospecha_fraude
               ? "border-rose-500/50 bg-rose-950/35 text-rose-100"
               : "border-orange-500/50 bg-orange-950/30 text-orange-100"
           }`}
         >
           <span className="flex items-center gap-2 font-semibold">
-            {claimDetail.flag_sospecha_fraude ? (
+            {!isTaller && claimDetail.flag_sospecha_fraude ? (
               <>
                 <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
                 <span>
@@ -379,7 +388,7 @@ export function AdjusterConsolePage({
             )}
           </span>
 
-          {claimDetail.flag_sospecha_fraude && leftTab !== "policy" ? (
+          {!isTaller && claimDetail.flag_sospecha_fraude && leftTab !== "policy" ? (
             <button
               type="button"
               onClick={() => setLeftTab("policy")}
@@ -426,12 +435,12 @@ export function AdjusterConsolePage({
                 onClick={() => setLeftTab("policy")}
                 className="ui-tab inline-flex items-center gap-1.5"
               >
-                <span>Póliza y Fraude</span>
+                <span>{isTaller ? "Póliza y Alta" : "Póliza y Fraude"}</span>
                 {hasPolicyAlert ? (
                   <span
                     aria-label="Con alertas"
                     className={`h-2 w-2 rounded-full ${
-                      claimDetail.flag_sospecha_fraude
+                      !isTaller && claimDetail.flag_sospecha_fraude
                         ? "bg-rose-400"
                         : "bg-amber-400"
                     }`}
@@ -486,7 +495,15 @@ export function AdjusterConsolePage({
                     claimDetail.flag_requiere_fosa_mecanica
                   }
                   twinClaimId={claimDetail.twin_claim_id}
+                  hideInternalFraud={isTaller}
                   canClearFraud={
+                    userRole === "GERENTE_ANTIFRAUDE" &&
+                    (claimDetail.flag_sospecha_fraude ||
+                      Boolean(liveSettlement?.bloqueada_por_fraude)) &&
+                    claimDetail.estado !== "LIQUIDADO_OFICIAL" &&
+                    claimDetail.estado !== "RECHAZADO"
+                  }
+                  canRejectFraud={
                     userRole === "GERENTE_ANTIFRAUDE" &&
                     (claimDetail.flag_sospecha_fraude ||
                       Boolean(liveSettlement?.bloqueada_por_fraude)) &&
@@ -495,6 +512,9 @@ export function AdjusterConsolePage({
                   }
                   onRequestClearFraud={() =>
                     setClearFraudRequestNonce((prev) => prev + 1)
+                  }
+                  onRequestRejectFraud={() =>
+                    setRejectFraudRequestNonce((prev) => prev + 1)
                   }
                   onOpenTwinClaim={(twinId) => {
                     setActiveClaimId(twinId);
@@ -527,6 +547,7 @@ export function AdjusterConsolePage({
               liveSettlement={liveSettlement}
               selectedPieceCode={selectedPieceCode}
               clearFraudRequestNonce={clearFraudRequestNonce}
+              rejectFraudRequestNonce={rejectFraudRequestNonce}
               onSelectPiece={setSelectedPieceCode}
               onSettlementUpdated={handleSettlementUpdated}
               onBudgetSupplementCreated={() => {

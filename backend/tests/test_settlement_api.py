@@ -1093,3 +1093,137 @@ async def test_claim_audit_logs_endpoint_timeline_rbac_and_rls() -> None:
                 text("DELETE FROM tenants WHERE id = :tid"), {"tid": tenant_b_id}
             )
         await engine.dispose()
+
+
+async def test_antifraud_exc03_confirm_fraud_reject_rbac_zero_reserve_and_audit_log() -> None:
+    """Valida POST /v1/claims/{id}/fraud/reject: RBAC 403, 422, 409, reserva $0 y AuditLog."""
+    engine = create_db_engine()
+    session_factory = create_session_factory(engine)
+    await seed_demo_data(session_factory)
+    app = _make_test_app()
+    fraud_claim_id: UUID | None = None
+    normal_claim_id: UUID | None = None
+
+    try:
+        fraud_claim_id = await _create_temp_claim_fixture(
+            session_factory,
+            fraud_flag=True,
+            max_cosine=Decimal("0.9600"),
+        )
+        normal_claim_id = await _create_temp_claim_fixture(
+            session_factory,
+            fraud_flag=False,
+            max_cosine=Decimal("0.1200"),
+        )
+
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                hdr_taller = await _login(client, "taller@redhomologada.ar", "Taller2026!")
+                hdr_perito = await _login(client, "perito@visioperitaje.ar", "Perito2026!")
+                hdr_fraude = await _login(client, "fraude@visioperitaje.ar", "Fraude2026!")
+
+                # Calcular liquidación inicial -> queda bloqueada por EXC-03
+                calc_res = await client.post(
+                    f"/v1/claims/{fraud_claim_id}/settlement/calculate",
+                    headers=hdr_perito,
+                )
+                assert calc_res.status_code == 200
+                assert calc_res.json()["bloqueada_por_fraude"] is True
+
+                reject_payload = {
+                    "motivo": (
+                        "Confirmada reutilización dolosa de fotografías de siniestro anterior "
+                        "sobre distinta unidad."
+                    )
+                }
+
+                # TALLER y PERITO_AUDITOR reciben 403
+                for denied_hdr in (hdr_taller, hdr_perito):
+                    r_denied = await client.post(
+                        f"/v1/claims/{fraud_claim_id}/fraud/reject",
+                        headers=denied_hdr,
+                        json=reject_payload,
+                    )
+                    assert r_denied.status_code == 403
+
+                # Motivo < 20 chars -> 422
+                r_short = await client.post(
+                    f"/v1/claims/{fraud_claim_id}/fraud/reject",
+                    headers=hdr_fraude,
+                    json={"motivo": "Fraude confirmado"},
+                )
+                assert r_short.status_code == 422
+
+                # Caso sin bloqueo antifraude -> 409
+                r_no_fraud = await client.post(
+                    f"/v1/claims/{normal_claim_id}/fraud/reject",
+                    headers=hdr_fraude,
+                    json=reject_payload,
+                )
+                assert r_no_fraud.status_code == 409
+
+                # GERENTE_ANTIFRAUDE confirma fraude y rechaza -> 200 y reserva/neto $0.00
+                r_reject = await client.post(
+                    f"/v1/claims/{fraud_claim_id}/fraud/reject",
+                    headers=hdr_fraude,
+                    json=reject_payload,
+                )
+                assert r_reject.status_code == 200, r_reject.text
+                body = r_reject.json()
+                assert body["estado_siniestro"] == "RECHAZADO"
+                assert body["estado_liquidacion"] == "RECHAZADA"
+                assert body["monto_a_indemnizar_neto"] == "0.00"
+                assert body["bloqueada_por_fraude"] is True
+                assert body["audit_log_id"] is not None
+
+                # Persistencia ACID en BD: reserva $0.00, ERP CIERRE_RECHAZO y AuditLog
+                async with session_factory() as check_session:
+                    await set_tenant_context(check_session, DEMO_TENANT_ID)
+                    siniestro_db = (
+                        await check_session.execute(
+                            select(Siniestro).where(Siniestro.id == fraud_claim_id)
+                        )
+                    ).scalar_one()
+                    assert siniestro_db.estado == SiniestroEstado.RECHAZADO.value
+                    assert siniestro_db.reserva_economica_acid == Decimal("0.00")
+
+                    liq_db = (
+                        await check_session.execute(
+                            select(LiquidacionOficial).where(
+                                LiquidacionOficial.siniestro_id == fraud_claim_id
+                            )
+                        )
+                    ).scalar_one()
+                    assert liq_db.estado == LiquidacionEstado.RECHAZADA.value
+                    assert liq_db.erp_payload_json is not None
+                    assert liq_db.erp_payload_json["tipo_orden"] == "CIERRE_RECHAZO"
+                    assert liq_db.erp_payload_json["monto_a_indemnizar_neto"] == "0.00"
+
+                    audit_db = (
+                        await check_session.execute(
+                            select(AuditLog).where(AuditLog.id == UUID(body["audit_log_id"]))
+                        )
+                    ).scalar_one()
+                    assert audit_db.accion == "FRAUD_CONFIRMED_REJECTED"
+
+                # No puede volver a rechazarse ni absolverse una vez cerrado en RECHAZADO -> 409
+                assert (
+                    await client.post(
+                        f"/v1/claims/{fraud_claim_id}/fraud/reject",
+                        headers=hdr_fraude,
+                        json=reject_payload,
+                    )
+                ).status_code == 409
+                assert (
+                    await client.post(
+                        f"/v1/claims/{fraud_claim_id}/fraud/clear",
+                        headers=hdr_fraude,
+                        json=reject_payload,
+                    )
+                ).status_code == 409
+    finally:
+        for cid in (fraud_claim_id, normal_claim_id):
+            if cid is not None:
+                await _cleanup_temp_claim(session_factory, cid)
+        await engine.dispose()

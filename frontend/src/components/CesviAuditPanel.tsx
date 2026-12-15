@@ -26,6 +26,7 @@ import {
   clearClaimFraudBlock,
   createClaimBudgetSupplement,
   downloadSettlementPdf,
+  rejectClaimFraud,
   signOffClaimSettlement,
 } from "../api/client";
 import { getDetectionBoxPalette } from "./DamageCanvas";
@@ -57,6 +58,7 @@ interface CesviAuditPanelProps {
   liveSettlement: SettlementResponse | null;
   selectedPieceCode: PieceCode | null;
   clearFraudRequestNonce?: number;
+  rejectFraudRequestNonce?: number;
   onSelectPiece: (pieceCode: PieceCode | null) => void;
   onSettlementUpdated: (settlement: SettlementResponse) => void;
   onBudgetSupplementCreated?: () => void;
@@ -223,6 +225,7 @@ export function CesviAuditPanel({
   liveSettlement,
   selectedPieceCode,
   clearFraudRequestNonce = 0,
+  rejectFraudRequestNonce = 0,
   onSelectPiece,
   onSettlementUpdated,
   onBudgetSupplementCreated,
@@ -256,6 +259,12 @@ export function CesviAuditPanel({
     string | null
   >(null);
 
+  const [rejectFraudModalOpen, setRejectFraudModalOpen] = useState(false);
+  const [rejectFraudMotivo, setRejectFraudMotivo] = useState("");
+  const [rejectFraudLocalError, setRejectFraudLocalError] = useState<
+    string | null
+  >(null);
+
   const [supplementModalOpen, setSupplementModalOpen] = useState(false);
   const [supTallerNombre, setSupTallerNombre] = useState("");
   const [supNumero, setSupNumero] = useState("");
@@ -266,6 +275,7 @@ export function CesviAuditPanel({
   const adjustDialogRef = useRef<HTMLDialogElement | null>(null);
   const signOffDialogRef = useRef<HTMLDialogElement | null>(null);
   const clearFraudDialogRef = useRef<HTMLDialogElement | null>(null);
+  const rejectFraudDialogRef = useRef<HTMLDialogElement | null>(null);
   const supplementDialogRef = useRef<HTMLDialogElement | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
@@ -312,6 +322,18 @@ export function CesviAuditPanel({
   }, [clearFraudModalOpen]);
 
   useEffect(() => {
+    const dialog = rejectFraudDialogRef.current;
+    if (!dialog) {
+      return;
+    }
+    if (rejectFraudModalOpen && !dialog.open) {
+      dialog.showModal();
+    } else if (!rejectFraudModalOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [rejectFraudModalOpen]);
+
+  useEffect(() => {
     const dialog = supplementDialogRef.current;
     if (!dialog) {
       return;
@@ -330,6 +352,14 @@ export function CesviAuditPanel({
       setClearFraudModalOpen(true);
     }
   }, [clearFraudRequestNonce]);
+
+  useEffect(() => {
+    if (rejectFraudRequestNonce > 0) {
+      setRejectFraudMotivo("");
+      setRejectFraudLocalError(null);
+      setRejectFraudModalOpen(true);
+    }
+  }, [rejectFraudRequestNonce]);
 
   const liq = liveSettlement ?? claim.liquidacion_oficial;
   const liqStatus = liveSettlement
@@ -368,8 +398,16 @@ export function CesviAuditPanel({
     !isFinalized &&
     !isBusy;
 
+  const canRejectFraud =
+    userRole === "GERENTE_ANTIFRAUDE" &&
+    isBlockedByFraud &&
+    !isFinalized &&
+    !isBusy;
+
   const canAddSupplement =
-    (userRole === "TALLER" || userRole === "PERITO_AUDITOR") &&
+    (userRole === "TALLER" ||
+      userRole === "PERITO_AUDITOR" ||
+      userRole === "GERENTE_ANTIFRAUDE") &&
     !isFinalized &&
     !isBlockedByFraud &&
     claim.estado !== "DESTRUCCION_TOTAL" &&
@@ -572,6 +610,53 @@ export function CesviAuditPanel({
           err instanceof ApiClientError
             ? err.message
             : "No se pudo desestimar el bloqueo antifraude.",
+        );
+      }
+    } finally {
+      if (controllerRef.current === controller) {
+        setIsBusy(false);
+        controllerRef.current = null;
+      }
+    }
+  };
+
+  const handleSubmitRejectFraud = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const cleanedMotivo = rejectFraudMotivo.trim();
+    if (cleanedMotivo.length < 20) {
+      setRejectFraudLocalError(
+        "Ingresá un motivo detallado de rechazo por fraude de al menos 20 caracteres.",
+      );
+      return;
+    }
+
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+
+    setIsBusy(true);
+    setRejectFraudLocalError(null);
+    setError(null);
+
+    try {
+      const res = await rejectClaimFraud(
+        claim.id,
+        { motivo: cleanedMotivo },
+        controller.signal,
+      );
+      if (controllerRef.current === controller) {
+        onSettlementUpdated(res.data);
+        setRejectFraudModalOpen(false);
+        setStatusFeedback(
+          "Fraude confirmado y siniestro rechazado definitivamente en $0,00.",
+        );
+      }
+    } catch (err) {
+      if (controllerRef.current === controller) {
+        setRejectFraudLocalError(
+          err instanceof ApiClientError
+            ? err.message
+            : "No se pudo confirmar el rechazo por fraude.",
         );
       }
     } finally {
@@ -792,7 +877,9 @@ export function CesviAuditPanel({
         </h2>
 
         <div className="flex flex-wrap items-center gap-2">
-          {(userRole === "TALLER" || userRole === "PERITO_AUDITOR") &&
+          {(userRole === "TALLER" ||
+            userRole === "PERITO_AUDITOR" ||
+            userRole === "GERENTE_ANTIFRAUDE") &&
           !isFinalized &&
           !isBlockedByFraud &&
           claim.estado !== "DESTRUCCION_TOTAL" ? (
@@ -868,11 +955,11 @@ export function CesviAuditPanel({
         <div
           aria-label="Resolución del expediente para taller"
           className={`rounded-xl border p-3.5 text-xs space-y-1.5 ${
-            liqStatus === "APROBADA_OFICIAL"
+            claim.estado === "LIQUIDADO_OFICIAL" && liqStatus === "APROBADA_OFICIAL"
               ? "border-emerald-500/45 bg-emerald-950/25 text-emerald-100"
-              : liqStatus === "RECHAZADA" || isBlockedByFraud
+              : claim.estado === "RECHAZADO"
                 ? "border-rose-500/45 bg-rose-950/25 text-rose-100"
-                : liq?.es_destruccion_total
+                : claim.flag_destruccion_total || liq?.es_destruccion_total
                   ? "border-orange-500/45 bg-orange-950/25 text-orange-100"
                   : "border-sky-500/35 bg-sky-950/20 text-sky-100"
           }`}
@@ -880,9 +967,13 @@ export function CesviAuditPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold">
               Estado de resolución:{" "}
-              {liqStatus
+              {claim.estado === "LIQUIDADO_OFICIAL" && liqStatus === "APROBADA_OFICIAL"
                 ? LIQUIDATION_STATUS_LABELS[liqStatus]
-                : CLAIM_STATUS_LABELS[claim.estado]}
+                : claim.estado === "RECHAZADO"
+                  ? CLAIM_STATUS_LABELS.RECHAZADO
+                  : claim.estado === "PENDIENTE_AUDITORIA_HUMANA"
+                    ? "En revisión técnica"
+                    : CLAIM_STATUS_LABELS[claim.estado]}
             </span>
             {liq?.aprobado_en ? (
               <span className="font-mono text-[11px] opacity-85">
@@ -891,15 +982,15 @@ export function CesviAuditPanel({
             ) : null}
           </div>
           <p className="text-[11px] opacity-90">
-            {liqStatus === "APROBADA_OFICIAL" && liq
+            {claim.estado === "LIQUIDADO_OFICIAL" &&
+            liqStatus === "APROBADA_OFICIAL" &&
+            liq
               ? `Liquidación aprobada por la aseguradora. Neto autorizado según baremo CESVI: ${formatArs(liq.monto_a_indemnizar_neto)} (franquicia aplicada: ${formatArs(liq.monto_franquicia_aplicada)}).`
-              : liqStatus === "RECHAZADA"
-                ? "El presupuesto fue rechazado por el Perito Auditor. Consultá las observaciones y podés comunicarte con la compañía."
-                : isBlockedByFraud
-                  ? "Expediente detenido temporalmente por revisión de Gerencia Antifraude (EXC-03)."
-                  : liq?.es_destruccion_total
-                    ? "Daño superior al 80% de la suma asegurada: el caso tramita como Destrucción Total."
-                    : "El expediente continúa en auditoría técnica. Si descubrís daños ocultos al desarmar podés cargar una ampliación de presupuesto."}
+              : claim.estado === "RECHAZADO"
+                ? "El expediente fue rechazado por la aseguradora. Consultá las observaciones y podés comunicarte con la compañía."
+                : claim.flag_destruccion_total || liq?.es_destruccion_total
+                  ? "Daño superior al 80% de la suma asegurada: el caso tramita como Destrucción Total."
+                  : "El expediente continúa en revisión técnica. Si descubrís daños ocultos al desarmar podés cargar una ampliación de presupuesto."}
           </p>
         </div>
       ) : null}
@@ -970,8 +1061,10 @@ export function CesviAuditPanel({
         </div>
       ) : null}
 
-      {/* 3 KPIs compactos */}
-      <div className="grid grid-cols-3 gap-2.5">
+      {/* 3 KPIs compactos + desglose CESVI (ocultos para TALLER hasta liquidación oficial aprobada) */}
+      {userRole !== "TALLER" || liq ? (
+        <>
+          <div className="grid grid-cols-3 gap-2.5">
         <article className="rounded-xl border border-slate-800 bg-[#0b1120] p-3">
           <p className="text-[11px] font-medium text-slate-400">Taller</p>
           <p
@@ -1135,7 +1228,9 @@ export function CesviAuditPanel({
             );
           })
         )}
-      </div>
+          </div>
+        </>
+      ) : null}
 
       {/* Liquidación Final compacta */}
       {liq ? (
@@ -1210,7 +1305,7 @@ export function CesviAuditPanel({
         </div>
       ) : null}
 
-      {isBlockedByFraud ? (
+      {isBlockedByFraud && userRole !== "TALLER" ? (
         <div
           role="alert"
           className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-rose-500/50 bg-rose-950/35 p-3 text-xs text-rose-100"
@@ -1222,24 +1317,44 @@ export function CesviAuditPanel({
             />
             <span>
               Orden de pago bloqueada por alerta de fraude.{" "}
-              <strong>Gerencia Antifraude</strong> puede rechazar el expediente
-              o desestimar la alerta si se trata de un falso positivo.
+              <strong>Gerencia Antifraude</strong> puede confirmar el fraude y
+              rechazar el expediente, o desestimar la alerta si se trata de un
+              falso positivo.
             </span>
           </div>
 
-          {canClearFraud ? (
-            <button
-              type="button"
-              onClick={() => {
-                setClearFraudMotivo("");
-                setClearFraudLocalError(null);
-                setClearFraudModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/55 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-100 transition-colors hover:bg-amber-500/30"
-            >
-              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Desestimar falso positivo</span>
-            </button>
+          {canClearFraud || canRejectFraud ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {canClearFraud ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClearFraudMotivo("");
+                    setClearFraudLocalError(null);
+                    setClearFraudModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/55 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-100 transition-colors hover:bg-amber-500/30"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Desestimar falso positivo</span>
+                </button>
+              ) : null}
+
+              {canRejectFraud ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRejectFraudMotivo("");
+                    setRejectFraudLocalError(null);
+                    setRejectFraudModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/60 bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-100 transition-colors hover:bg-rose-500/30"
+                >
+                  <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Confirmar fraude y rechazar</span>
+                </button>
+              ) : null}
+            </div>
           ) : null}
         </div>
       ) : null}
@@ -1693,6 +1808,94 @@ export function CesviAuditPanel({
               className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
             >
               {isBusy ? "Procesando…" : "Confirmar y desbloquear"}
+            </button>
+          </div>
+        </form>
+      </dialog>
+
+      {/* Modal Nativo <dialog>: Confirmar Fraude y Rechazar Siniestro */}
+      <dialog
+        ref={rejectFraudDialogRef}
+        aria-labelledby="reject-fraud-dialog-title"
+        onClose={(e) => {
+          e.currentTarget.returnValue = "";
+          setRejectFraudModalOpen(false);
+        }}
+      >
+        <form onSubmit={handleSubmitRejectFraud} className="p-5 space-y-4">
+          <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+            <div className="flex items-center gap-2">
+              <ShieldAlert
+                className="h-5 w-5 text-rose-400"
+                aria-hidden="true"
+              />
+              <h1
+                id="reject-fraud-dialog-title"
+                className="text-base font-semibold text-white"
+              >
+                Confirmar fraude y rechazar siniestro
+              </h1>
+            </div>
+            <button
+              type="button"
+              aria-label="Cerrar diálogo de rechazo por fraude"
+              onClick={() => setRejectFraudModalOpen(false)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <p className="text-xs text-slate-300">
+            Esta acción confirmará la irregularidad sobre{" "}
+            <strong>{claim.numero_siniestro}</strong>, cerrará el expediente en
+            estado <strong>Rechazado</strong> con indemnización y reserva{" "}
+            <strong>$ 0</strong> y registrará la traza definitiva en Auditoría.
+          </p>
+
+          {rejectFraudLocalError ? (
+            <p
+              role="alert"
+              className="rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-2 text-xs text-rose-200"
+            >
+              {rejectFraudLocalError}
+            </p>
+          ) : null}
+
+          <div>
+            <label
+              htmlFor="reject-fraud-motivo"
+              className="mb-1 block text-xs font-medium text-slate-300"
+            >
+              Fundamento de rechazo por fraude (mín. 20 caracteres)
+            </label>
+            <textarea
+              id="reject-fraud-motivo"
+              rows={3}
+              required
+              minLength={20}
+              value={rejectFraudMotivo}
+              onChange={(e) => setRejectFraudMotivo(e.target.value)}
+              placeholder="Ej.: Confirmada reutilización de evidencia fotográfica de siniestro previo liquidado; se rechaza cobertura."
+              className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-3 py-2 text-sm text-slate-100"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-slate-800 pt-3">
+            <button
+              type="button"
+              autoFocus
+              onClick={() => setRejectFraudModalOpen(false)}
+              className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={isBusy}
+              className="rounded-lg bg-rose-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-rose-400 disabled:opacity-50"
+            >
+              {isBusy ? "Procesando…" : "Confirmar rechazo definitivo"}
             </button>
           </div>
         </form>

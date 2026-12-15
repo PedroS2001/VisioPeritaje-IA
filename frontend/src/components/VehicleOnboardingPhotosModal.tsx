@@ -195,7 +195,8 @@ export function VehicleOnboardingPhotosModal({
   const [serverError, setServerError] = useState<ApiClientError | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  const canUpload = userRole === "PERITO_AUDITOR";
+  const canUpload =
+    userRole === "PERITO_AUDITOR" || userRole === "GERENTE_ANTIFRAUDE";
 
   useEffect(() => {
     const dialog = dialogRef.current;

@@ -21,6 +21,7 @@ from app.schemas.settlement import (
     ClaimAuditLogItemResponse,
     ClaimAuditLogListResponse,
     FraudClearRequest,
+    FraudRejectRequest,
     SettlementAdjustRequest,
     SettlementCalculateRequest,
     SettlementResponse,
@@ -32,6 +33,7 @@ from app.services.settlement_engine import (
     calculate_and_persist_settlement,
     clear_fraud_block_with_audit,
     evaluate_sla_art56,
+    reject_fraud_claim_with_audit,
     sign_off_settlement_with_erp,
 )
 
@@ -192,6 +194,43 @@ async def clear_claim_fraud_block(
         "Alerta antifraude EXC-03 desestimada por gerencia antifraude",
         extra={
             "event": "antifraud_false_positive_cleared",
+            "claim_id": str(claim_id),
+            "settlement_id": str(result.id),
+            "estado_siniestro": result.estado_siniestro.value,
+            "estado_liquidacion": result.estado_liquidacion.value,
+            "bloqueada_por_fraude": result.bloqueada_por_fraude,
+            "audit_log_id": str(result.audit_log_id) if result.audit_log_id else None,
+        },
+    )
+    return result
+
+
+@router.post(
+    "/{claim_id}/fraud/reject",
+    response_model=SettlementResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def reject_claim_fraud(
+    request: Request,
+    claim_id: UUID,
+    payload: FraudRejectRequest,
+    current_user: User = Depends(require_roles(UserRole.GERENTE_ANTIFRAUDE)),
+    db: AsyncSession = Depends(get_tenant_db_session),
+) -> SettlementResponse:
+    """Confirma fraude EXC-03 exclusivamente por GERENTE_ANTIFRAUDE y rechaza el siniestro."""
+    request_id = getattr(request.state, "request_id", None)
+    result = await reject_fraud_claim_with_audit(
+        db,
+        claim_id=claim_id,
+        current_user=current_user,
+        payload=payload,
+        request_id=request_id,
+        ip_origen=_client_ip(request),
+    )
+    logger.info(
+        "Fraude EXC-03 confirmado y siniestro rechazado por gerencia antifraude",
+        extra={
+            "event": "antifraud_confirmed_rejected",
             "claim_id": str(claim_id),
             "settlement_id": str(result.id),
             "estado_siniestro": result.estado_siniestro.value,

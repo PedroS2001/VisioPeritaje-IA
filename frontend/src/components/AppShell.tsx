@@ -78,7 +78,7 @@ const NAV_ITEMS: NavItem[] = [
     label: "Nueva auditoría",
     tallerLabel: "Nuevo siniestro",
     icon: Camera,
-    allowedRoles: ["TALLER", "PERITO_AUDITOR"],
+    allowedRoles: ["TALLER", "PERITO_AUDITOR", "GERENTE_ANTIFRAUDE"],
   },
   {
     id: "adjuster-console",

@@ -6,6 +6,7 @@ import {
   Edit3,
   History,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
 
@@ -42,6 +43,11 @@ function getActionStyle(accion: string): {
       return {
         badgeClass: "border-amber-500/45 bg-amber-500/15 text-amber-300",
         icon: ShieldCheck,
+      };
+    case "FRAUD_CONFIRMED_REJECTED":
+      return {
+        badgeClass: "border-rose-500/45 bg-rose-500/15 text-rose-300",
+        icon: ShieldAlert,
       };
     case "VEHICLE_ONBOARDING_PHOTOS_UPLOADED":
       return {

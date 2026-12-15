@@ -201,9 +201,12 @@ export function VehiclesPage({
     });
   }, [vehicles, searchTerm, policyFilter, quickFilter]);
 
-  const canCreate = userRole === "PERITO_AUDITOR";
+  const canCreate =
+    userRole === "PERITO_AUDITOR" || userRole === "GERENTE_ANTIFRAUDE";
   const canStartClaim =
-    userRole === "PERITO_AUDITOR" || userRole === "TALLER";
+    userRole === "PERITO_AUDITOR" ||
+    userRole === "GERENTE_ANTIFRAUDE" ||
+    userRole === "TALLER";
 
   const hasActiveFilters = Boolean(
     searchTerm || policyFilter || quickFilter !== "ALL",

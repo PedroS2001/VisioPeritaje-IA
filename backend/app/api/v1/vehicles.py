@@ -351,7 +351,9 @@ async def list_vehicles(
 @router.post("", response_model=VehicleSummaryResponse, status_code=status.HTTP_201_CREATED)
 async def create_vehicle(
     payload: VehicleCreateRequest,
-    current_user: User = Depends(require_roles(UserRole.PERITO_AUDITOR)),
+    current_user: User = Depends(
+        require_roles(UserRole.PERITO_AUDITOR, UserRole.GERENTE_ANTIFRAUDE)
+    ),
     db: AsyncSession = Depends(get_tenant_db_session),
 ) -> VehicleSummaryResponse:
     """Da de alta un vehículo asegurado, su póliza vigente y catálogo OEM base por segmento."""
@@ -545,7 +547,9 @@ async def upload_vehicle_onboarding_photos(
     angulos: list[str] | None = Form(default=None),
     observaciones_alta: str | None = Form(default=None, max_length=1000),
     danos_preexistentes_piezas: str | None = Form(default=None),
-    current_user: User = Depends(require_roles(UserRole.PERITO_AUDITOR)),
+    current_user: User = Depends(
+        require_roles(UserRole.PERITO_AUDITOR, UserRole.GERENTE_ANTIFRAUDE)
+    ),
     db: AsyncSession = Depends(get_tenant_db_session),
     forensics: ForensicsPipeline = Depends(get_forensics_pipeline),
     storage: StorageAdapter = Depends(get_storage_adapter),

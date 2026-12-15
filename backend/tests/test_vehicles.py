@@ -243,7 +243,7 @@ async def test_vehicles_create_rbac_oem_autogen_and_claim_integration() -> None:
                     )
                 ).json()["access_token"]
 
-                # RBAC: TALLER y GERENTE_ANTIFRAUDE no pueden crear vehículos -> 403
+                # RBAC: TALLER no puede crear vehículos -> 403
                 assert (
                     await client.post(
                         "/v1/vehicles",
@@ -251,13 +251,24 @@ async def test_vehicles_create_rbac_oem_autogen_and_claim_integration() -> None:
                         json=vehicle_payload_1,
                     )
                 ).status_code == 403
+
+                # RBAC: GERENTE_ANTIFRAUDE sí puede crear vehículos -> 201
+                gerente_vehicle_payload = {
+                    **vehicle_payload_1,
+                    "vin": f"9BD{suffix_a[:6].upper()}99999999",
+                    "patente": f"GR{suffix_a[:3].upper()}99",
+                    "poliza": {
+                        **vehicle_payload_1["poliza"],
+                        "numero_poliza": f"POL-GR-{suffix_a}",
+                    },
+                }
                 assert (
                     await client.post(
                         "/v1/vehicles",
                         headers={"Authorization": f"Bearer {gerente_a_token}"},
-                        json=vehicle_payload_1,
+                        json=gerente_vehicle_payload,
                     )
-                ).status_code == 403
+                ).status_code == 201
 
                 # Alta válida por PERITO_AUDITOR -> 201 + 12 OEM
                 res_1 = await client.post(
@@ -538,14 +549,22 @@ async def test_vehicle_onboarding_photos_upload_image_rbac_forensics_and_claim_d
                 sharp_png = _make_sharp_onboarding_png_bytes()
                 blurry_png = _make_blurry_onboarding_png_bytes()
 
-                # RBAC: TALLER y GERENTE_ANTIFRAUDE no pueden subir fotos previas -> 403
-                for denied_token in (taller_a_token, gerente_a_token):
-                    denied_res = await client.post(
-                        f"/v1/vehicles/{vehicle_id}/onboarding-photos",
-                        headers={"Authorization": f"Bearer {denied_token}"},
-                        files=[("files", ("frontal.png", sharp_png, "image/png"))],
-                    )
-                    assert denied_res.status_code == 403
+                # RBAC: TALLER no puede subir fotos previas -> 403
+                denied_res = await client.post(
+                    f"/v1/vehicles/{vehicle_id}/onboarding-photos",
+                    headers={"Authorization": f"Bearer {taller_a_token}"},
+                    files=[("files", ("frontal.png", sharp_png, "image/png"))],
+                )
+                assert denied_res.status_code == 403
+
+                # RBAC: GERENTE_ANTIFRAUDE sí puede subir fotos previas -> 201
+                gerente_upload_res = await client.post(
+                    f"/v1/vehicles/{vehicle_id}/onboarding-photos",
+                    headers={"Authorization": f"Bearer {gerente_a_token}"},
+                    files=[("files", ("trasera.png", sharp_png, "image/png"))],
+                    data={"angulos": "TRASERA"},
+                )
+                assert gerente_upload_res.status_code == 201
 
                 # Forense USD 0: foto borrosa -> 422
                 blurry_res = await client.post(
@@ -586,13 +605,13 @@ async def test_vehicle_onboarding_photos_upload_image_rbac_forensics_and_claim_d
                 assert img_res.headers["x-evidence-sha256"] == photo["sha256_hash"]
                 assert len(img_res.content) > 100
 
-                # Listado de fotos previas del vehículo -> 200
+                # Listado de fotos previas del vehículo -> 200 (2 fotos: Gerente + Perito)
                 list_photos_res = await client.get(
                     f"/v1/vehicles/{vehicle_id}/onboarding-photos",
                     headers={"Authorization": f"Bearer {perito_a_token}"},
                 )
                 assert list_photos_res.status_code == 200
-                assert list_photos_res.json()["total"] == 1
+                assert list_photos_res.json()["total"] == 2
 
                 # Aislamiento RLS cross-tenant -> 404
                 cross_img_res = await client.get(
@@ -601,7 +620,7 @@ async def test_vehicle_onboarding_photos_upload_image_rbac_forensics_and_claim_d
                 )
                 assert cross_img_res.status_code == 404
 
-                # Un siniestro creado sobre ese vehículo expone la foto previa en detalle
+                # Un siniestro creado sobre ese vehículo expone las fotos previas en detalle
                 claim_res = await client.post(
                     "/v1/claims",
                     headers={"Authorization": f"Bearer {taller_a_token}"},
@@ -613,9 +632,12 @@ async def test_vehicle_onboarding_photos_upload_image_rbac_forensics_and_claim_d
                 )
                 assert claim_res.status_code == 201
                 claim_detail = claim_res.json()
-                assert len(claim_detail["fotos_inspeccion_previa"]) == 1
-                assert claim_detail["fotos_inspeccion_previa"][0]["id"] == photo["id"]
-                assert claim_detail["fotos_inspeccion_previa"][0]["image_url"] == photo["image_url"]
+                assert len(claim_detail["fotos_inspeccion_previa"]) == 2
+                prev_by_id = {
+                    item["id"]: item for item in claim_detail["fotos_inspeccion_previa"]
+                }
+                assert photo["id"] in prev_by_id
+                assert prev_by_id[photo["id"]]["image_url"] == photo["image_url"]
     finally:
         await _cleanup_test_tenant(session_factory, tenant_a_id)
         await _cleanup_test_tenant(session_factory, tenant_b_id)

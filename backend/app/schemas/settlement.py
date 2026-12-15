@@ -236,6 +236,24 @@ class FraudClearRequest(BaseModel):
         return cleaned
 
 
+class FraudRejectRequest(BaseModel):
+    """Solicitud auditada de confirmación de fraude y rechazo definitivo del siniestro."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    motivo: str = Field(min_length=20, max_length=1000)
+
+    @field_validator("motivo")
+    @classmethod
+    def _clean_motivo(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 20:
+            raise ValueError(
+                "Debe informar un motivo de rechazo por fraude de al menos 20 caracteres visibles."
+            )
+        return cleaned
+
+
 class SettlementResponse(BaseModel):
     """Respuesta completa de la liquidación oficial determinística ACID."""
 

@@ -25,6 +25,7 @@ import type {
   EvidenceUploadPackResponse,
   FinOpsAnalyticsResponse,
   FraudClearRequest,
+  FraudRejectRequest,
   HealthCheckResponse,
   HealthProbeResult,
   LoginRequest,
@@ -682,6 +683,19 @@ export async function clearClaimFraudBlock(
   signal?: AbortSignal,
 ): Promise<ApiFetchResponse<SettlementResponse>> {
   return apiFetch<SettlementResponse>(`/v1/claims/${claimId}/fraud/clear`, {
+    method: "POST",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function rejectClaimFraud(
+  claimId: string,
+  payload: FraudRejectRequest,
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<SettlementResponse>> {
+  return apiFetch<SettlementResponse>(`/v1/claims/${claimId}/fraud/reject`, {
     method: "POST",
     signal,
     headers: { "Content-Type": "application/json" },

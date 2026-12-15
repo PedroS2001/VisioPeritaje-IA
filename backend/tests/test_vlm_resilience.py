@@ -389,8 +389,8 @@ async def _seed_claim_actor(
                     tenant_id=tenant_id,
                     email=taller_1_email,
                     password_hash=pw_hash,
-                    nombre_completo="Taller Resiliencia 1",
-                    rol=UserRole.TALLER,
+                    nombre_completo="Perito Resiliencia 1",
+                    rol=UserRole.PERITO_AUDITOR,
                     taller_codigo="TAL-R1",
                     activo=True,
                 ),
@@ -1269,12 +1269,33 @@ async def test_e2e_analyze_damage_persistence_preexistence_rbac_and_fraud_duplic
                 assert up_1.status_code == 202
                 job_ids.append(up_1.json()["job_id"])
 
-                # RBAC: otro TALLER del mismo tenant recibe HTTP 403
+                # RBAC: TALLER no puede ejecutar analyze-damage (ni ajeno ni propio) -> 403
                 rbac_res = await client.post(
                     f"/v1/claims/{claim_1_id}/analyze-damage",
                     headers={"Authorization": f"Bearer {t2_token}"},
                 )
                 assert rbac_res.status_code == 403
+
+                c_taller_own = await client.post(
+                    "/v1/claims",
+                    headers={"Authorization": f"Bearer {t2_token}"},
+                    json={
+                        "vehiculo_id": str(vehiculo_2_id),
+                        "numero_siniestro": f"#E2E-{suffix}-T2",
+                        "fecha_ocurrencia": (now - timedelta(days=2)).isoformat(),
+                        "relato_denuncia": (
+                            "Siniestro propio de taller para verificar bloqueo de análisis IA."
+                        ),
+                    },
+                )
+                assert c_taller_own.status_code == 201
+                taller_own_claim_id = c_taller_own.json()["id"]
+                assert (
+                    await client.post(
+                        f"/v1/claims/{taller_own_claim_id}/analyze-damage",
+                        headers={"Authorization": f"Bearer {t2_token}"},
+                    )
+                ).status_code == 403
 
                 # Ejecutar analyze-damage sobre siniestro 1 -> HTTP 200
                 an_1 = await client.post(

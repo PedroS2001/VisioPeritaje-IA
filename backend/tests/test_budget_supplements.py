@@ -365,12 +365,7 @@ async def test_budget_supplement_rbac_audit_and_settlement_recalc() -> None:
                 hdr_perito = await _login(client, perito_email, pw)
                 hdr_fraude = await _login(client, fraude_email, pw)
 
-                # 403 GERENTE_ANTIFRAUDE y TALLER ajeno
-                assert (
-                    await client.post(
-                        f"/v1/claims/{claim_id}/budgets", headers=hdr_fraude, json=supp_payload
-                    )
-                ).status_code == 403
+                # 403 TALLER ajeno
                 assert (
                     await client.post(
                         f"/v1/claims/{claim_id}/budgets", headers=hdr_other, json=supp_payload
@@ -413,6 +408,18 @@ async def test_budget_supplement_rbac_audit_and_settlement_recalc() -> None:
                 assert r_calc.status_code == 200, r_calc.text
                 calc_body = r_calc.json()
                 assert calc_body["presupuesto_taller_id"] == sup_body["id"]
+
+                # 201 ampliación habilitada también para GERENTE_ANTIFRAUDE
+                gerente_supp = {
+                    **supp_payload,
+                    "numero_presupuesto": "PRE-V3-GERENTE",
+                }
+                r_gerente_sup = await client.post(
+                    f"/v1/claims/{claim_id}/budgets",
+                    headers=hdr_fraude,
+                    json=gerente_supp,
+                )
+                assert r_gerente_sup.status_code == 201, r_gerente_sup.text
                 assert calc_body["total_presupuesto_taller"] == "650000.00"
                 assert calc_body["total_baremo_cesvi"] == "380000.00"
                 assert calc_body["monto_a_indemnizar_neto"] == "280000.00"
@@ -432,7 +439,7 @@ async def test_budget_supplement_rbac_audit_and_settlement_recalc() -> None:
                         .scalars()
                         .all()
                     )
-                    assert len(logs) == 1
+                    assert len(logs) == 2
     finally:
         await _cleanup_tenant(session_factory, tenant_id)
         await engine.dispose()
