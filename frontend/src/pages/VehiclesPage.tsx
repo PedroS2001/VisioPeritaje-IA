@@ -298,7 +298,11 @@ export function VehiclesPage({
           ) : (
             <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/90 px-3 text-xs font-medium text-slate-400">
               <Lock className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-              <span>Solo lectura (alta exclusiva de Perito)</span>
+              <span>
+                {userRole === "TALLER"
+                  ? "Solo lectura · Taller (alta exclusiva de Perito)"
+                  : "Solo lectura · Gerencia Antifraude"}
+              </span>
             </span>
           )}
         </div>
@@ -634,7 +638,7 @@ export function VehiclesPage({
                             className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-700"
                           >
                             <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Fotos alta</span>
+                            <span>{canCreate ? "Fotos alta" : "Ver fotos alta"}</span>
                           </button>
                           {canStartClaim &&
                           vehicle.poliza.estado === "VIGENTE" ? (

@@ -264,6 +264,11 @@ export function AdjusterConsolePage({
 
           {claimDetail ? (
             <span className="hidden truncate text-xs text-slate-300 md:inline">
+              {userRole === "TALLER" ? (
+                <strong className="mr-1.5 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                  Seguimiento Taller
+                </strong>
+              ) : null}
               {claimDetail.vehiculo.marca} {claimDetail.vehiculo.modelo}{" "}
               {claimDetail.vehiculo.anio} · Póliza{" "}
               <strong className="font-mono text-slate-200">

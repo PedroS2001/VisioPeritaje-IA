@@ -73,6 +73,19 @@ function AuthenticatedWorkspace() {
     };
   }, [runHealthProbe]);
 
+  useEffect(() => {
+    if (!user) {
+      return;
+    }
+    if (
+      (user.rol === "GERENTE_ANTIFRAUDE" && activeView === "mobile-capture") ||
+      (user.rol === "TALLER" &&
+        (activeView === "finops-dashboard" || activeView === "admin-catalog"))
+    ) {
+      setActiveView("claims-inbox");
+    }
+  }, [user, activeView]);
+
   const handleOpenConsole = useCallback((claimId: string) => {
     setSelectedClaimId(claimId);
     setActiveView("adjuster-console");
@@ -162,14 +175,30 @@ function AuthenticatedWorkspace() {
           onStartClaimForVehicle={handleStartClaimForVehicle}
         />
       ) : activeView === "mobile-capture" ? (
-        <MobileCapturePage
-          key={captureSessionKey}
-          userRole={user.rol}
-          initialClaimId={captureClaimId}
-          initialPatente={captureVehiclePatente}
-          onOpenConsole={handleOpenConsole}
-          onBackToInbox={() => setActiveView("claims-inbox")}
-        />
+        user.rol === "GERENTE_ANTIFRAUDE" ? (
+          <div className="space-y-3 rounded-xl border border-amber-500/35 bg-amber-500/10 p-6 text-sm text-amber-200">
+            <p>
+              Acceso restringido: la carga de nuevos siniestros y presupuestos
+              está habilitada únicamente para Taller Homologado y Perito Auditor.
+            </p>
+            <button
+              type="button"
+              onClick={() => setActiveView("claims-inbox")}
+              className="rounded-lg border border-amber-400/40 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-amber-500/30"
+            >
+              Volver a Siniestros
+            </button>
+          </div>
+        ) : (
+          <MobileCapturePage
+            key={captureSessionKey}
+            userRole={user.rol}
+            initialClaimId={captureClaimId}
+            initialPatente={captureVehiclePatente}
+            onOpenConsole={handleOpenConsole}
+            onBackToInbox={() => setActiveView("claims-inbox")}
+          />
+        )
       ) : activeView === "adjuster-console" ? (
         <AdjusterConsolePage
           userRole={user.rol}
@@ -178,16 +207,41 @@ function AuthenticatedWorkspace() {
           onBackToInbox={() => setActiveView("claims-inbox")}
         />
       ) : activeView === "finops-dashboard" ? (
-        <FinOpsDashboardPage
-          userRole={user.rol}
-          onOpenConsole={handleOpenConsole}
-        />
+        user.rol === "TALLER" ? (
+          <div className="space-y-3 rounded-xl border border-amber-500/35 bg-amber-500/10 p-6 text-sm text-amber-200">
+            <p>
+              Acceso restringido: el tablero FinOps y antifraude está disponible
+              únicamente para Perito Auditor y Gerencia Antifraude.
+            </p>
+            <button
+              type="button"
+              onClick={() => setActiveView("claims-inbox")}
+              className="rounded-lg border border-amber-400/40 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-amber-500/30"
+            >
+              Volver a Siniestros
+            </button>
+          </div>
+        ) : (
+          <FinOpsDashboardPage
+            userRole={user.rol}
+            onOpenConsole={handleOpenConsole}
+          />
+        )
       ) : activeView === "admin-catalog" ? (
         user.rol === "TALLER" ? (
-          <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-6 text-sm text-amber-200">
-            Acceso restringido: los catálogos oficiales CESVI, OEM y usuarios
-            están disponibles únicamente para Perito Auditor y Gerencia
-            Antifraude.
+          <div className="space-y-3 rounded-xl border border-amber-500/35 bg-amber-500/10 p-6 text-sm text-amber-200">
+            <p>
+              Acceso restringido: los catálogos oficiales CESVI, OEM y usuarios
+              están disponibles únicamente para Perito Auditor y Gerencia
+              Antifraude.
+            </p>
+            <button
+              type="button"
+              onClick={() => setActiveView("claims-inbox")}
+              className="rounded-lg border border-amber-400/40 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-amber-500/30"
+            >
+              Volver a Siniestros
+            </button>
           </div>
         ) : (
           <AdminCatalogPage currentUser={user} />

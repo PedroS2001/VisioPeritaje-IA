@@ -925,60 +925,62 @@ export function CesviAuditPanel({
         </div>
       ) : null}
 
-      {/* Botonera limpia de decisión */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={!canAdjust}
-            onClick={() => openAdjustModalForPiece()}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Ajustar horas</span>
-          </button>
+      {/* Botonera limpia de decisión (oculta para TALLER) */}
+      {isPeritoOrFraude ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!canAdjust}
+              onClick={() => openAdjustModalForPiece()}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Ajustar horas</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!canReject}
+              onClick={() => {
+                setSignOffMotivo("");
+                setSignOffLocalError(null);
+                setSignOffDialogDecision("RECHAZAR");
+              }}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-rose-500/45 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-200 transition-colors hover:bg-rose-500/25 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Rechazar</span>
+            </button>
+          </div>
 
           <button
             type="button"
-            disabled={!canReject}
+            disabled={!canApprove}
             onClick={() => {
               setSignOffMotivo("");
               setSignOffLocalError(null);
-              setSignOffDialogDecision("RECHAZAR");
+              setSignOffDialogDecision(approveDecision);
             }}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-rose-500/45 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-200 transition-colors hover:bg-rose-500/25 disabled:cursor-not-allowed disabled:opacity-45"
+            className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+              liq?.es_destruccion_total
+                ? "bg-orange-500 text-slate-950 hover:bg-orange-400"
+                : "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+            }`}
           >
-            <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Rechazar</span>
+            {liq?.es_destruccion_total ? (
+              <Flame className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+            )}
+            <span>
+              {liq?.es_destruccion_total
+                ? `Confirmar Destrucción Total (${formatArs(liq.monto_a_indemnizar_neto, { decimals: 0 })})`
+                : `Aprobar (${formatArs(liq?.monto_a_indemnizar_neto, { decimals: 0 })})`}
+            </span>
           </button>
         </div>
-
-        <button
-          type="button"
-          disabled={!canApprove}
-          onClick={() => {
-            setSignOffMotivo("");
-            setSignOffLocalError(null);
-            setSignOffDialogDecision(approveDecision);
-          }}
-          className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-            liq?.es_destruccion_total
-              ? "bg-orange-500 text-slate-950 hover:bg-orange-400"
-              : "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
-          }`}
-        >
-          {liq?.es_destruccion_total ? (
-            <Flame className="h-4 w-4" aria-hidden="true" />
-          ) : (
-            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-          )}
-          <span>
-            {liq?.es_destruccion_total
-              ? `Confirmar Destrucción Total (${formatArs(liq.monto_a_indemnizar_neto, { decimals: 0 })})`
-              : `Aprobar (${formatArs(liq?.monto_a_indemnizar_neto, { decimals: 0 })})`}
-          </span>
-        </button>
-      </div>
+      ) : null}
 
       {/* Modal Nativo <dialog>: Ajuste Manual Auditado */}
       <dialog

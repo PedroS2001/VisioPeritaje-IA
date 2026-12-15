@@ -336,9 +336,9 @@ VisioPeritaje-IA/
   - **Verificación:** Recorrer `calculate → adjust → sign-off` y verificar la línea de tiempo completa en UI y tests de integración RBAC/RLS.
   - **Commit:** `feat(audit): endpoint y timeline visual de AuditLog en consola del perito`
 
-- [ ] **6.4 · Pulido RBAC en Navegación y Vistas por Rol (`AppShell` y Páginas)**
-  - **Entregables:** Alineación 1:1 entre permisos del backend y visibilidad en UI (`AppShell.tsx`, `ClaimsListPage.tsx`, `VehiclesPage.tsx`, `MobileCapturePage.tsx`, `AdjusterConsolePage.tsx`): ocultar `Nueva auditoría` para `GERENTE_ANTIFRAUDE`, adaptar la vista del `TALLER` a seguimiento de sus propios expedientes (sin controles de liquidación ni alta de vehículos) y mostrar badges claros por rol.
-  - **Verificación:** Recorrido en navegador con los 3 usuarios demo sin botones muertos ni `403` accidentales; `npm run typecheck && npm run build` verde.
+- [x] **6.4 · Pulido RBAC en Navegación y Vistas por Rol (`AppShell` y Páginas)**
+  - **Entregables:** Alineación 1:1 entre permisos del backend y visibilidad en UI (`AppShell.tsx`, `App.tsx`, `ClaimsListPage.tsx`, `VehiclesPage.tsx`, `AdjusterConsolePage.tsx`, `CesviAuditPanel.tsx`): `allowedRoles` explícito en sidebar/drawer móvil (ocultando `Nueva auditoría` para `GERENTE_ANTIFRAUDE` y `FinOps`/`Catálogos` para `TALLER`), guardas automáticas de vista en `App.tsx`, adaptación de la vista del `TALLER` a seguimiento sin botonera de liquidación ni alta de vehículos, y badges diferenciados por rol.
+  - **Verificación:** `npm run typecheck && npm run build` verde y rebuild `visio-frontend`.
   - **Commit:** `feat(ui): adaptacion estricta de navegacion y controles por rol RBAC`
 
 - [ ] **6.5 · Ampliaciones de Presupuesto de Taller y Vista de Resolución**

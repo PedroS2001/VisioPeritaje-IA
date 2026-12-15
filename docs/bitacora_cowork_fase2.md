@@ -374,3 +374,11 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
   - Frontend: `cd frontend; npm run typecheck; npm run build` (`tsc --noEmit` + `vite build`, código `0`).
   - Docker & Healthcheck: `docker compose up -d --build backend frontend` y `GET http://localhost:8000/v1/health` → `200 OK` (`postgres: true`, `postgres_pgvector: true`, `redis: true`).
   - Backend Lint & Tests: `docker compose exec -T backend ruff check app tests alembic` (`All checks passed!`) y suite completa `docker compose exec -T backend python -m pytest -v` (`154 passed in 31.48s`, incluyendo los 4 tests nuevos de `tests/test_budget_ocr.py` y `test_seed.py`).
+
+### Iteración #32 · Pulido RBAC 1:1 en Navegación y Vistas por Rol (2026-12-14)
+
+- **Contexto / Sub-tarea:** Sub-tarea `6.4` (`PLAN_FASE_2.md`).
+- **Cambios implementados:**
+  - `AppShell.tsx` y `App.tsx`: reemplazo de `restrictedForTaller` por lista explícita `allowedRoles` en `NAV_ITEMS` (ocultando `Nueva auditoría` para `GERENTE_ANTIFRAUDE`, y `FinOps` / `Catálogos` para `TALLER`), adaptación de etiquetas (`Seguimiento` y `Nuevo siniestro` para `TALLER`), badges diferenciados por rol en cabecera y redirección automática de vistas restringidas al cambiar de rol/sesión.
+  - `ClaimsListPage.tsx`, `VehiclesPage.tsx`, `AdjusterConsolePage.tsx` y `CesviAuditPanel.tsx`: subtítulos y badges por rol, acción `"Ver seguimiento"` para `TALLER`, ocultamiento completo de la botonera de decisión CESVI/ERP para talleres y etiquetas claras de solo lectura según rol.
+- **Verificación:** `cd frontend; npm run typecheck; npm run build` (`tsc --noEmit` + `vite build`, código `0`).

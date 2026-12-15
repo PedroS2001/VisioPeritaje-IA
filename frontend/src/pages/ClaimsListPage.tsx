@@ -19,6 +19,7 @@ import {
   CLAIM_STATUS_LABELS,
   computeSlaSemaphoreFromDays,
   formatArs,
+  ROLE_LABELS,
   SLA_SEMAPHORE_LABELS,
   type ClaimSummaryResponse,
   type SiniestroEstado,
@@ -224,9 +225,23 @@ export function ClaimsListPage({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold tracking-tight text-white">
-          Siniestros
-        </h1>
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-semibold tracking-tight text-white">
+              Siniestros
+            </h1>
+            <span className="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-0.5 text-[11px] font-medium text-slate-300">
+              {ROLE_LABELS[userRole]}
+            </span>
+          </div>
+          <p className="mt-0.5 text-xs text-slate-400">
+            {userRole === "TALLER"
+              ? "Seguimiento de tus expedientes, evidencias fotográficas y dictámenes recibidos."
+              : userRole === "GERENTE_ANTIFRAUDE"
+                ? "Supervisión antifraude (EXC-03), alertas EXIF y resolución de bloqueos."
+                : "Bandeja multi-tenant de peritaje, auditoría CESVI y control de SLA Art. 56."}
+          </p>
+        </div>
 
         <div className="flex items-center gap-2">
           <button
@@ -417,7 +432,9 @@ export function ClaimsListPage({
               No hay siniestros para los filtros actuales
             </p>
             <p className="mt-1 text-xs text-slate-400">
-              Ajustá la búsqueda o cargá un nuevo siniestro.
+              {canCapture
+                ? "Ajustá la búsqueda o cargá un nuevo siniestro."
+                : "Ajustá la búsqueda o los filtros activos."}
             </p>
           </div>
         ) : (
@@ -558,7 +575,11 @@ export function ClaimsListPage({
                             className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-200 transition-colors hover:bg-sky-500/25"
                           >
                             <FileSearch className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Auditar</span>
+                            <span>
+                              {userRole === "TALLER"
+                                ? "Ver seguimiento"
+                                : "Auditar"}
+                            </span>
                           </button>
 
                           {canCapture ? (

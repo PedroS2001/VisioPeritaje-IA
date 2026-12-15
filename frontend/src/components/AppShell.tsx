@@ -12,7 +12,6 @@ import {
   Car,
   ClipboardCheck,
   FileSearch,
-  Lock,
   LogOut,
   Menu,
   PanelLeftClose,
@@ -27,6 +26,7 @@ import {
   ROLE_LABELS,
   type AppView,
   type AuthenticatedUserResponse,
+  type UserRole,
 } from "../types/domain";
 
 export type ApiConnectionPhase =
@@ -53,8 +53,9 @@ interface AppShellProps {
 interface NavItem {
   id: AppView;
   label: string;
+  tallerLabel?: string;
   icon: typeof Activity;
-  restrictedForTaller?: boolean;
+  allowedRoles: UserRole[];
 }
 
 const SIDEBAR_STORAGE_KEY = "visio_sidebar_expanded";
@@ -64,40 +65,58 @@ const NAV_ITEMS: NavItem[] = [
     id: "claims-inbox",
     label: "Siniestros",
     icon: ClipboardCheck,
+    allowedRoles: ["TALLER", "PERITO_AUDITOR", "GERENTE_ANTIFRAUDE"],
   },
   {
     id: "vehicles-registry",
     label: "Vehículos",
     icon: Car,
+    allowedRoles: ["TALLER", "PERITO_AUDITOR", "GERENTE_ANTIFRAUDE"],
   },
   {
     id: "mobile-capture",
     label: "Nueva auditoría",
+    tallerLabel: "Nuevo siniestro",
     icon: Camera,
+    allowedRoles: ["TALLER", "PERITO_AUDITOR"],
   },
   {
     id: "adjuster-console",
     label: "Consola Perito",
+    tallerLabel: "Seguimiento",
     icon: FileSearch,
+    allowedRoles: ["TALLER", "PERITO_AUDITOR", "GERENTE_ANTIFRAUDE"],
   },
   {
     id: "finops-dashboard",
     label: "FinOps",
     icon: BarChart3,
-    restrictedForTaller: true,
+    allowedRoles: ["PERITO_AUDITOR", "GERENTE_ANTIFRAUDE"],
   },
   {
     id: "admin-catalog",
     label: "Catálogos",
     icon: SlidersHorizontal,
-    restrictedForTaller: true,
+    allowedRoles: ["PERITO_AUDITOR", "GERENTE_ANTIFRAUDE"],
   },
   {
     id: "system-health",
     label: "Sistema",
     icon: Activity,
+    allowedRoles: ["TALLER", "PERITO_AUDITOR", "GERENTE_ANTIFRAUDE"],
   },
 ];
+
+function getRoleHeaderBadgeClasses(role: UserRole): string {
+  switch (role) {
+    case "GERENTE_ANTIFRAUDE":
+      return "bg-rose-500/20 text-rose-200 border border-rose-500/40";
+    case "PERITO_AUDITOR":
+      return "bg-sky-500/15 text-sky-200 border border-sky-500/35";
+    case "TALLER":
+      return "bg-amber-500/20 text-amber-200 border border-amber-500/40";
+  }
+}
 
 function getStatusDot(phase: ApiConnectionPhase): {
   label: string;
@@ -169,7 +188,12 @@ export function AppShell({
 
   const badge = getStatusDot(connectionPhase);
   const isTaller = currentUser?.rol === "TALLER";
-  const activeItem = NAV_ITEMS.find((item) => item.id === activeView);
+  const visibleNavItems = NAV_ITEMS.filter((item) =>
+    currentUser ? item.allowedRoles.includes(currentUser.rol) : true,
+  );
+  const resolveItemLabel = (item: NavItem) =>
+    isTaller && item.tallerLabel ? item.tallerLabel : item.label;
+  const activeItem = visibleNavItems.find((item) => item.id === activeView);
 
   const openMobileDrawer = useCallback(async () => {
     const drawer = mobileDrawerRef.current;
@@ -335,7 +359,7 @@ export function AppShell({
                     /
                   </span>
                   <span className="truncate font-medium text-slate-300">
-                    {activeItem.label}
+                    {resolveItemLabel(activeItem)}
                   </span>
                 </span>
               ) : null}
@@ -383,7 +407,9 @@ export function AppShell({
                 <span className="hidden max-w-[130px] truncate font-medium text-slate-100 sm:inline">
                   {currentUser.nombre_completo}
                 </span>
-                <span className="hidden rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300 md:inline">
+                <span
+                  className={`hidden rounded px-1.5 py-0.5 text-[10px] font-semibold md:inline ${getRoleHeaderBadgeClasses(currentUser.rol)}`}
+                >
                   {ROLE_LABELS[currentUser.rol]}
                 </span>
               </div>
@@ -452,21 +478,21 @@ export function AppShell({
 
             <nav aria-label="Navegación móvil" className="flex-1 p-2">
               <ul className="space-y-1">
-                {NAV_ITEMS.map((item) => {
+                {visibleNavItems.map((item) => {
                   const Icon = item.icon;
                   const isActive = activeView === item.id;
-                  const isLocked = Boolean(item.restrictedForTaller && isTaller);
+                  const itemLabel = resolveItemLabel(item);
                   return (
                     <li key={item.id}>
                       <button
                         type="button"
-                        disabled={!onNavigate || isLocked}
+                        disabled={!onNavigate}
                         aria-current={isActive ? "page" : undefined}
                         onClick={() => handleSelectView(item.id)}
                         className={`flex min-h-10 w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
                           isActive
                             ? "cursor-pointer border-sky-500/40 bg-sky-500/15 font-medium text-sky-200"
-                            : isLocked || !onNavigate
+                            : !onNavigate
                               ? "cursor-not-allowed border-transparent text-slate-500 opacity-65"
                               : "cursor-pointer border-transparent text-slate-200 hover:bg-slate-800/80"
                         }`}
@@ -478,11 +504,9 @@ export function AppShell({
                             }`}
                             aria-hidden="true"
                           />
-                          <span>{item.label}</span>
+                          <span>{itemLabel}</span>
                         </span>
-                        {isLocked ? (
-                          <Lock className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-                        ) : isActive ? (
+                        {isActive ? (
                           <span className="h-2 w-2 rounded-full bg-sky-400" aria-hidden="true" />
                         ) : null}
                       </button>
@@ -543,27 +567,24 @@ export function AppShell({
             </div>
             <nav id="sidebar-nav" aria-label="Navegación principal">
               <ul className="space-y-1">
-                {NAV_ITEMS.map((item) => {
+                {visibleNavItems.map((item) => {
                   const Icon = item.icon;
                   const isActive = activeView === item.id;
-                  const isLocked = Boolean(item.restrictedForTaller && isTaller);
-                  const tooltip = isLocked
-                    ? `${item.label} (Solo Perito / Antifraude)`
-                    : item.label;
+                  const itemLabel = resolveItemLabel(item);
 
                   return (
                     <li key={item.id}>
                       <button
                         type="button"
-                        disabled={!onNavigate || isLocked}
-                        aria-label={item.label}
-                        title={tooltip}
+                        disabled={!onNavigate}
+                        aria-label={itemLabel}
+                        title={itemLabel}
                         aria-current={isActive ? "page" : undefined}
                         onClick={() => handleSelectView(item.id)}
                         className={`relative flex min-h-11 w-full items-center gap-2.5 overflow-hidden rounded-lg border px-[13px] py-2 text-left text-sm transition-colors ${
                           isActive
                             ? "cursor-pointer border-sky-500/40 bg-sky-500/15 font-medium text-sky-200"
-                            : isLocked || !onNavigate
+                            : !onNavigate
                               ? "cursor-not-allowed border-transparent text-slate-500 opacity-60"
                               : "cursor-pointer border-transparent text-slate-300 hover:border-slate-800 hover:bg-slate-800/70 hover:text-white"
                         }`}
@@ -587,17 +608,8 @@ export function AppShell({
                             isSidebarExpanded ? "opacity-100" : "opacity-0"
                           }`}
                         >
-                          {item.label}
+                          {itemLabel}
                         </span>
-
-                        {isLocked ? (
-                          <Lock
-                            aria-hidden="true"
-                            className={`ml-auto h-3.5 w-3.5 shrink-0 text-slate-500 transition-opacity duration-200 ease-in-out ${
-                              isSidebarExpanded ? "opacity-100" : "opacity-0"
-                            }`}
-                          />
-                        ) : null}
                       </button>
                     </li>
                   );
