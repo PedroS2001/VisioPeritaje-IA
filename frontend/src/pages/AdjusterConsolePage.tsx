@@ -529,6 +529,10 @@ export function AdjusterConsolePage({
               clearFraudRequestNonce={clearFraudRequestNonce}
               onSelectPiece={setSelectedPieceCode}
               onSettlementUpdated={handleSettlementUpdated}
+              onBudgetSupplementCreated={() => {
+                setAuditRefreshKey((prev) => prev + 1);
+                void loadDetail(claimDetail.id);
+              }}
             />
           </div>
         </div>

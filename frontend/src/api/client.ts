@@ -15,6 +15,8 @@ import type {
   BaremoRuleResponse,
   BaremoRuleUpdateRequest,
   ClaimAuditLogListResponse,
+  ClaimBudgetCreateRequest,
+  ClaimBudgetResponse,
   ClaimCreateRequest,
   ClaimDetailResponse,
   ClaimListResponse,
@@ -988,4 +990,17 @@ export async function parseBudgetDocument(
     formData,
     { signal },
   );
+}
+
+export async function createClaimBudgetSupplement(
+  claimId: string,
+  payload: ClaimBudgetCreateRequest,
+  signal?: AbortSignal,
+): Promise<ApiFetchResponse<ClaimBudgetResponse>> {
+  return apiFetch<ClaimBudgetResponse>(`/v1/claims/${claimId}/budgets`, {
+    method: "POST",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
 }

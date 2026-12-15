@@ -977,6 +977,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   OEM_PART_UPDATED: "Actualización de repuesto OEM por VIN",
   USER_CREATED: "Alta de usuario",
   USER_UPDATED: "Actualización de usuario",
+  BUDGET_SUPPLEMENT_CREATED: "Ampliación de presupuesto de taller",
 };
 
 /**

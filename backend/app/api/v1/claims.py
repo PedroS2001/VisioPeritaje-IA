@@ -52,6 +52,7 @@ from app.models.settlement import AuditLog
 from app.schemas.claim import (
     ClaimAiAssessmentSummaryResponse,
     ClaimAiDetectionResponse,
+    ClaimBudgetCreateRequest,
     ClaimBudgetItemResponse,
     ClaimBudgetResponse,
     ClaimCreateRequest,
@@ -1023,3 +1024,144 @@ async def analyze_claim_damage(
         },
     )
     return result
+
+
+_BUDGET_SUPPLEMENT_BLOCKED_STATES = frozenset(
+    {
+        SiniestroEstado.LIQUIDADO_OFICIAL.value,
+        SiniestroEstado.RECHAZADO.value,
+        SiniestroEstado.BLOQUEADO_ANTIFRAUDE.value,
+        SiniestroEstado.DESTRUCCION_TOTAL.value,
+    }
+)
+
+
+@router.post(
+    "/{claim_id}/budgets",
+    response_model=ClaimBudgetResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_claim_budget_supplement(
+    request: Request,
+    claim_id: UUID,
+    payload: ClaimBudgetCreateRequest,
+    current_user: User = Depends(require_roles(UserRole.TALLER, UserRole.PERITO_AUDITOR)),
+    db: AsyncSession = Depends(get_tenant_db_session),
+) -> ClaimBudgetResponse:
+    """Registra una ampliación o versión revisada de presupuesto con traza en AuditLog."""
+    siniestro = await _get_authorized_claim(db, claim_id, current_user, load_details=True)
+
+    if siniestro.estado in _BUDGET_SUPPLEMENT_BLOCKED_STATES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "No se pueden cargar ampliaciones sobre un siniestro en estado "
+                f"'{siniestro.estado}'."
+            ),
+        )
+
+    total_presup = sum(
+        (item.subtotal_item_cotizado for item in payload.items),
+        Decimal("0.00"),
+    ).quantize(_QUANT_2, rounding=ROUND_HALF_UP)
+
+    presupuesto = PresupuestoTaller(
+        tenant_id=current_user.tenant_id,
+        siniestro_id=siniestro.id,
+        taller_nombre=payload.taller_nombre,
+        taller_cuit=payload.taller_cuit,
+        numero_presupuesto=payload.numero_presupuesto,
+        moneda=payload.moneda,
+        total_presupuestado=total_presup,
+        observaciones_taller=payload.observaciones_taller,
+    )
+    db.add(presupuesto)
+    await db.flush()
+
+    created_items: list[ItemPresupuestoTaller] = []
+    for item_in in payload.items:
+        orm_item = ItemPresupuestoTaller(
+            tenant_id=current_user.tenant_id,
+            presupuesto_id=presupuesto.id,
+            codigo_pieza=item_in.codigo_pieza.value,
+            descripcion_taller=item_in.descripcion_taller,
+            accion_cotizada=item_in.accion_cotizada.value,
+            horas_chapa_cotizadas=item_in.horas_chapa_cotizadas,
+            panos_pintura_cotizados=item_in.panos_pintura_cotizados,
+            costo_repuesto_cotizado=item_in.costo_repuesto_cotizado,
+            costo_mano_obra_cotizado=item_in.costo_mano_obra_cotizado,
+            subtotal_item_cotizado=item_in.subtotal_item_cotizado,
+        )
+        db.add(orm_item)
+        created_items.append(orm_item)
+
+    await db.flush()
+
+    previous_budget = (
+        max(siniestro.presupuestos, key=lambda p: p.created_at)
+        if siniestro.presupuestos
+        else None
+    )
+    request_id = getattr(request.state, "request_id", None)
+    client_ip = request.client.host if request.client else None
+    db.add(
+        AuditLog(
+            tenant_id=current_user.tenant_id,
+            user_id=current_user.id,
+            siniestro_id=siniestro.id,
+            entidad="presupuestos_taller",
+            entidad_id=str(presupuesto.id),
+            accion="BUDGET_SUPPLEMENT_CREATED",
+            motivo=(
+                payload.observaciones_taller
+                or f"Ampliación de presupuesto {payload.numero_presupuesto}"
+            ),
+            valores_anteriores_json=(
+                {
+                    "presupuesto_id": str(previous_budget.id),
+                    "numero_presupuesto": previous_budget.numero_presupuesto,
+                    "total_presupuestado": str(previous_budget.total_presupuestado),
+                }
+                if previous_budget is not None
+                else None
+            ),
+            valores_nuevos_json={
+                "presupuesto_id": str(presupuesto.id),
+                "numero_presupuesto": presupuesto.numero_presupuesto,
+                "total_presupuestado": str(presupuesto.total_presupuestado),
+                "items_count": len(created_items),
+            },
+            request_id=request_id,
+            ip_origen=client_ip,
+        )
+    )
+
+    await db.commit()
+    await db.refresh(presupuesto)
+    for item_obj in created_items:
+        await db.refresh(item_obj)
+
+    return ClaimBudgetResponse(
+        id=presupuesto.id,
+        taller_nombre=presupuesto.taller_nombre,
+        taller_cuit=presupuesto.taller_cuit,
+        numero_presupuesto=presupuesto.numero_presupuesto,
+        moneda=presupuesto.moneda,
+        total_presupuestado=presupuesto.total_presupuestado,
+        observaciones_taller=presupuesto.observaciones_taller,
+        created_at=presupuesto.created_at,
+        items=[
+            ClaimBudgetItemResponse(
+                id=item.id,
+                codigo_pieza=PieceCode(item.codigo_pieza),
+                descripcion_taller=item.descripcion_taller,
+                accion_cotizada=TechnicalAction(item.accion_cotizada),
+                horas_chapa_cotizadas=item.horas_chapa_cotizadas,
+                panos_pintura_cotizados=item.panos_pintura_cotizados,
+                costo_repuesto_cotizado=item.costo_repuesto_cotizado,
+                costo_mano_obra_cotizado=item.costo_mano_obra_cotizado,
+                subtotal_item_cotizado=item.subtotal_item_cotizado,
+            )
+            for item in created_items
+        ],
+    )

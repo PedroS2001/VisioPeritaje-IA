@@ -341,9 +341,9 @@ VisioPeritaje-IA/
   - **Verificación:** `npm run typecheck && npm run build` verde y rebuild `visio-frontend`.
   - **Commit:** `feat(ui): adaptacion estricta de navegacion y controles por rol RBAC`
 
-- [ ] **6.5 · Ampliaciones de Presupuesto de Taller y Vista de Resolución**
+- [x] **6.5 · Ampliaciones de Presupuesto de Taller y Vista de Resolución**
   - **Entregables:** Endpoint `POST /v1/claims/{claim_id}/budgets` (RBAC `TALLER` propietario y `PERITO_AUDITOR`) para registrar presupuestos revisados o ampliaciones por daños descubiertos al desarmar (ligado a `EXC-06` fosa mecánica), versionado en `PresupuestoTaller`/`ItemPresupuestoTaller`, comparativa multi-versión en `CesviAuditPanel.tsx` y panel claro de estado/motivo de resolución visible para el `TALLER`.
-  - **Verificación:** `pytest` validando alta de ampliación por `TALLER` (403 si es siniestro ajeno), recálculo CESVI actualizado y visualización del dictamen por el taller.
+  - **Verificación:** `tests/test_budget_supplements.py` validando `401/403/409`, aislamiento multi-tenant, alta de ampliación por `TALLER` propietario, `AuditLog` y recálculo CESVI `Decimal` (`155 passed`, `ruff check` y `npm run build` verdes).
   - **Commit:** `feat(claims): ampliaciones de presupuesto de taller y vista de resolucion`
 
 - [x] **6.6 · Extracción OCR / Parseo Estructurado de Presupuestos (PDF / Foto)**

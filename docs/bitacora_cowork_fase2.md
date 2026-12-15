@@ -382,3 +382,14 @@ Registro cronológico de decisiones técnicas, iteraciones con IA y fallos detec
   - `AppShell.tsx` y `App.tsx`: reemplazo de `restrictedForTaller` por lista explícita `allowedRoles` en `NAV_ITEMS` (ocultando `Nueva auditoría` para `GERENTE_ANTIFRAUDE`, y `FinOps` / `Catálogos` para `TALLER`), adaptación de etiquetas (`Seguimiento` y `Nuevo siniestro` para `TALLER`), badges diferenciados por rol en cabecera y redirección automática de vistas restringidas al cambiar de rol/sesión.
   - `ClaimsListPage.tsx`, `VehiclesPage.tsx`, `AdjusterConsolePage.tsx` y `CesviAuditPanel.tsx`: subtítulos y badges por rol, acción `"Ver seguimiento"` para `TALLER`, ocultamiento completo de la botonera de decisión CESVI/ERP para talleres y etiquetas claras de solo lectura según rol.
 - **Verificación:** `cd frontend; npm run typecheck; npm run build` (`tsc --noEmit` + `vite build`, código `0`).
+
+### Iteración #33 · Ampliaciones de Presupuesto de Taller y Vista de Resolución (2026-12-14)
+
+- **Contexto / Sub-tarea:** Sub-tarea `6.5` (`PLAN_FASE_2.md`).
+- **Cambios implementados:**
+  1. **Backend (`POST /v1/claims/{claim_id}/budgets`):** Se añadió en `backend/app/api/v1/claims.py` el endpoint versionado de ampliaciones (`status_code=201`, RBAC `TALLER` propietario y `PERITO_AUDITOR`, `HTTP 403` para siniestros ajenos o `GERENTE_ANTIFRAUDE`, `HTTP 409` en estados cerrados/bloqueados `_BUDGET_SUPPLEMENT_BLOCKED_STATES`), suma determinística en `Decimal` (`ROUND_HALF_UP`) sobre `PresupuestoTaller` / `ItemPresupuestoTaller`, y registro inmutable `AuditLog(accion="BUDGET_SUPPLEMENT_CREATED")`, conservando la selección de la versión más reciente en `settlement_engine.py`.
+  2. **Frontend (`AdjusterConsolePage.tsx` + `CesviAuditPanel.tsx`):** Se agregó `createClaimBudgetSupplement` en `frontend/src/api/client.ts` y `BUDGET_SUPPLEMENT_CREATED` en `frontend/src/types/domain.ts`, comparativa multi-versión (`vN` vs `v1` y delta + badge `EXC-06`), modal `<dialog>` nativo (`"Cargar ampliación"`) y panel claro de estado y motivo de resolución oficial visible para el rol `TALLER`.
+- **Verificación integral:**
+  - Frontend: `cd frontend; npm run typecheck; npm run build` (`tsc --noEmit` + `vite build`, código `0`).
+  - Docker & Healthcheck: `docker compose up -d --build backend frontend` y `GET http://localhost:8000/v1/health` → `200 OK` (`postgres: true`, `postgres_pgvector: true`, `redis: true`).
+  - Backend Lint & Tests: `docker compose exec -T backend ruff check app tests alembic` (`All checks passed!`) y suite completa `docker compose exec -T backend python -m pytest -v` (`155 passed in 33.20s`, incluyendo `tests/test_budget_supplements.py` y `test_seed.py`).

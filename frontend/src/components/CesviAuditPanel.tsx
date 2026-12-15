@@ -9,8 +9,11 @@ import {
   FileCheck,
   Flame,
   Lock,
+  Plus,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
+  Wrench,
   X,
   XCircle,
 } from "lucide-react";
@@ -20,18 +23,21 @@ import {
   ApiClientError,
   calculateClaimSettlement,
   clearClaimFraudBlock,
+  createClaimBudgetSupplement,
   signOffClaimSettlement,
 } from "../api/client";
 import { getDetectionBoxPalette } from "./DamageCanvas";
 import { ErrorAlert } from "./ErrorAlert";
 import {
   ACTION_LABELS,
+  CLAIM_STATUS_LABELS,
   formatArs,
   formatDateTimeAr,
   LIQUIDATION_STATUS_LABELS,
   parseDecimalDisplay,
   PIECE_LABELS,
   SEVERITY_LABELS,
+  type BudgetItemCreateRequest,
   type ClaimDetailResponse,
   type ItemAuditStatus,
   type PieceCode,
@@ -39,6 +45,7 @@ import {
   type SettlementAuditLineItem,
   type SettlementResponse,
   type SignOffDecision,
+  type TechnicalAction,
   type UserRole,
 } from "../types/domain";
 
@@ -50,6 +57,7 @@ interface CesviAuditPanelProps {
   clearFraudRequestNonce?: number;
   onSelectPiece: (pieceCode: PieceCode | null) => void;
   onSettlementUpdated: (settlement: SettlementResponse) => void;
+  onBudgetSupplementCreated?: () => void;
 }
 
 interface DisplayAuditLine {
@@ -215,6 +223,7 @@ export function CesviAuditPanel({
   clearFraudRequestNonce = 0,
   onSelectPiece,
   onSettlementUpdated,
+  onBudgetSupplementCreated,
 }: CesviAuditPanelProps) {
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<ApiClientError | null>(null);
@@ -245,9 +254,17 @@ export function CesviAuditPanel({
     string | null
   >(null);
 
+  const [supplementModalOpen, setSupplementModalOpen] = useState(false);
+  const [supTallerNombre, setSupTallerNombre] = useState("");
+  const [supNumero, setSupNumero] = useState("");
+  const [supObservaciones, setSupObservaciones] = useState("");
+  const [supItems, setSupItems] = useState<BudgetItemCreateRequest[]>([]);
+  const [supLocalError, setSupLocalError] = useState<string | null>(null);
+
   const adjustDialogRef = useRef<HTMLDialogElement | null>(null);
   const signOffDialogRef = useRef<HTMLDialogElement | null>(null);
   const clearFraudDialogRef = useRef<HTMLDialogElement | null>(null);
+  const supplementDialogRef = useRef<HTMLDialogElement | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -293,6 +310,18 @@ export function CesviAuditPanel({
   }, [clearFraudModalOpen]);
 
   useEffect(() => {
+    const dialog = supplementDialogRef.current;
+    if (!dialog) {
+      return;
+    }
+    if (supplementModalOpen && !dialog.open) {
+      dialog.showModal();
+    } else if (!supplementModalOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [supplementModalOpen]);
+
+  useEffect(() => {
     if (clearFraudRequestNonce > 0) {
       setClearFraudMotivo("");
       setClearFraudLocalError(null);
@@ -336,6 +365,107 @@ export function CesviAuditPanel({
     isBlockedByFraud &&
     !isFinalized &&
     !isBusy;
+
+  const canAddSupplement =
+    (userRole === "TALLER" || userRole === "PERITO_AUDITOR") &&
+    !isFinalized &&
+    !isBlockedByFraud &&
+    claim.estado !== "DESTRUCCION_TOTAL" &&
+    !isBusy;
+
+  const openSupplementModal = () => {
+    const baseBudget = claim.presupuestos[0];
+    setSupTallerNombre(
+      baseBudget?.taller_nombre ?? "Taller Homologado Central",
+    );
+    setSupNumero(
+      `${baseBudget?.numero_presupuesto ?? "PRE-2026"}-AMP${claim.presupuestos.length + 1}`,
+    );
+    setSupObservaciones(
+      claim.flag_requiere_fosa_mecanica
+        ? "Ampliación por hallazgo oculto al desarmar en fosa mecánica (EXC-06)."
+        : "",
+    );
+    setSupItems(
+      baseBudget && baseBudget.items.length > 0
+        ? baseBudget.items.map((item) => ({
+            codigo_pieza: item.codigo_pieza,
+            descripcion_taller: item.descripcion_taller,
+            accion_cotizada: item.accion_cotizada,
+            horas_chapa_cotizadas: item.horas_chapa_cotizadas,
+            panos_pintura_cotizados: item.panos_pintura_cotizados,
+            costo_repuesto_cotizado: item.costo_repuesto_cotizado,
+            costo_mano_obra_cotizado: item.costo_mano_obra_cotizado,
+            subtotal_item_cotizado: item.subtotal_item_cotizado,
+          }))
+        : [
+            {
+              codigo_pieza: "PIEZA_PARAGOLPES_DEL",
+              descripcion_taller: "Ampliación de reparación al desarmar",
+              accion_cotizada: "REPARAR_Y_PINTAR",
+              horas_chapa_cotizadas: "2.00",
+              panos_pintura_cotizados: "1.00",
+              costo_repuesto_cotizado: "0.00",
+              costo_mano_obra_cotizado: "180000.00",
+              subtotal_item_cotizado: "180000.00",
+            },
+          ],
+    );
+    setSupLocalError(null);
+    setSupplementModalOpen(true);
+  };
+
+  const handleSubmitSupplement = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!supTallerNombre.trim() || !supNumero.trim() || supItems.length === 0) {
+      setSupLocalError(
+        "Completá taller, número de ampliación y al menos un ítem válido.",
+      );
+      return;
+    }
+
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+
+    setIsBusy(true);
+    setSupLocalError(null);
+    setError(null);
+
+    try {
+      const res = await createClaimBudgetSupplement(
+        claim.id,
+        {
+          taller_nombre: supTallerNombre.trim(),
+          numero_presupuesto: supNumero.trim(),
+          moneda: "ARS",
+          observaciones_taller: supObservaciones.trim() || null,
+          items: supItems,
+        },
+        controller.signal,
+      );
+      if (controllerRef.current === controller) {
+        setSupplementModalOpen(false);
+        setStatusFeedback(
+          `Ampliación ${res.data.numero_presupuesto} registrada (${formatArs(res.data.total_presupuestado, { decimals: 0 })}).`,
+        );
+        onBudgetSupplementCreated?.();
+      }
+    } catch (err) {
+      if (controllerRef.current === controller) {
+        setSupLocalError(
+          err instanceof ApiClientError
+            ? err.message
+            : "No se pudo registrar la ampliación del presupuesto.",
+        );
+      }
+    } finally {
+      if (controllerRef.current === controller) {
+        setIsBusy(false);
+        controllerRef.current = null;
+      }
+    }
+  };
 
   const handleSubmitClearFraud = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -593,7 +723,22 @@ export function CesviAuditPanel({
           Auditoría CESVI
         </h2>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {(userRole === "TALLER" || userRole === "PERITO_AUDITOR") &&
+          !isFinalized &&
+          !isBlockedByFraud &&
+          claim.estado !== "DESTRUCCION_TOTAL" ? (
+            <button
+              type="button"
+              disabled={!canAddSupplement}
+              onClick={openSupplementModal}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-medium text-amber-200 transition-colors hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Cargar ampliación</span>
+            </button>
+          ) : null}
+
           {isPeritoOrFraude ? (
             <button
               type="button"
@@ -633,6 +778,112 @@ export function CesviAuditPanel({
             aria-hidden="true"
           />
           <span>{statusFeedback}</span>
+        </div>
+      ) : null}
+
+      {userRole === "TALLER" ? (
+        <div
+          aria-label="Resolución del expediente para taller"
+          className={`rounded-xl border p-3.5 text-xs space-y-1.5 ${
+            liqStatus === "APROBADA_OFICIAL"
+              ? "border-emerald-500/45 bg-emerald-950/25 text-emerald-100"
+              : liqStatus === "RECHAZADA" || isBlockedByFraud
+                ? "border-rose-500/45 bg-rose-950/25 text-rose-100"
+                : liq?.es_destruccion_total
+                  ? "border-orange-500/45 bg-orange-950/25 text-orange-100"
+                  : "border-sky-500/35 bg-sky-950/20 text-sky-100"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold">
+              Estado de resolución:{" "}
+              {liqStatus
+                ? LIQUIDATION_STATUS_LABELS[liqStatus]
+                : CLAIM_STATUS_LABELS[claim.estado]}
+            </span>
+            {liq?.aprobado_en ? (
+              <span className="font-mono text-[11px] opacity-85">
+                Cerrado el {formatDateTimeAr(liq.aprobado_en)}
+              </span>
+            ) : null}
+          </div>
+          <p className="text-[11px] opacity-90">
+            {liqStatus === "APROBADA_OFICIAL" && liq
+              ? `Liquidación aprobada por la aseguradora. Neto autorizado según baremo CESVI: ${formatArs(liq.monto_a_indemnizar_neto)} (franquicia aplicada: ${formatArs(liq.monto_franquicia_aplicada)}).`
+              : liqStatus === "RECHAZADA"
+                ? "El presupuesto fue rechazado por el Perito Auditor. Consultá las observaciones y podés comunicarte con la compañía."
+                : isBlockedByFraud
+                  ? "Expediente detenido temporalmente por revisión de Gerencia Antifraude (EXC-03)."
+                  : liq?.es_destruccion_total
+                    ? "Daño superior al 80% de la suma asegurada: el caso tramita como Destrucción Total."
+                    : "El expediente continúa en auditoría técnica. Si descubrís daños ocultos al desarmar podés cargar una ampliación de presupuesto."}
+          </p>
+        </div>
+      ) : null}
+
+      {claim.presupuestos.length > 0 ? (
+        <div className="rounded-xl border border-slate-800 bg-[#0b1120] p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+              {claim.presupuestos.length > 1
+                ? `Comparativa de versiones de presupuesto (${claim.presupuestos.length})`
+                : "Presupuesto vigente recibido"}
+            </span>
+            {claim.flag_requiere_fosa_mecanica ? (
+              <span className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                <Wrench className="h-3 w-3" aria-hidden="true" />
+                <span>EXC-06 · Fosa mecánica / desarme</span>
+              </span>
+            ) : null}
+          </div>
+          <ul className="divide-y divide-slate-800/80 text-xs">
+            {claim.presupuestos.map((presup, idx) => {
+              const versionNum = claim.presupuestos.length - idx;
+              const initialBudget =
+                claim.presupuestos[claim.presupuestos.length - 1];
+              const delta =
+                parseDecimalDisplay(presup.total_presupuestado, 0) -
+                parseDecimalDisplay(initialBudget.total_presupuestado, 0);
+              return (
+                <li
+                  key={presup.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-1.5"
+                >
+                  <div className="min-w-0">
+                    <span className="font-mono font-semibold text-sky-300">
+                      v{versionNum} · {presup.numero_presupuesto}
+                    </span>{" "}
+                    {idx === 0 ? (
+                      <span className="ml-1 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                        Vigente
+                      </span>
+                    ) : null}
+                    <p className="truncate text-[11px] text-slate-400">
+                      {presup.taller_nombre} · {presup.items.length} ítem(s)
+                      {presup.observaciones_taller
+                        ? ` · ${presup.observaciones_taller}`
+                        : ""}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right font-mono tabular-nums">
+                    <span className="font-semibold text-slate-100">
+                      {formatArs(presup.total_presupuestado, { decimals: 0 })}
+                    </span>
+                    {claim.presupuestos.length > 1 && idx < claim.presupuestos.length - 1 ? (
+                      <p
+                        className={`text-[10px] ${
+                          delta >= 0 ? "text-amber-300" : "text-emerald-300"
+                        }`}
+                      >
+                        {delta >= 0 ? "+" : ""}
+                        {formatArs(String(delta), { decimals: 0 })} vs v1
+                      </p>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         </div>
       ) : null}
 
@@ -1359,6 +1610,243 @@ export function CesviAuditPanel({
               className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
             >
               {isBusy ? "Procesando…" : "Confirmar y desbloquear"}
+            </button>
+          </div>
+        </form>
+      </dialog>
+
+      {/* Modal Nativo <dialog>: Ampliación de Presupuesto (6.5) */}
+      <dialog
+        ref={supplementDialogRef}
+        aria-labelledby="supplement-dialog-title"
+        onClose={(e) => {
+          e.currentTarget.returnValue = "";
+          setSupplementModalOpen(false);
+        }}
+      >
+        <form onSubmit={handleSubmitSupplement} className="p-5 space-y-4">
+          <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+            <div>
+              <h1
+                id="supplement-dialog-title"
+                className="text-base font-semibold text-white"
+              >
+                Cargar ampliación de presupuesto
+              </h1>
+              <p className="mt-0.5 text-xs text-slate-400">
+                Registrá una nueva versión para recálculo CESVI por daños
+                adicionales al desarmar (EXC-06).
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Cerrar diálogo de ampliación"
+              onClick={() => setSupplementModalOpen(false)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          {supLocalError ? (
+            <p
+              role="alert"
+              className="rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-2 text-xs text-rose-200"
+            >
+              {supLocalError}
+            </p>
+          ) : null}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="sup-taller"
+                className="mb-1 block text-xs font-medium text-slate-300"
+              >
+                Nombre del taller
+              </label>
+              <input
+                id="sup-taller"
+                type="text"
+                required
+                value={supTallerNombre}
+                onChange={(e) => setSupTallerNombre(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-3 py-2 text-xs text-white"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="sup-numero"
+                className="mb-1 block text-xs font-medium text-slate-300"
+              >
+                N° Presupuesto ampliación
+              </label>
+              <input
+                id="sup-numero"
+                type="text"
+                required
+                value={supNumero}
+                onChange={(e) => setSupNumero(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-3 py-2 font-mono text-xs text-white"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="sup-obs"
+              className="mb-1 block text-xs font-medium text-slate-300"
+            >
+              Motivo / hallazgo técnico al desarmar
+            </label>
+            <input
+              id="sup-obs"
+              type="text"
+              maxLength={2000}
+              value={supObservaciones}
+              onChange={(e) => setSupObservaciones(e.target.value)}
+              placeholder="Ej. Daño oculto en soporte interior detectado en fosa"
+              className="w-full rounded-lg border border-slate-700 bg-[#0b1120] px-3 py-2 text-xs text-white"
+            />
+          </div>
+
+          <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+            {supItems.map((item, idx) => (
+              <div
+                key={`${item.codigo_pieza}-${idx}`}
+                className="grid grid-cols-1 gap-2 rounded-lg border border-slate-800 bg-[#0b1120] p-2.5 sm:grid-cols-12"
+              >
+                <div className="sm:col-span-5">
+                  <select
+                    aria-label="Pieza"
+                    value={item.codigo_pieza}
+                    onChange={(e) =>
+                      setSupItems((prev) =>
+                        prev.map((row, i) =>
+                          i === idx
+                            ? {
+                                ...row,
+                                codigo_pieza: e.target.value as PieceCode,
+                              }
+                            : row,
+                        ),
+                      )
+                    }
+                    className="w-full rounded border border-slate-700 bg-[#111827] px-2 py-1.5 text-xs text-white"
+                  >
+                    {(Object.keys(PIECE_LABELS) as PieceCode[]).map((p) => (
+                      <option key={p} value={p}>
+                        {PIECE_LABELS[p]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-4">
+                  <select
+                    aria-label="Acción cotizada"
+                    value={item.accion_cotizada}
+                    onChange={(e) =>
+                      setSupItems((prev) =>
+                        prev.map((row, i) =>
+                          i === idx
+                            ? {
+                                ...row,
+                                accion_cotizada: e.target
+                                  .value as TechnicalAction,
+                              }
+                            : row,
+                        ),
+                      )
+                    }
+                    className="w-full rounded border border-slate-700 bg-[#111827] px-2 py-1.5 text-xs text-white"
+                  >
+                    {(
+                      [
+                        "REPARAR_Y_PINTAR",
+                        "REEMPLAZAR",
+                        "PULIR_Y_ABRILLANTAR",
+                      ] as TechnicalAction[]
+                    ).map((act) => (
+                      <option key={act} value={act}>
+                        {ACTION_LABELS[act]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-center gap-1 sm:col-span-3">
+                  <input
+                    aria-label="Subtotal ARS"
+                    type="text"
+                    inputMode="decimal"
+                    value={item.subtotal_item_cotizado}
+                    onChange={(e) =>
+                      setSupItems((prev) =>
+                        prev.map((row, i) =>
+                          i === idx
+                            ? {
+                                ...row,
+                                costo_mano_obra_cotizado: e.target.value,
+                                subtotal_item_cotizado: e.target.value,
+                              }
+                            : row,
+                        ),
+                      )
+                    }
+                    className="w-full rounded border border-slate-700 bg-[#111827] px-2 py-1.5 font-mono text-xs text-white"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Quitar ítem"
+                    disabled={supItems.length <= 1}
+                    onClick={() =>
+                      setSupItems((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-slate-700 text-slate-400 hover:text-rose-300 disabled:opacity-40"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              setSupItems((prev) => [
+                ...prev,
+                {
+                  codigo_pieza: "PIEZA_CAPOT",
+                  descripcion_taller: "Ítem adicional de ampliación",
+                  accion_cotizada: "REPARAR_Y_PINTAR",
+                  horas_chapa_cotizadas: "2.00",
+                  panos_pintura_cotizados: "1.00",
+                  costo_repuesto_cotizado: "0.00",
+                  costo_mano_obra_cotizado: "150000.00",
+                  subtotal_item_cotizado: "150000.00",
+                },
+              ])
+            }
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0b1120] px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-slate-800"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Agregar ítem</span>
+          </button>
+
+          <div className="flex justify-end gap-2 border-t border-slate-800 pt-3">
+            <button
+              type="button"
+              onClick={() => setSupplementModalOpen(false)}
+              className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={isBusy}
+              className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+            >
+              {isBusy ? "Guardando…" : "Registrar ampliación"}
             </button>
           </div>
         </form>
