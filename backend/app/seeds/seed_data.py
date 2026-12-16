@@ -1427,18 +1427,38 @@ async def seed_demo_data(
         await session.flush()
 
         users_count = int(
-            (await session.execute(select(func.count()).select_from(User))).scalar_one()
+            (
+                await session.execute(
+                    select(func.count()).select_from(User).where(User.tenant_id == DEMO_TENANT_ID)
+                )
+            ).scalar_one()
         )
         baremo_count = int(
-            (await session.execute(select(func.count()).select_from(BaremoCesvi))).scalar_one()
+            (
+                await session.execute(
+                    select(func.count())
+                    .select_from(BaremoCesvi)
+                    .where(BaremoCesvi.tenant_id == DEMO_TENANT_ID)
+                )
+            ).scalar_one()
         )
         vin_count = int(
             (
-                await session.execute(select(func.count()).select_from(CatalogoRepuestosVin))
+                await session.execute(
+                    select(func.count())
+                    .select_from(CatalogoRepuestosVin)
+                    .where(CatalogoRepuestosVin.tenant_id == DEMO_TENANT_ID)
+                )
             ).scalar_one()
         )
         claims_count = int(
-            (await session.execute(select(func.count()).select_from(Siniestro))).scalar_one()
+            (
+                await session.execute(
+                    select(func.count())
+                    .select_from(Siniestro)
+                    .where(Siniestro.tenant_id == DEMO_TENANT_ID)
+                )
+            ).scalar_one()
         )
 
     return {

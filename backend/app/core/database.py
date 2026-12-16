@@ -64,11 +64,13 @@ class TenantScopedMixin:
 def create_db_engine(settings: Settings | None = None) -> AsyncEngine:
     """Crea el engine asíncrono de SQLAlchemy 2 sobre asyncpg."""
     cfg = settings or get_settings()
+    db_url, connect_args = cfg.async_database_url_and_connect_args()
     return create_async_engine(
-        cfg.async_database_url,
+        db_url,
+        connect_args=connect_args,
         pool_pre_ping=True,
-        pool_size=10,
-        max_overflow=20,
+        pool_size=cfg.database_pool_size,
+        max_overflow=cfg.database_max_overflow,
     )
 
 

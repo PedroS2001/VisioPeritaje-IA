@@ -1,8 +1,11 @@
 """Configuración 12-Factor basada en Pydantic Settings."""
 
 import json
+import ssl
 from decimal import Decimal
 from functools import lru_cache
+from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -52,6 +55,10 @@ class Settings(BaseSettings):
 
     # --- PostgreSQL 16 + pgvector ---
     database_url: str = "postgresql+asyncpg://visio:visio_dev_password@localhost:5432/visioperitaje"
+    database_ssl_mode: str = ""
+    database_statement_cache_size: int | None = None
+    database_pool_size: int = Field(default=5, ge=1, le=50)
+    database_max_overflow: int = Field(default=10, ge=0, le=100)
 
     # --- Redis 7 ---
     redis_url: str = "redis://localhost:6379/0"
@@ -64,6 +71,7 @@ class Settings(BaseSettings):
     s3_secret_key: str = "visioadmin123"
     s3_bucket_raw: str = "evidence-raw"
     s3_bucket_webp: str = "evidence-webp"
+    s3_auto_create_buckets: bool = True
     local_storage_path: str = "./storage_local"
 
     # --- Pipeline Forense CPU & Antifraude pgvector ---
@@ -97,7 +105,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_secrets(self) -> "Settings":
-        """Exige secreto JWT robusto cuando APP_ENV=production."""
+        """Exige secreto JWT robusto y CORS explícito cuando APP_ENV=production."""
         if self.app_env.strip().lower() == "production":
             secret = self.jwt_secret_key.strip()
             lowered = secret.lower()
@@ -108,6 +116,10 @@ class Settings(BaseSettings):
             ):
                 raise ValueError(
                     "JWT_SECRET_KEY debe tener al menos 32 caracteres seguros en produccion."
+                )
+            if "*" in self.cors_origins_list:
+                raise ValueError(
+                    "CORS_ORIGINS no puede incluir '*' en produccion con credenciales habilitadas."
                 )
         return self
 
@@ -126,15 +138,66 @@ class Settings(BaseSettings):
                 pass
         return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
+    def async_database_url_and_connect_args(self) -> tuple[str, dict[str, Any]]:
+        """Normaliza URL asyncpg y extrae parámetros SSL/PgBouncer para cloud Postgres."""
+        url = self.database_url.strip()
+        if url.startswith("postgres://"):
+            url = "postgresql+asyncpg://" + url[len("postgres://") :]
+        elif url.startswith("postgresql://"):
+            url = "postgresql+asyncpg://" + url[len("postgresql://") :]
+
+        parsed = urlsplit(url)
+        extracted_sslmode = ""
+        extracted_pgbouncer = ""
+        kept_params: list[tuple[str, str]] = []
+        for key, value in parse_qsl(parsed.query, keep_blank_values=True):
+            lowered_key = key.strip().lower()
+            if lowered_key == "sslmode":
+                extracted_sslmode = value.strip().lower()
+                continue
+            if lowered_key == "channel_binding":
+                continue
+            if lowered_key == "pgbouncer":
+                extracted_pgbouncer = value.strip().lower()
+                continue
+            kept_params.append((key, value))
+
+        clean_url = urlunsplit(
+            (
+                parsed.scheme,
+                parsed.netloc,
+                parsed.path,
+                urlencode(kept_params, doseq=True),
+                parsed.fragment,
+            )
+        )
+
+        connect_args: dict[str, Any] = {}
+        effective_ssl = (self.database_ssl_mode or extracted_sslmode or "").strip().lower()
+        if effective_ssl in {"require", "prefer", "verify-ca"}:
+            connect_args["ssl"] = "require"
+        elif effective_ssl == "verify-full":
+            connect_args["ssl"] = ssl.create_default_context()
+        elif effective_ssl == "disable":
+            connect_args["ssl"] = False
+
+        hostname = (parsed.hostname or "").lower()
+        if self.database_statement_cache_size is not None:
+            connect_args["statement_cache_size"] = self.database_statement_cache_size
+        elif (
+            extracted_pgbouncer == "true"
+            or parsed.port == 6543
+            or "pooler" in hostname
+        ):
+            connect_args["statement_cache_size"] = 0
+
+        return clean_url, connect_args
+
     @property
     def async_database_url(self) -> str:
         """Normaliza esquemas postgres:// y postgresql:// hacia postgresql+asyncpg://."""
-        url = self.database_url.strip()
-        if url.startswith("postgres://"):
-            return "postgresql+asyncpg://" + url[len("postgres://") :]
-        if url.startswith("postgresql://"):
-            return "postgresql+asyncpg://" + url[len("postgresql://") :]
-        return url
+        clean_url, _ = self.async_database_url_and_connect_args()
+        return clean_url
 
 
 @lru_cache

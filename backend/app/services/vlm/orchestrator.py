@@ -712,7 +712,7 @@ class VLMOrchestrator:
         )
         if not valid_photos:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="El siniestro no posee fotografías validadas por la barrera forense CPU.",
             )
 

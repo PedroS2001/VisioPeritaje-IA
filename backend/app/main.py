@@ -151,6 +151,24 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         redis_client=redis_client,
     )
 
+    if settings.app_env.strip().lower() == "production":
+        if settings.debug:
+            logger.warning(
+                "APP_ENV=production con DEBUG=true; desactivar DEBUG en despliegues reales.",
+                extra={"event": "production_config_warning"},
+            )
+        if settings.storage_backend.strip().lower() in {"local", "filesystem"}:
+            logger.warning(
+                "APP_ENV=production con STORAGE_BACKEND=%s; el disco efímero perderá evidencia.",
+                settings.storage_backend,
+                extra={"event": "production_config_warning"},
+            )
+        if not settings.rate_limit_trust_proxy_headers:
+            logger.warning(
+                "APP_ENV=production con RATE_LIMIT_TRUST_PROXY_HEADERS=false detrás de proxy.",
+                extra={"event": "production_config_warning"},
+            )
+
     logger.info(
         "Backend VisioPeritaje IA inicializado",
         extra={"event": "app_startup"},
@@ -369,7 +387,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             for err in exc.errors()
         ]
         return _build_error_response(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             code="VALIDATION_ERROR",
             message="Los datos enviados no cumplen con el esquema requerido.",
             request_id=req_id,

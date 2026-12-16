@@ -155,12 +155,12 @@ def _parse_onboarding_angles(raw_angles: list[str] | None, file_count: int) -> l
                 parsed = json.loads(stripped)
             except json.JSONDecodeError as exc:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Formato inválido en el campo 'angulos'.",
                 ) from exc
             if not isinstance(parsed, list):
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="El campo 'angulos' debe ser una lista de valores válidos.",
                 )
             for item in parsed:
@@ -179,7 +179,7 @@ def _parse_onboarding_angles(raw_angles: list[str] | None, file_count: int) -> l
 
     if len(tokens) != file_count:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
                 f"La cantidad de ángulos ({len(tokens)}) debe coincidir con "
                 f"la cantidad de archivos ({file_count})."
@@ -193,7 +193,7 @@ def _parse_onboarding_angles(raw_angles: list[str] | None, file_count: int) -> l
             resolved.append(AnguloFoto(token.upper()))
         except ValueError as exc:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Ángulo de fotografía inválido: '{token}'. Permitidos: {valid_values}.",
             ) from exc
     return resolved
@@ -211,12 +211,12 @@ def _parse_preexisting_pieces(raw_pieces: str | None) -> list[dict[str, str]]:
             parsed = json.loads(stripped)
         except json.JSONDecodeError as exc:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Formato inválido en 'danos_preexistentes_piezas'.",
             ) from exc
         if not isinstance(parsed, list):
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="'danos_preexistentes_piezas' debe ser una lista de códigos de pieza.",
             )
         raw_tokens = [str(item).strip() for item in parsed if str(item).strip()]
@@ -231,7 +231,7 @@ def _parse_preexisting_pieces(raw_pieces: str | None) -> list[dict[str, str]]:
             code = PieceCode(token.upper())
         except ValueError as exc:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=(
                     f"Código de pieza preexistente inválido: '{token}'. "
                     f"Permitidos: {valid_values}."
@@ -404,7 +404,7 @@ async def create_vehicle(
     vigencia_hasta = payload.poliza.vigencia_hasta or (vigencia_desde + timedelta(days=365))
     if vigencia_hasta <= vigencia_desde:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="'vigencia_hasta' debe ser posterior a 'vigencia_desde'.",
         )
 
@@ -571,12 +571,12 @@ async def upload_vehicle_onboarding_photos(
 
     if not files:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Debe adjuntar al menos una fotografía de inspección previa.",
         )
     if len(files) > _MAX_ONBOARDING_FILES_PER_REQUEST:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
                 f"Máximo {_MAX_ONBOARDING_FILES_PER_REQUEST} fotografías por envío "
                 "de inspección previa."
@@ -619,7 +619,7 @@ async def upload_vehicle_onboarding_photos(
             ) from exc
         except ForensicsError as exc:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=str(exc),
             ) from exc
 

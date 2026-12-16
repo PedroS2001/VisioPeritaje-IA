@@ -17,7 +17,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import text
 
 from app.core.config import Settings, get_settings
-from app.core.database import create_db_engine, create_session_factory
+from app.core.database import create_db_engine, create_session_factory, set_tenant_context
 from app.core.logging import JsonFormatter, mask_pii, mask_pii_value, request_id_ctx
 from app.core.rate_limit import (
     RedisRateLimiter,
@@ -62,18 +62,25 @@ async def _cleanup_redis_prefix(redis_client: Redis | None, prefix: str) -> None
 async def _cleanup_tenant(session_factory: object, tenant_id: object) -> None:
     """Limpia en orden seguro todas las filas del tenant efímero creado en pruebas."""
     async with session_factory() as session, session.begin():
-        await session.execute(
-            text("DELETE FROM siniestros WHERE tenant_id = :tid"), {"tid": tenant_id}
-        )
-        await session.execute(
-            text("DELETE FROM vehiculos WHERE tenant_id = :tid"), {"tid": tenant_id}
-        )
-        await session.execute(
-            text("DELETE FROM polizas WHERE tenant_id = :tid"), {"tid": tenant_id}
-        )
-        await session.execute(
-            text("DELETE FROM users WHERE tenant_id = :tid"), {"tid": tenant_id}
-        )
+        await set_tenant_context(session, tenant_id)
+        for table in (
+            "audit_logs",
+            "liquidaciones_oficiales",
+            "detecciones_pieza_ia",
+            "dictamenes_periciales_ia",
+            "items_presupuesto_taller",
+            "presupuestos_taller",
+            "fotos_siniestro",
+            "siniestros",
+            "fotos_inspeccion_previa",
+            "vehiculos",
+            "polizas",
+            "users",
+        ):
+            await session.execute(
+                text(f"DELETE FROM {table} WHERE tenant_id = :tid"),
+                {"tid": tenant_id},
+            )
         await session.execute(
             text("DELETE FROM tenants WHERE id = :tid"), {"tid": tenant_id}
         )

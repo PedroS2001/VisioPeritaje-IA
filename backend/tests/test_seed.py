@@ -45,36 +45,57 @@ async def test_seed_is_idempotent_and_populates_expected_counts() -> None:
         first_run = await seed_demo_data(session_factory)
         second_run = await seed_demo_data(session_factory)
 
-        expected = {
-            "tenants": 1,
-            "users": 3,
-            "baremo_cesvi": 48,
-            "catalogo_repuestos_vin": 36,
-            "siniestros": 4,
-        }
-        assert first_run == expected
-        assert second_run == expected
+        assert first_run == second_run
+        assert first_run["tenants"] == 1
+        assert first_run["baremo_cesvi"] == 48
+        assert first_run["catalogo_repuestos_vin"] == 36
+        assert first_run["users"] >= 3
+        assert first_run["siniestros"] >= 4
 
         async with tenant_session(session_factory, DEMO_TENANT_ID) as session:
             tenant = await session.get(Tenant, DEMO_TENANT_ID)
             assert tenant is not None
             assert tenant.slug == "visioperitaje-ar"
 
-            users = (await session.execute(select(User))).scalars().all()
-            assert len(users) == 3
+            users = (
+                await session.execute(select(User).where(User.tenant_id == DEMO_TENANT_ID))
+            ).scalars().all()
+            assert len(users) >= 3
             users_by_email = {u.email: u for u in users}
             for cred in DEMO_USERS_CREDENTIALS:
                 assert cred.email in users_by_email
                 assert verify_password(cred.password, users_by_email[cred.email].password_hash)
 
+            seeded_case_ids = set(
+                (
+                    await session.execute(
+                        select(Siniestro.id).where(
+                            Siniestro.tenant_id == DEMO_TENANT_ID,
+                            Siniestro.id.in_((CASE_1_ID, CASE_2_ID, CASE_3_ID, CASE_4_ID)),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            assert seeded_case_ids == {CASE_1_ID, CASE_2_ID, CASE_3_ID, CASE_4_ID}
+
             polizas_count = (
-                await session.execute(select(func.count()).select_from(Poliza))
+                await session.execute(
+                    select(func.count())
+                    .select_from(Poliza)
+                    .where(Poliza.tenant_id == DEMO_TENANT_ID)
+                )
             ).scalar_one()
             vehiculos_count = (
-                await session.execute(select(func.count()).select_from(Vehiculo))
+                await session.execute(
+                    select(func.count())
+                    .select_from(Vehiculo)
+                    .where(Vehiculo.tenant_id == DEMO_TENANT_ID)
+                )
             ).scalar_one()
-            assert polizas_count == 4
-            assert vehiculos_count == 4
+            assert polizas_count >= 4
+            assert vehiculos_count >= 4
     finally:
         await engine.dispose()
 

@@ -373,7 +373,7 @@ async def export_settlement_pdf(
     poliza = vehiculo.poliza if vehiculo is not None else None
     if vehiculo is None or poliza is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Falta vehículo o póliza asociada al siniestro para emitir el PDF.",
         )
 

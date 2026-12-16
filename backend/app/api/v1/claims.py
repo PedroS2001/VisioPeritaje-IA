@@ -130,12 +130,12 @@ def _parse_angles(raw_angles: list[str] | None, file_count: int) -> list[AnguloF
                 parsed = json.loads(stripped)
             except json.JSONDecodeError as exc:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Formato inválido en el campo 'angulos'.",
                 ) from exc
             if not isinstance(parsed, list):
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="El campo 'angulos' debe ser una lista de valores válidos.",
                 )
             for item in parsed:
@@ -154,7 +154,7 @@ def _parse_angles(raw_angles: list[str] | None, file_count: int) -> list[AnguloF
 
     if len(tokens) != file_count:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
                 f"La cantidad de ángulos ({len(tokens)}) debe coincidir con "
                 f"la cantidad de archivos ({file_count})."
@@ -168,7 +168,7 @@ def _parse_angles(raw_angles: list[str] | None, file_count: int) -> list[AnguloF
             resolved.append(AnguloFoto(token.upper()))
         except ValueError as exc:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Ángulo de fotografía inválido: '{token}'. Permitidos: {valid_values}.",
             ) from exc
     return resolved
@@ -513,7 +513,7 @@ async def parse_budget_document_endpoint(
         ) from exc
     except BudgetDocumentValidationError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
     except BudgetOcrProviderUnavailableError as exc:
@@ -719,13 +719,13 @@ async def create_claim(
         and vehiculo.patente.upper() != payload.patente
     ):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="La patente indicada no coincide con el vehículo seleccionado.",
         )
 
     if vehiculo.poliza.estado != PolizaEstado.VIGENTE.value:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
                 f"La póliza {vehiculo.poliza.numero_poliza} no está vigente "
                 f"(estado actual: {vehiculo.poliza.estado})."
@@ -736,7 +736,7 @@ async def create_claim(
     fecha_denuncia = payload.fecha_denuncia or now
     if payload.fecha_ocurrencia > fecha_denuncia:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="'fecha_ocurrencia' no puede ser posterior a 'fecha_denuncia'.",
         )
 
@@ -899,7 +899,7 @@ async def upload_evidence_pack(
 
     if not files or len(files) > _MAX_FILES_PER_PACK:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Debe enviar entre 1 y {_MAX_FILES_PER_PACK} archivos por lote.",
         )
 

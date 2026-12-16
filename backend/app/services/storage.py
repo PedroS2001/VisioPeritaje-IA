@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import re
 import tempfile
@@ -29,7 +30,10 @@ _SAFE_META_KEY_RE = re.compile(r"[^a-z0-9_-]+")
 _SAFE_SEGMENT_PART_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 _NOT_FOUND_CODES = frozenset({"404", "NoSuchKey", "NoSuchBucket", "NotFound"})
+_ACCESS_DENIED_CODES = frozenset({"403", "AccessDenied", "Forbidden"})
 _BUCKET_EXISTS_CODES = frozenset({"BucketAlreadyOwnedByYou", "BucketAlreadyExists"})
+
+logger = logging.getLogger(__name__)
 
 
 class StorageError(Exception):
@@ -375,12 +379,14 @@ class S3StorageAdapter(StorageAdapter):
         region_name: str = "us-east-1",
         access_key: str = "",
         secret_key: str = "",
+        auto_create_buckets: bool = True,
         client: Any | None = None,
     ) -> None:
         self._bucket_raw = bucket_raw.strip()
         self._bucket_webp = bucket_webp.strip()
         self._endpoint_url = (endpoint_url or "").strip() or None
         self._region_name = region_name.strip() or "us-east-1"
+        self._auto_create_buckets = auto_create_buckets
         self._buckets_ensured = False
         self._ensure_lock = threading.Lock()
 
@@ -427,6 +433,9 @@ class S3StorageAdapter(StorageAdapter):
             return
         with self._ensure_lock:
             if self._buckets_ensured:
+                return
+            if not self._auto_create_buckets:
+                self._buckets_ensured = True
                 return
             for bucket in (self._bucket_raw, self._bucket_webp):
                 try:
@@ -613,7 +622,20 @@ class S3StorageAdapter(StorageAdapter):
         try:
             self._ensure_buckets_sync()
             for bucket in (self._bucket_raw, self._bucket_webp):
-                self._client.head_bucket(Bucket=bucket)
+                try:
+                    self._client.head_bucket(Bucket=bucket)
+                except ClientError as exc:
+                    code = self._error_code(exc)
+                    if not self._auto_create_buckets and code in _ACCESS_DENIED_CODES:
+                        self._client.list_objects_v2(Bucket=bucket, MaxKeys=1)
+                        logger.warning(
+                            "head_bucket devolvió %s para '%s', pero list_objects_v2 respondió OK.",
+                            code,
+                            bucket,
+                            extra={"event": "storage_healthcheck_fallback_ok"},
+                        )
+                    else:
+                        raise
             return True
         except Exception:
             return False
@@ -995,6 +1017,7 @@ def create_storage_adapter(settings: Settings | None = None) -> StorageAdapter:
             region_name=cfg.s3_region,
             access_key=cfg.s3_access_key,
             secret_key=cfg.s3_secret_key,
+            auto_create_buckets=cfg.s3_auto_create_buckets,
         )
     if backend in {"local", "filesystem"}:
         return LocalStorageAdapter(

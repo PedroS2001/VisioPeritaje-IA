@@ -249,7 +249,7 @@ async def import_baremo_excel(
         parsed_rows = parse_baremo_excel_bytes(raw_bytes, override_version=version_baremo)
     except BaremoExcelValidationError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={
                 "message": exc.message,
                 "errors": [err.model_dump() for err in exc.errors],
@@ -812,7 +812,7 @@ async def update_admin_user(
     if effective_role == UserRole.TALLER:
         if not candidate_taller:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Los usuarios con rol TALLER requieren taller_codigo obligatorio.",
             )
         resolved_taller: str | None = candidate_taller.strip().upper()

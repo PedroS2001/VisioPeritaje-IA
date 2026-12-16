@@ -152,12 +152,46 @@ def test_settings_rejects_weak_jwt_secret_in_production() -> None:
             jwt_secret_key="CHANGE_ME_GENERATE_WITH_OPENSSL_RAND_HEX_32",
         )
 
+    with pytest.raises(ValidationError):
+        Settings(
+            app_env="production",
+            jwt_secret_key="a" * 40,
+            cors_origins="*",
+        )
+
     valid = Settings(
         app_env="production",
         jwt_secret_key="a" * 40,
     )
     assert valid.app_env == "production"
     assert valid.cors_origins_list == ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+
+def test_async_database_url_normalizes_cloud_ssl_and_pgbouncer_params() -> None:
+    """async_database_url_and_connect_args limpia sslmode/channel_binding y detecta PgBouncer."""
+    neon_settings = Settings(
+        database_url=(
+            "postgresql://user:pass@ep-cool-pooler.us-east-1.aws.neon.tech/neondb"
+            "?sslmode=require&channel_binding=require"
+        )
+    )
+    neon_url, neon_args = neon_settings.async_database_url_and_connect_args()
+    assert neon_url == (
+        "postgresql+asyncpg://user:pass@ep-cool-pooler.us-east-1.aws.neon.tech/neondb"
+    )
+    assert neon_args == {"ssl": "require", "statement_cache_size": 0}
+
+    supa_settings = Settings(
+        database_url=(
+            "postgres://postgres.abc:secret@aws-0-sa-east-1.pooler.supabase.com:6543/postgres"
+            "?sslmode=require"
+        )
+    )
+    supa_url, supa_args = supa_settings.async_database_url_and_connect_args()
+    assert supa_url == (
+        "postgresql+asyncpg://postgres.abc:secret@aws-0-sa-east-1.pooler.supabase.com:6543/postgres"
+    )
+    assert supa_args == {"ssl": "require", "statement_cache_size": 0}
 
 
 def test_health_live_integration() -> None:

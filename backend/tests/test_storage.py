@@ -337,3 +337,34 @@ async def test_minio_live_write_read_exact_bytes_and_immutability() -> None:
     finally:
         await adapter.delete_webp(webp_key)
         await adapter._delete_object(adapter.bucket_raw, raw_key)
+
+
+async def test_s3_adapter_skips_bucket_creation_when_disabled() -> None:
+    """Con auto_create_buckets=False, put_webp/get_webp no llaman head_bucket ni create_bucket."""
+    fake_client = _FakeS3Client(precreated_buckets=("evidence-raw", "evidence-webp"))
+    calls: list[str] = []
+
+    def _forbidden_head_bucket(*, Bucket: str) -> dict[str, Any]:
+        calls.append(f"head_bucket:{Bucket}")
+        raise AssertionError(
+            "No debe invocar head_bucket en put/get cuando auto_create_buckets=False"
+        )
+
+    def _forbidden_create_bucket(*, Bucket: str, **_kwargs: Any) -> dict[str, Any]:
+        calls.append(f"create_bucket:{Bucket}")
+        raise AssertionError("No debe invocar create_bucket cuando auto_create_buckets=False")
+
+    fake_client.head_bucket = _forbidden_head_bucket  # type: ignore[method-assign]
+    fake_client.create_bucket = _forbidden_create_bucket  # type: ignore[method-assign]
+
+    adapter = S3StorageAdapter(
+        bucket_raw="evidence-raw",
+        bucket_webp="evidence-webp",
+        auto_create_buckets=False,
+        client=fake_client,
+    )
+
+    stored = await adapter.put_webp("t1/c1/foto_1024.webp", b"RIFF-WEBP-BYTES")
+    retrieved = await adapter.get_webp("t1/c1/foto_1024.webp", expected_sha256=stored.sha256)
+    assert retrieved.data == b"RIFF-WEBP-BYTES"
+    assert calls == []

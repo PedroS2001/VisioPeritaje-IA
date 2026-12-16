@@ -20,14 +20,14 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
-def _get_database_url() -> str:
-    """Resuelve la URL async desde Settings evitando credenciales hardcodeadas."""
-    return get_settings().async_database_url
+def _get_database_url_and_connect_args() -> tuple[str, dict[str, object]]:
+    """Resuelve URL async y connect_args desde Settings sin credenciales hardcodeadas."""
+    return get_settings().async_database_url_and_connect_args()
 
 
 def run_migrations_offline() -> None:
     """Ejecuta migraciones en modo offline generando SQL puro."""
-    url = _get_database_url()
+    url, _ = _get_database_url_and_connect_args()
     context.configure(
         url=url,
         target_metadata=target_metadata,
@@ -56,13 +56,15 @@ def do_run_migrations(connection: Connection) -> None:
 
 async def run_async_migrations() -> None:
     """Crea un engine async sin pool persistente y corre las migraciones."""
+    db_url, connect_args = _get_database_url_and_connect_args()
     configuration = config.get_section(config.config_ini_section, {})
-    configuration["sqlalchemy.url"] = _get_database_url()
+    configuration["sqlalchemy.url"] = db_url
 
     connectable = async_engine_from_config(
         configuration,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=connect_args,
     )
 
     async with connectable.connect() as connection:
