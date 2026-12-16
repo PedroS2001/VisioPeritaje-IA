@@ -1,6 +1,6 @@
 # Índice de Customizaciones Co-Work (Skills, Reglas y Subagentes)
 
-Este directorio documenta para auditoría académica cómo evolucionaron las 3 skills genéricas de ejemplo propuestas en `docs/Soluciones_Guia_Entrega_2_Alumnos_2027.docx` hacia una arquitectura real de **reglas siempre activas + 6 skills de dominio descubribles por Antigravity + 2 subagentes especializados**.
+Este directorio documenta para auditoría académica cómo evolucionaron las 3 skills genéricas de ejemplo propuestas en `docs/Soluciones_Guia_Entrega_2_Alumnos_2027.docx` hacia una arquitectura real de **reglas siempre activas + 7 skills de dominio descubribles por Antigravity + 2 subagentes especializados**.
 
 ## Evolución desde los Ejemplos de la Cátedra
 
@@ -13,6 +13,7 @@ Este directorio documenta para auditoría académica cómo evolucionaron las 3 s
 | `SKILL_seguridad.md` | [`.agents/skills/visio-owasp-security/SKILL.md`](../../.agents/skills/visio-owasp-security/SKILL.md) | Mapea controles concretos en código para `LLM01`, `API3`, Privacidad Ley 25.326 y `API4` + headers HTTP y RLS/RBAC. |
 | *(Nueva — 20% rúbrica UX)* | [`.agents/skills/visio-ux-nielsen/SKILL.md`](../../.agents/skills/visio-ux-nielsen/SKILL.md) | Fija fidelidad a Wireframes 1 y 2, las 5 heurísticas verificables de Nielsen y pruebas en desktop + móvil `390x844`. |
 | *(Nueva — 30% rúbrica entrega)* | [`.agents/skills/visio-cowork-delivery/SKILL.md`](../../.agents/skills/visio-cowork-delivery/SKILL.md) | Asegura verificación por sub-tarea, commits progresivos atómicos, actualización del plan y recolección de "evidencia de silicio". |
+| *(Nueva — cierre de iteración)* | [`.agents/skills/visio-bitacora-commit/SKILL.md`](../../.agents/skills/visio-bitacora-commit/SKILL.md) | Automatiza el cierre rápido de iteraciones: revisión de diff e higiene Git, commit atómico Conventional Commits y registro incremental en `docs/bitacora_cowork_fase2.md` alineado a la plantilla del **Punto 7 (`07 · Evidencia de Co-Work`)** de `docs/CoWork_2027_Guia.docx`. |
 
 ## Subagentes Especializados
 
