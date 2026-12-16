@@ -1,4 +1,10 @@
-import { useCallback, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import {
   Camera,
   Eye,
@@ -15,6 +21,8 @@ import { ApiClientError } from "../api/client";
 import { ErrorAlert } from "../components/ErrorAlert";
 import { useAuth } from "../context/AuthContext";
 import type { HealthProbeResult, UserRole } from "../types/domain";
+
+const SHOW_DEMO_LOGIN = import.meta.env.VITE_ENABLE_DEMO_LOGIN !== "false";
 
 interface DemoAccountCard {
   rol: UserRole;
@@ -69,14 +77,33 @@ export function LoginPage({
   isHealthLoading,
   onRefreshHealth,
 }: LoginPageProps) {
-  const { login } = useAuth();
+  const { login, sessionExpiredMessage, clearSessionExpiredMessage } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeDemoRole, setActiveDemoRole] = useState<UserRole | null>(null);
   const [error, setError] = useState<ApiClientError | null>(null);
+  const [showColdStartHint, setShowColdStartHint] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
+
+  const health = healthProbe?.data ?? null;
+  const isHealthy = Boolean(
+    health && health.status === "ok" && health.postgres_pgvector && health.redis,
+  );
+
+  useEffect(() => {
+    if (!isHealthLoading || health) {
+      setShowColdStartHint(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setShowColdStartHint(true);
+    }, 4000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [isHealthLoading, health]);
 
   const performLogin = useCallback(
     async (
@@ -133,11 +160,6 @@ export function LoginPage({
     controllerRef.current?.abort();
   };
 
-  const health = healthProbe?.data ?? null;
-  const isHealthy = Boolean(
-    health && health.status === "ok" && health.postgres_pgvector && health.redis,
-  );
-
   return (
     <div className="flex min-h-screen flex-col justify-between bg-[#0b1120] px-4 py-8 text-slate-100 sm:px-6">
       <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center gap-6">
@@ -183,15 +205,46 @@ export function LoginPage({
                 ? "Sistema operativo"
                 : healthError
                   ? "Sin conexión"
-                  : "Verificando…"}
+                  : "Conectando con el servidor…"}
             </span>
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {showColdStartHint && isHealthLoading && !health ? (
+          <p className="text-right text-xs text-slate-400">
+            Iniciando servidor en la nube, puede demorar unos segundos…
+          </p>
+        ) : null}
+
+        {sessionExpiredMessage ? (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200"
+          >
+            <span>{sessionExpiredMessage}</span>
+            <button
+              type="button"
+              onClick={clearSessionExpiredMessage}
+              aria-label="Cerrar aviso de sesión expirada"
+              className="rounded p-1 text-amber-300 hover:bg-amber-500/20"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
+
+        <div
+          className={
+            SHOW_DEMO_LOGIN
+              ? "grid grid-cols-1 gap-6 lg:grid-cols-12"
+              : "mx-auto w-full max-w-md"
+          }
+        >
           <section
             aria-labelledby="login-heading"
-            className="rounded-2xl border border-slate-800 bg-[#111827] p-6 shadow-2xl lg:col-span-6"
+            className={`rounded-2xl border border-slate-800 bg-[#111827] p-6 shadow-2xl ${
+              SHOW_DEMO_LOGIN ? "lg:col-span-6" : ""
+            }`}
           >
             <div className="mb-5 flex items-center justify-between gap-2">
               <h2
@@ -299,62 +352,64 @@ export function LoginPage({
             </form>
           </section>
 
-          <section
-            aria-labelledby="demo-roles-heading"
-            className="rounded-2xl border border-slate-800 bg-[#111827] p-6 lg:col-span-6"
-          >
-            <div className="mb-4 flex items-center justify-between gap-2">
-              <div>
-                <h2
-                  id="demo-roles-heading"
-                  className="text-lg font-semibold text-slate-100"
-                >
-                  Acceso rápido demo
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-400">
-                  Seleccioná un perfil para probar la plataforma
-                </p>
-              </div>
-              <Sparkles className="h-4 w-4 shrink-0 text-sky-400" aria-hidden="true" />
-            </div>
-
-            <div className="space-y-2.5">
-              {DEMO_ACCOUNTS.map((account) => {
-                const Icon = account.icon;
-                const isThisLoading =
-                  isSubmitting && activeDemoRole === account.rol;
-                return (
-                  <button
-                    key={account.rol}
-                    type="button"
-                    disabled={isSubmitting}
-                    data-testid={`demo-login-${account.rol}`}
-                    onClick={() => handleDemoLogin(account)}
-                    className="group flex w-full items-center gap-3 rounded-xl border border-slate-800 bg-[#0b1120] px-4 py-3.5 text-left transition-colors hover:border-sky-500/45 hover:bg-slate-900/90 disabled:cursor-not-allowed disabled:opacity-60"
+          {SHOW_DEMO_LOGIN ? (
+            <section
+              aria-labelledby="demo-roles-heading"
+              className="rounded-2xl border border-slate-800 bg-[#111827] p-6 lg:col-span-6"
+            >
+              <div className="mb-4 flex items-center justify-between gap-2">
+                <div>
+                  <h2
+                    id="demo-roles-heading"
+                    className="text-lg font-semibold text-slate-100"
                   >
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-sky-400 group-hover:border-sky-500/40">
-                      <Icon className="h-4 w-4" aria-hidden="true" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-sm font-semibold text-slate-100">
-                          {account.title}
-                        </span>
-                        <span
-                          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${account.badgeClass}`}
-                        >
-                          {isThisLoading ? "Ingresando…" : account.shortRole}
-                        </span>
+                    Acceso rápido demo
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    Seleccioná un perfil para probar la plataforma
+                  </p>
+                </div>
+                <Sparkles className="h-4 w-4 shrink-0 text-sky-400" aria-hidden="true" />
+              </div>
+
+              <div className="space-y-2.5">
+                {DEMO_ACCOUNTS.map((account) => {
+                  const Icon = account.icon;
+                  const isThisLoading =
+                    isSubmitting && activeDemoRole === account.rol;
+                  return (
+                    <button
+                      key={account.rol}
+                      type="button"
+                      disabled={isSubmitting}
+                      data-testid={`demo-login-${account.rol}`}
+                      onClick={() => handleDemoLogin(account)}
+                      className="group flex w-full items-center gap-3 rounded-xl border border-slate-800 bg-[#0b1120] px-4 py-3.5 text-left transition-colors hover:border-sky-500/45 hover:bg-slate-900/90 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-sky-400 group-hover:border-sky-500/40">
+                        <Icon className="h-4 w-4" aria-hidden="true" />
                       </div>
-                      <p className="mt-0.5 truncate font-mono text-xs text-sky-300">
-                        {account.email}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-sm font-semibold text-slate-100">
+                            {account.title}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${account.badgeClass}`}
+                          >
+                            {isThisLoading ? "Ingresando…" : account.shortRole}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate font-mono text-xs text-sky-300">
+                          {account.email}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ) : null}
         </div>
       </div>
 

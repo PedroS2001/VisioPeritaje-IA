@@ -13,6 +13,7 @@ import {
   fetchCurrentUser,
   getAuthToken,
   loginWithCredentials,
+  registerUnauthorizedHandler,
   setAuthToken,
 } from "../api/client";
 import type { AuthenticatedUserResponse } from "../types/domain";
@@ -21,6 +22,8 @@ interface AuthContextValue {
   user: AuthenticatedUserResponse | null;
   token: string | null;
   isBootstrapping: boolean;
+  sessionExpiredMessage: string | null;
+  clearSessionExpiredMessage: () => void;
   login: (
     email: string,
     password: string,
@@ -38,11 +41,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isBootstrapping, setIsBootstrapping] = useState<boolean>(() =>
     Boolean(getAuthToken()),
   );
+  const [sessionExpiredMessage, setSessionExpiredMessage] = useState<
+    string | null
+  >(null);
+
+  const clearSessionExpiredMessage = useCallback(() => {
+    setSessionExpiredMessage(null);
+  }, []);
 
   const logout = useCallback(() => {
     clearAuthToken();
     setToken(null);
     setUser(null);
+    setSessionExpiredMessage(null);
+  }, []);
+
+  useEffect(() => {
+    registerUnauthorizedHandler(() => {
+      setToken(null);
+      setUser(null);
+      setSessionExpiredMessage(
+        "Tu sesión expiró. Iniciá sesión nuevamente para continuar.",
+      );
+    });
+    return () => {
+      registerUnauthorizedHandler(null);
+    };
   }, []);
 
   const refreshUser = useCallback(
@@ -114,6 +138,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthToken(response.data.access_token);
       setToken(response.data.access_token);
       setUser(response.data.user);
+      setSessionExpiredMessage(null);
       return response.data.user;
     },
     [],
@@ -124,11 +149,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       token,
       isBootstrapping,
+      sessionExpiredMessage,
+      clearSessionExpiredMessage,
       login,
       logout,
       refreshUser,
     }),
-    [user, token, isBootstrapping, login, logout, refreshUser],
+    [
+      user,
+      token,
+      isBootstrapping,
+      sessionExpiredMessage,
+      clearSessionExpiredMessage,
+      login,
+      logout,
+      refreshUser,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

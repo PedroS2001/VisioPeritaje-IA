@@ -52,11 +52,19 @@ export const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || "http://localhost:8000"
 ).replace(/\/+$/, "");
 
-const DEFAULT_TIMEOUT_MS = 10000;
+const DEFAULT_TIMEOUT_MS = 25000;
+const HEALTH_AND_AUTH_TIMEOUT_MS = 45000;
 const UPLOAD_TIMEOUT_MS = 35000;
 const AUTH_STORAGE_KEY = "visio_jwt_token";
 
 let inMemoryToken: string | null = null;
+let unauthorizedHandler: (() => void) | null = null;
+
+export function registerUnauthorizedHandler(
+  handler: (() => void) | null,
+): void {
+  unauthorizedHandler = handler;
+}
 
 export function getAuthToken(): string | null {
   if (inMemoryToken) {
@@ -289,7 +297,7 @@ function mapNetworkOrAbortError(
   if (isAbortError(error)) {
     if (didTimeout()) {
       throw new ApiClientError(
-        "La consulta al servidor excedió el tiempo de espera. Verifique que el backend esté activo e intente nuevamente.",
+        "El servidor excedió el tiempo de espera (en nube puede estar saliendo de reposo / cold start). Aguarde unos segundos e intente nuevamente.",
         {
           code: "REQUEST_TIMEOUT",
           isAborted: false,
@@ -346,6 +354,10 @@ export async function apiFetch<T>(
     }
 
     if (!response.ok) {
+      if (response.status === 401 && !skipAuth && getAuthToken()) {
+        clearAuthToken();
+        unauthorizedHandler?.();
+      }
       throwFromResponseError(response.status, parsedBody, requestId);
     }
 
@@ -405,6 +417,10 @@ export async function apiFetchFormData<T>(
     }
 
     if (!response.ok) {
+      if (response.status === 401 && !skipAuth && getAuthToken()) {
+        clearAuthToken();
+        unauthorizedHandler?.();
+      }
       throwFromResponseError(response.status, parsedBody, requestId);
     }
 
@@ -448,6 +464,10 @@ export async function apiFetchBlob(
 
     const requestId = response.headers.get("X-Request-ID");
     if (!response.ok) {
+      if (response.status === 401 && !skipAuth && getAuthToken()) {
+        clearAuthToken();
+        unauthorizedHandler?.();
+      }
       let parsedBody: unknown = null;
       const contentType = response.headers.get("content-type") ?? "";
       if (contentType.includes("application/json")) {
@@ -476,7 +496,7 @@ export async function apiFetchBlob(
 export async function checkApiHealth(
   signal?: AbortSignal,
 ): Promise<HealthProbeResult> {
-  const combined = buildCombinedSignal(signal, 5000);
+  const combined = buildCombinedSignal(signal, HEALTH_AND_AUTH_TIMEOUT_MS);
   const start = performance.now();
 
   try {
@@ -538,6 +558,7 @@ export async function loginWithCredentials(
   return apiFetch<TokenResponse>("/v1/auth/login", {
     method: "POST",
     skipAuth: true,
+    timeoutMs: HEALTH_AND_AUTH_TIMEOUT_MS,
     signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
