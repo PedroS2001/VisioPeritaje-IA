@@ -42,5 +42,7 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Heavy binaries / exports
+# Heavy binaries / exports & local academic/test assets
 *.pdf
+docs/images_test/
+docs/Soluciones_Guia_Entrega_2_Alumnos_2027.docx
