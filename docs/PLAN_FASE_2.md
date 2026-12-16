@@ -398,9 +398,9 @@ VisioPeritaje-IA/
   - **Verificación:** `ruff check app tests alembic` (`All checks passed!`), `pytest tests/test_security_owasp.py -v` (`14 passed in 4.10s`), `python scripts/security_audit_check.py --base-url http://127.0.0.1:8000` (`17/17 checks OK`), `--skip-live` (`13/13 checks OK`) y regresión completa `pytest -q` (`182 passed`, 1 fallo conocido en `test_seed_is_idempotent_and_populates_expected_counts` por datos manuales previos en BD local).
   - **Commit:** `test(security): suite OWASP LLM01/API3/API4 y auditoria de privacidad`
 
-- [ ] **7.3 · Benchmark Empírico con Ollama Local (`SLMs`)**
-  - **Entregables:** `scripts/benchmark_local_ollama.py` ejecutando un caso real con `LLM_BACKEND=local_ollama`, registrando latencia (ms), validez JSON Pydantic y trade-offs de VRAM/calidad frente a Gemini Cloud.
-  - **Verificación:** Salida reproducible en terminal lista para documentar la Sección 7 del informe.
+- [x] **7.3 · Benchmark Empírico con Ollama Local (`SLMs`)**
+  - **Entregables:** Soporte opcional de Structured Outputs (`ollama_structured_outputs`) y ventana acotada (`ollama_num_ctx`) en `backend/app/services/vlm/ollama_provider.py` + `backend/app/core/config.py` + `.env.example`, test unitario en `backend/tests/test_vlm_providers.py`, script reproducible `scripts/benchmark_local_ollama.py` (evaluando en vivo `qwen2.5vl:7b` `Q4_K_M` en CPU vs. `gemini-3-flash-preview` sobre `docs/images_test/208_1/izquierda.webp`, barrera forense USD 0, desacople determinístico CESVI en `Decimal` y OCR PDF con defensa LLM01), plan específico `docs/PLAN_ITERACION_7_3.md` y evidencias en `docs/evidencia_entrega_2/phase7_ollama_benchmark.{json,md}`.
+  - **Verificación:** `ruff check` (`All checks passed!`), `pytest tests/test_vlm_providers.py tests/test_vlm_resilience.py tests/test_budget_ocr.py -v` (`42 passed`), `python scripts/security_audit_check.py --skip-live` (`13/13 checks OK`) y corrida real en vivo (`qwen2.5vl:7b` `format='json'` `FAILED` `33.105 ms` vs. Structured Outputs `OK` `80.665 ms`, `5.28 GiB` RAM, `3.0 tok/s`, `USD 0.000000` vs. `gemini-3-flash-preview` `OK` `2.970 ms`, `USD 0.001469`).
   - **Commit:** `feat(local-ai): script de benchmark Ollama local vs Gemini cloud`
 
 ---
