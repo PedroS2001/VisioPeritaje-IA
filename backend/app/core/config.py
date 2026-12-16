@@ -86,6 +86,8 @@ class Settings(BaseSettings):
     gemini_model_tier2: str = "gemini-3-flash-preview"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5vl:7b"
+    ollama_structured_outputs: bool = False
+    ollama_num_ctx: int | None = None
     vlm_connect_timeout_ms: int = 2000
     vlm_read_timeout_ms: int = 6000
     vlm_max_cost_per_claim_usd: Decimal = Decimal("0.025")

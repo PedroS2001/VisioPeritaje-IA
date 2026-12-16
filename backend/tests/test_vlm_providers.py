@@ -443,6 +443,63 @@ async def test_ollama_maps_timeout_connection_and_invalid_schema() -> None:
         ).analyze_damage(_sample_request())
 
 
+async def test_ollama_local_structured_outputs_sends_closed_json_schema() -> None:
+    """Con ollama_structured_outputs=True envía JSON Schema cerrado sin campos monetarios."""
+    captured: list[httpx.Request] = []
+    req_obj = _sample_request()
+    expected_foto_id = str(req_obj.images[0].foto_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        payload = _valid_perception_dict()
+        payload["detected_damages"][0]["foto_siniestro_id"] = expected_foto_id
+        return httpx.Response(
+            200,
+            json={
+                "model": "qwen2.5vl:7b",
+                "message": {"role": "assistant", "content": json.dumps(payload)},
+                "prompt_eval_count": 512,
+                "eval_count": 144,
+            },
+        )
+
+    settings = Settings(
+        llm_backend="local_ollama",
+        ollama_base_url="http://ollama:11434",
+        ollama_model="qwen2.5vl:7b",
+        ollama_structured_outputs=True,
+        ollama_num_ctx=4096,
+    )
+    provider = OllamaLocalVLMProvider(settings=settings, transport=httpx.MockTransport(handler))
+    result = await provider.analyze_damage(req_obj)
+
+    assert result.estimated_cost_usd == Decimal("0.000000")
+    assert result.vlm_model_name == "qwen2.5vl:7b"
+    assert len(result.perception.detected_damages) == 1
+
+    sent_payload = json.loads(captured[0].content.decode("utf-8"))
+    assert sent_payload["options"]["num_ctx"] == 4096
+    fmt = sent_payload["format"]
+    assert isinstance(fmt, dict)
+    assert fmt["type"] == "object"
+    assert fmt["additionalProperties"] is False
+
+    item_schema = fmt["properties"]["detected_damages"]["items"]
+    assert item_schema["additionalProperties"] is False
+    assert item_schema["properties"]["piece_id"]["enum"] == [m.value for m in PieceCode]
+    assert item_schema["properties"]["physical_severity"]["enum"] == [
+        m.value for m in PhysicalSeverity
+    ]
+    assert item_schema["properties"]["technical_action_prescribed"]["enum"] == [
+        m.value for m in TechnicalAction
+    ]
+    assert item_schema["properties"]["foto_siniestro_id"]["enum"] == [expected_foto_id]
+
+    serialized_schema = json.dumps(fmt).lower()
+    for forbidden_key in ("precio", "price", "costo", "horas_chapa", "franquicia", "total_loss"):
+        assert forbidden_key not in serialized_schema
+
+
 # --- MockVLMProvider ---
 
 

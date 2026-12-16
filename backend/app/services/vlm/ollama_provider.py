@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import time
 from decimal import Decimal
 from typing import Any, Literal
@@ -10,7 +11,7 @@ from typing import Any, Literal
 import httpx
 
 from app.core.config import Settings, get_settings
-from app.models.enums import VlmModelTier
+from app.models.enums import PhysicalSeverity, PieceCode, TechnicalAction, VlmModelTier
 from app.schemas.vision import TokensUsage
 from app.services.vlm.base import (
     VLMAnalysisRequest,
@@ -24,6 +25,66 @@ from app.services.vlm.base import (
 )
 
 _ZERO_USD = Decimal("0.000000")
+
+_OLLAMA_RESPONSE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "detected_damages": {
+            "type": "array",
+            "maxItems": 30,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "piece_id": {
+                        "type": "string",
+                        "enum": [member.value for member in PieceCode],
+                    },
+                    "display_name": {"type": "string"},
+                    "physical_severity": {
+                        "type": "string",
+                        "enum": [member.value for member in PhysicalSeverity],
+                    },
+                    "technical_action_prescribed": {
+                        "type": "string",
+                        "enum": [member.value for member in TechnicalAction],
+                    },
+                    "requires_piece_replacement": {"type": "boolean"},
+                    "bounding_box_normalized": {
+                        "type": "array",
+                        "items": {"type": "number"},
+                        "minItems": 4,
+                        "maxItems": 4,
+                    },
+                    "preexistence_check": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {
+                            "present_in_onboarding_photos": {"type": "boolean"},
+                        },
+                        "required": ["present_in_onboarding_photos"],
+                    },
+                    "confidence": {"type": ["number", "null"]},
+                    "foto_siniestro_id": {"type": ["string", "null"]},
+                    "physical_notes": {"type": ["string", "null"]},
+                },
+                "required": [
+                    "piece_id",
+                    "display_name",
+                    "physical_severity",
+                    "technical_action_prescribed",
+                    "requires_piece_replacement",
+                    "bounding_box_normalized",
+                    "preexistence_check",
+                ],
+            },
+        },
+        "requires_mechanical_pit_inspection": {"type": "boolean"},
+        "perception_notes": {"type": ["string", "null"]},
+    },
+    "required": ["detected_damages", "requires_mechanical_pit_inspection"],
+}
 
 
 class OllamaLocalVLMProvider(VLMProviderInterface):
@@ -54,6 +115,26 @@ class OllamaLocalVLMProvider(VLMProviderInterface):
         """El costo por token en inferencia local on-premise es USD 0.000000."""
         return _ZERO_USD
 
+    def _build_format_spec(self, request: VLMAnalysisRequest) -> str | dict[str, Any]:
+        if not self._settings.ollama_structured_outputs:
+            return "json"
+
+        schema = copy.deepcopy(_OLLAMA_RESPONSE_SCHEMA)
+        valid_foto_ids = list(
+            dict.fromkeys(
+                str(img.foto_id) for img in request.images if img.foto_id is not None
+            )
+        )
+        if valid_foto_ids:
+            items_schema = schema["properties"]["detected_damages"]["items"]
+            items_schema["properties"]["foto_siniestro_id"] = {
+                "type": "string",
+                "enum": valid_foto_ids,
+            }
+            if "foto_siniestro_id" not in items_schema["required"]:
+                items_schema["required"].append("foto_siniestro_id")
+        return schema
+
     def _build_payload(self, request: VLMAnalysisRequest) -> dict[str, Any]:
         content = request.prompt_bundle.user_prompt
         if request.images and any(
@@ -79,11 +160,15 @@ class OllamaLocalVLMProvider(VLMProviderInterface):
                 for image in request.images
             ]
 
+        options: dict[str, Any] = {"temperature": 0.0, "num_predict": 2048}
+        if self._settings.ollama_num_ctx is not None:
+            options["num_ctx"] = self._settings.ollama_num_ctx
+
         return {
             "model": self._settings.ollama_model,
             "stream": False,
-            "format": "json",
-            "options": {"temperature": 0.0, "num_predict": 2048},
+            "format": self._build_format_spec(request),
+            "options": options,
             "messages": [
                 {"role": "system", "content": request.prompt_bundle.system_prompt},
                 user_message,

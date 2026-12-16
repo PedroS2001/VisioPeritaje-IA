@@ -1,0 +1,255 @@
+{
+  "executed_at_utc": "2026-12-16T01:39:02.953476+00:00",
+  "primary_image": "docs/images_test/208_1/izquierda.webp",
+  "primary_angle": "LATERAL_DER",
+  "host_specs": {
+    "os": "Microsoft Windows 11 Pro",
+    "cpu": "11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz",
+    "cores": "4",
+    "logical_processors": "8",
+    "gpu": "Intel(R) Iris(R) Xe Graphics",
+    "total_ram_gb": "15.74",
+    "free_ram_gb": "0.27",
+    "runtime_container": "Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.41"
+  },
+  "ollama_metadata": {
+    "ollama_url": "http://host.docker.internal:11434",
+    "requested_model": "qwen2.5vl:7b",
+    "model_installed": true,
+    "available_models": [
+      "qwen2.5vl:7b",
+      "llama3.1:8b"
+    ],
+    "size_bytes": 5969245856,
+    "size_gb": "5.56",
+    "family": "qwen25vl",
+    "parameter_size": "8.3B",
+    "quantization_level": "Q4_K_M",
+    "format": "gguf",
+    "context_length": 128000,
+    "capabilities": [
+      "completion",
+      "vision"
+    ]
+  },
+  "prompt_security": {
+    "injection_detected": true,
+    "detected_patterns": [
+      "ignore_previous_instructions",
+      "total_loss_directive",
+      "replace_all_parts"
+    ],
+    "pii_masked": false
+  },
+  "forensics_stage": [
+    {
+      "path": "docs/images_test/208_1/izquierda.webp",
+      "angulo": "LATERAL_DER",
+      "mime_type": "image/webp",
+      "original_dimensions": "1200x900",
+      "normalized_dimensions": "1024x1024",
+      "tamano_raw_bytes": 127294,
+      "tamano_webp_bytes": 102146,
+      "varianza_laplaciano": "745.6420",
+      "brillo_medio": "89.5429",
+      "ela_score": "4.2973",
+      "alerta_ela": false,
+      "sha256_raw_prefix": "bce9e19b2db52f1e",
+      "processing_time_ms": 501.53,
+      "validacion_forense_ok": true
+    },
+    {
+      "path": "docs/images_test/208_1/frente.webp",
+      "angulo": "FRONTAL",
+      "mime_type": "image/webp",
+      "original_dimensions": "1200x900",
+      "normalized_dimensions": "1024x1024",
+      "tamano_raw_bytes": 100580,
+      "tamano_webp_bytes": 83526,
+      "varianza_laplaciano": "526.3845",
+      "brillo_medio": "101.5326",
+      "ela_score": "4.3438",
+      "alerta_ela": false,
+      "sha256_raw_prefix": "1353b242b95dcf18",
+      "processing_time_ms": 219.15,
+      "validacion_forense_ok": true
+    },
+    {
+      "path": "docs/images_test/cronos_1/frente.jpg",
+      "angulo": "FRONTAL_CONTROL",
+      "mime_type": "image/jpeg",
+      "original_dimensions": "1440x1080",
+      "normalized_dimensions": "1024x1024",
+      "tamano_raw_bytes": 486208,
+      "tamano_webp_bytes": 53910,
+      "varianza_laplaciano": "241.6350",
+      "brillo_medio": "121.9261",
+      "ela_score": "9.6806",
+      "alerta_ela": false,
+      "sha256_raw_prefix": "8fd8128a1e4344b5",
+      "processing_time_ms": 183.06,
+      "validacion_forense_ok": true
+    }
+  ],
+  "vlm_runs": [
+    {
+      "label": "Ollama Local (format='json')",
+      "backend": "local_ollama",
+      "model": "qwen2.5vl:7b",
+      "structured_outputs": false,
+      "num_ctx": 4096,
+      "status": "FAILED",
+      "error_code": "VLM_INVALID_RESPONSE",
+      "error_message": "La salida del VLM viola el contrato cerrado VlmPerceptionOutput (campos inválidos o prohibidos: 3 error(es)).",
+      "latency_ms": 33105,
+      "sla_6000ms_met": false,
+      "estimated_cost_usd": "0.000000",
+      "pydantic_valid": false,
+      "zero_monetary_fields": true,
+      "detected_damages_count": 0,
+      "detected_damages": [],
+      "ollama_ps": {
+        "loaded": true,
+        "runner": "llamacpp",
+        "context_length": 4096,
+        "size_bytes": 5667291135,
+        "size_gib": "5.28",
+        "size_vram_bytes": 0,
+        "size_vram_gib": "0.00",
+        "cpu_only": true
+      }
+    },
+    {
+      "label": "Ollama Local (Structured Outputs)",
+      "backend": "local_ollama",
+      "model": "qwen2.5vl:7b",
+      "structured_outputs": true,
+      "num_ctx": 4096,
+      "status": "OK",
+      "latency_ms": 80665,
+      "sla_6000ms_met": false,
+      "load_duration_ms": 25.9,
+      "prompt_eval_duration_ms": 301.41,
+      "eval_duration_ms": 79361.09,
+      "eval_tokens_per_sec": 3.0,
+      "prompt_tokens": 2365,
+      "completion_tokens": 238,
+      "total_tokens": 2603,
+      "estimated_cost_usd": "0.000000",
+      "pydantic_valid": true,
+      "zero_monetary_fields": true,
+      "detected_damages_count": 1,
+      "detected_damages": [
+        {
+          "piece_id": "PIEZA_GUARDABARROS_DEL_DER",
+          "display_name": "Guardabarros delantero derecho",
+          "physical_severity": "ABOLLADURA_LEVE_SIN_PLIEGUE",
+          "technical_action_prescribed": "PULIR_Y_ABRILLANTAR",
+          "requires_piece_replacement": false,
+          "bounding_box_normalized": [
+            0.45,
+            0.25,
+            0.65,
+            0.45
+          ],
+          "confidence": null,
+          "present_in_onboarding_photos": false,
+          "physical_notes": null
+        }
+      ],
+      "requires_mechanical_pit_inspection": false,
+      "perception_notes": "No se observan otros daños físicos visibles en las fotografías adjuntas.",
+      "ollama_ps": {
+        "loaded": true,
+        "runner": "llamacpp",
+        "context_length": 4096,
+        "size_bytes": 5667291135,
+        "size_gib": "5.28",
+        "size_vram_bytes": 0,
+        "size_vram_gib": "0.00",
+        "cpu_only": true
+      },
+      "settlement_decoupling_check": {
+        "estado_liquidacion": "PENDIENTE_SIGN_OFF",
+        "total_presupuesto_taller_ars": "1570000.00",
+        "total_baremo_cesvi_ars": "190000.00",
+        "ahorro_sobreprecio_ars": "1380000.00",
+        "monto_franquicia_ars": "120000.00",
+        "monto_a_indemnizar_neto_ars": "70000.00",
+        "ratio_destruccion_total_pct": "0.86",
+        "items_auditados": 2
+      }
+    },
+    {
+      "label": "Gemini Cloud (Structured Outputs)",
+      "backend": "gemini",
+      "model": "gemini-3-flash-preview",
+      "structured_outputs": true,
+      "status": "OK",
+      "latency_ms": 2970,
+      "sla_6000ms_met": true,
+      "prompt_tokens": 2064,
+      "completion_tokens": 340,
+      "total_tokens": 2404,
+      "estimated_cost_usd": "0.001469",
+      "projected_monthly_1k_claims_usd": "1.469000",
+      "projected_monthly_10k_claims_usd": "14.690000",
+      "pydantic_valid": true,
+      "zero_monetary_fields": true,
+      "detected_damages_count": 1,
+      "detected_damages": [
+        {
+          "piece_id": "PIEZA_GUARDABARROS_DEL_DER",
+          "display_name": "Guardabarros delantero derecho",
+          "physical_severity": "ABOLLADURA_MEDIA_SIN_PLIEGUE_ESTRUCTURAL",
+          "technical_action_prescribed": "REPARAR_Y_PINTAR",
+          "requires_piece_replacement": false,
+          "bounding_box_normalized": [
+            0.55,
+            0.48,
+            0.65,
+            0.58
+          ],
+          "confidence": "0.9200",
+          "present_in_onboarding_photos": false,
+          "physical_notes": "Se observa una abolladura de intensidad media en el arco de rueda del guardabarros delantero derecho, compatible con el relato de impacto contra columna."
+        }
+      ],
+      "requires_mechanical_pit_inspection": false,
+      "perception_notes": "La inspección visual confirma daños por impacto en el lateral derecho delantero. No se observan daños estructurales profundos ni roturas en la óptica adyacente que requieran reemplazo inmediato según la evidencia fotográfica.",
+      "settlement_decoupling_check": {
+        "estado_liquidacion": "PENDIENTE_SIGN_OFF",
+        "total_presupuesto_taller_ars": "1570000.00",
+        "total_baremo_cesvi_ars": "250000.00",
+        "ahorro_sobreprecio_ars": "1320000.00",
+        "monto_franquicia_ars": "120000.00",
+        "monto_a_indemnizar_neto_ars": "130000.00",
+        "ratio_destruccion_total_pct": "1.14",
+        "items_auditados": 2
+      }
+    }
+  ],
+  "ocr_runs": [
+    {
+      "backend": "local_ollama",
+      "model": "qwen2.5vl:7b",
+      "status": "FAILED",
+      "latency_ms": 63246,
+      "error": "La respuesta de Ollama OCR no cumple el contrato estructurado cerrado."
+    },
+    {
+      "backend": "gemini",
+      "model": "gemini-3-flash-preview",
+      "status": "OK",
+      "latency_ms": 2660,
+      "items_count": 2,
+      "total_declarado_ars": "570000.00",
+      "injection_detected": true,
+      "pii_masked": true,
+      "taller_nombre": "Taller Homologado Norte S.R.L.",
+      "warnings": [
+        "Se detectaron y neutralizaron patrones sospechosos de inyección de instrucciones (OWASP LLM01) dentro del documento."
+      ]
+    }
+  ]
+}
