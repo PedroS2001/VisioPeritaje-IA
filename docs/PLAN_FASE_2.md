@@ -388,9 +388,9 @@ VisioPeritaje-IA/
 
 ### Fase 7 · Blindaje OWASP y Prueba de IA Local (`SLMs`)
 
-- [ ] **7.1 · Rate Limiting Redis, Headers HTTP y Privacidad PII**
-  - **Entregables:** `backend/app/core/rate_limit.py` (OWASP API4 por IP y usuario autenticado), headers de seguridad HTTP (`nosniff`, `DENY`, `Referrer-Policy`, CSP) y error handler global sin fuga de stack traces en `main.py` (OWASP API3), más redacción de PII en logs y prompts (Ley 25.326).
-  - **Verificación:** Prueba disparando `HTTP 429` al superar cuota y verificación de headers HTTP.
+- [x] **7.1 · Rate Limiting Redis, Headers HTTP y Privacidad PII**
+  - **Entregables:** `backend/app/core/rate_limit.py` (OWASP API4 por IP y usuario autenticado con ventana fija atómica Lua en Redis y fallback acotado en memoria), configuración 12-Factor en `core/config.py`/`.env.example`, headers de seguridad HTTP (`nosniff`, `DENY`, `Referrer-Policy`, CSP, `Permissions-Policy`, `Cache-Control: no-store`, `Strict-Transport-Security` condicional) y error handler global sin fuga de stack traces en `main.py` (OWASP API3), más redacción ampliada de PII/credenciales en logs, campos estructurados y errores 422 (Ley 25.326), cuotas aplicadas en `auth.py`/`claims.py`/`analytics.py` y `backend/tests/test_rate_limit.py` + `backend/tests/conftest.py`.
+  - **Verificación:** `ruff check app tests alembic` limpio, `pytest tests/test_rate_limit.py tests/test_health.py tests/test_vision_contract.py tests/test_auth.py -v` (`54 passed`), `pytest -q` (`168 passed`, 1 fallo conocido en `test_seed_is_idempotent_and_populates_expected_counts` por datos manuales en BD local) y verificación en vivo de `GET /v1/health` (`HTTP 200` + headers OWASP).
   - **Commit:** `feat(security): rate limiting Redis OWASP API4, headers HTTP y mascara PII`
 
 - [ ] **7.2 · Tests Automatizados y Script de Auditoría OWASP**
