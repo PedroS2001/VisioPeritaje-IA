@@ -27,6 +27,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.config import Settings, get_settings
+from app.core.rate_limit import enforce_user_rate_limit
 from app.core.security import get_current_user, get_tenant_db_session, require_roles
 from app.models.ai_assessment import DictamenPericialIA
 from app.models.claim import (
@@ -482,6 +484,15 @@ async def parse_budget_document_endpoint(
     _db: AsyncSession = Depends(get_tenant_db_session),
 ) -> ParsedBudgetDraftResponse:
     """Extrae un borrador estructurado de presupuesto desde PDF o foto con defensa LLM01."""
+    settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
+    await enforce_user_rate_limit(
+        request,
+        user_id=current_user.id,
+        scope="budget_ocr_user",
+        limit=settings.rate_limit_analyze_per_minute,
+        window_seconds=60,
+    )
+
     raw_bytes = await file.read(MAX_BUDGET_DOCUMENT_BYTES + 1)
     if len(raw_bytes) > MAX_BUDGET_DOCUMENT_BYTES:
         raise HTTPException(
@@ -489,7 +500,6 @@ async def parse_budget_document_endpoint(
             detail="El documento supera el límite máximo permitido de 10 MB.",
         )
 
-    settings = getattr(request.app.state, "settings", None)
     try:
         result = await parse_budget_document(
             raw_bytes=raw_bytes,
@@ -670,6 +680,7 @@ async def list_claims(
 
 @router.post("", response_model=ClaimDetailResponse, status_code=status.HTTP_201_CREATED)
 async def create_claim(
+    request: Request,
     payload: ClaimCreateRequest,
     current_user: User = Depends(
         require_roles(UserRole.TALLER, UserRole.PERITO_AUDITOR, UserRole.GERENTE_ANTIFRAUDE)
@@ -677,6 +688,15 @@ async def create_claim(
     db: AsyncSession = Depends(get_tenant_db_session),
 ) -> ClaimDetailResponse:
     """Crea un expediente de siniestro calculando el vencimiento SLA Art. 56 (30 días)."""
+    settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
+    await enforce_user_rate_limit(
+        request,
+        user_id=current_user.id,
+        scope="claims_create_user",
+        limit=settings.rate_limit_claims_per_hour,
+        window_seconds=3600,
+    )
+
     vehiculo_stmt = (
         select(Vehiculo)
         .options(selectinload(Vehiculo.poliza))
@@ -866,6 +886,15 @@ async def upload_evidence_pack(
     forensics: ForensicsPipeline = Depends(get_forensics_pipeline),
 ) -> EvidenceUploadPackResponse:
     """Valida fotos en CPU a costo USD 0, persiste evidencia inmutable/WebP y encola análisis."""
+    settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
+    await enforce_user_rate_limit(
+        request,
+        user_id=current_user.id,
+        scope="evidence_upload_user",
+        limit=settings.rate_limit_upload_per_minute,
+        window_seconds=60,
+    )
+
     siniestro = await _get_authorized_claim(db, claim_id, current_user)
 
     if not files or len(files) > _MAX_FILES_PER_PACK:
@@ -1133,6 +1162,15 @@ async def analyze_claim_damage(
     orchestrator: VLMOrchestrator = Depends(get_vlm_orchestrator),
 ) -> VisionDamageAssessmentResponse:
     """Ejecuta el pipeline resiliente de análisis perceptual VLM y screening antifraude."""
+    settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
+    await enforce_user_rate_limit(
+        request,
+        user_id=current_user.id,
+        scope="vlm_analyze_user",
+        limit=settings.rate_limit_analyze_per_minute,
+        window_seconds=60,
+    )
+
     siniestro = await _get_authorized_claim(db, claim_id, current_user, load_details=True)
     effective_payload = payload or AnalyzeDamageRequest()
     request_id = getattr(request.state, "request_id", "-")

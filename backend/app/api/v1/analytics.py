@@ -16,6 +16,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import Settings, get_settings
 from app.core.database import set_tenant_context
+from app.core.rate_limit import enforce_user_rate_limit
 from app.core.security import get_tenant_db_session, require_roles
 from app.models.ai_assessment import DictamenPericialIA
 from app.models.claim import PresupuestoTaller, Siniestro
@@ -624,6 +625,14 @@ async def retry_dlq_claim(
 ) -> DlqRetryResponse:
     """Reprocesa un expediente caído en dlq:vlm_failed y registra AuditLog."""
     settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
+    await enforce_user_rate_limit(
+        request,
+        user_id=current_user.id,
+        scope="vlm_analyze_user",
+        limit=settings.rate_limit_analyze_per_minute,
+        window_seconds=60,
+    )
+
     siniestro = (
         await db.execute(
             select(Siniestro)

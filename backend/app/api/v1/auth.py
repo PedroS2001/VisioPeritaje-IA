@@ -13,6 +13,12 @@ from app.core.database import (
     set_auth_lookup_email,
     set_tenant_context,
 )
+from app.core.rate_limit import (
+    enforce_ip_rate_limit,
+    extract_client_ip,
+    get_rate_limiter,
+    hash_identifier,
+)
 from app.core.security import (
     create_access_token,
     get_current_user,
@@ -44,6 +50,23 @@ async def login(
     db: AsyncSession = Depends(get_db_session),
 ) -> TokenResponse:
     """Autentica al usuario contra PostgreSQL RLS y emite un Bearer JWT."""
+    settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
+    await enforce_ip_rate_limit(
+        request,
+        scope="auth_login_ip",
+        limit=settings.rate_limit_login_per_minute,
+        window_seconds=60,
+    )
+    limiter = get_rate_limiter(request)
+    fail_id = f"{extract_client_ip(request, settings)}:{hash_identifier(payload.email)}"
+    await limiter.ensure_not_blocked(
+        scope="auth_login_fail",
+        identifier=fail_id,
+        limit=settings.rate_limit_login_failures_per_minute,
+        window_seconds=60,
+        request=request,
+    )
+
     normalized_email = await set_auth_lookup_email(db, payload.email)
     user = (
         await db.execute(select(User).where(func.lower(User.email) == normalized_email))
@@ -51,6 +74,12 @@ async def login(
 
     if user is None:
         verify_dummy_password(payload.password)
+        await limiter.check(
+            scope="auth_login_fail",
+            identifier=fail_id,
+            limit=settings.rate_limit_login_failures_per_minute,
+            window_seconds=60,
+        )
         logger.warning(
             "Intento de login fallido: usuario no encontrado (%s)",
             normalized_email,
@@ -59,6 +88,12 @@ async def login(
         raise _invalid_credentials()
 
     if not verify_password(payload.password, user.password_hash) or not user.activo:
+        await limiter.check(
+            scope="auth_login_fail",
+            identifier=fail_id,
+            limit=settings.rate_limit_login_failures_per_minute,
+            window_seconds=60,
+        )
         logger.warning(
             "Intento de login fallido: credenciales inválidas o usuario inactivo (%s)",
             normalized_email,
@@ -73,6 +108,12 @@ async def login(
         await db.execute(select(Tenant).where(Tenant.id == user.tenant_id))
     ).scalar_one_or_none()
     if tenant is None or not tenant.activo:
+        await limiter.check(
+            scope="auth_login_fail",
+            identifier=fail_id,
+            limit=settings.rate_limit_login_failures_per_minute,
+            window_seconds=60,
+        )
         logger.warning(
             "Intento de login fallido: tenant inactivo o inexistente (%s)",
             str(user.tenant_id),
@@ -80,7 +121,6 @@ async def login(
         )
         raise _invalid_credentials()
 
-    settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
     token, expires_in = create_access_token(
         user_id=user.id,
         tenant_id=user.tenant_id,

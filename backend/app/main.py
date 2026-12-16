@@ -18,7 +18,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.api.v1.router import api_v1_router
 from app.core.config import Settings, get_settings
 from app.core.database import create_db_engine, create_session_factory
-from app.core.logging import configure_logging, get_request_id, request_id_ctx
+from app.core.logging import configure_logging, get_request_id, mask_pii, request_id_ctx
+from app.core.rate_limit import (
+    RateLimitExceededError,
+    create_rate_limiter,
+    enforce_ip_rate_limit,
+)
 from app.services.embeddings import create_embedding_provider
 from app.services.forensics import ForensicsError, create_forensics_pipeline
 from app.services.settlement_engine import SettlementError
@@ -48,7 +53,24 @@ def _resolve_request_id(request: Request) -> str:
     return uuid4().hex
 
 
-def _apply_security_headers(response: Response, path: str, request_id: str) -> Response:
+def _request_transport_flags(request: Request, settings: Settings) -> tuple[bool, bool]:
+    """Determina si la solicitud llegó por HTTPS y si corre en entorno de producción."""
+    is_https = (
+        request.url.scheme == "https"
+        or request.headers.get("X-Forwarded-Proto", "").strip().lower() == "https"
+    )
+    is_production = settings.app_env.strip().lower() == "production"
+    return is_https, is_production
+
+
+def _apply_security_headers(
+    response: Response,
+    path: str,
+    request_id: str,
+    *,
+    is_https: bool = False,
+    is_production: bool = False,
+) -> Response:
     """Inyecta X-Request-ID y cabeceras HTTP de seguridad OWASP en la respuesta."""
     is_docs = any(path == p or path.startswith(f"{p}/") for p in _DOCS_PATHS)
     response.headers["X-Request-ID"] = request_id
@@ -56,6 +78,11 @@ def _apply_security_headers(response: Response, path: str, request_id: str) -> R
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Content-Security-Policy"] = _DOCS_CSP if is_docs else _API_CSP
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if not is_docs and "Cache-Control" not in response.headers:
+        response.headers["Cache-Control"] = "no-store"
+    if is_production or is_https:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
 
@@ -68,6 +95,8 @@ def _build_error_response(
     path: str,
     details: Any = None,
     headers: Mapping[str, str] | None = None,
+    is_https: bool = False,
+    is_production: bool = False,
 ) -> JSONResponse:
     """Construye respuesta JSON de error sin exponer stack traces ni detalles internos."""
     error_body: dict[str, Any] = {
@@ -82,7 +111,13 @@ def _build_error_response(
         content={"error": error_body},
         headers=dict(headers) if headers else None,
     )
-    return _apply_security_headers(response, path=path, request_id=request_id)
+    return _apply_security_headers(
+        response,
+        path=path,
+        request_id=request_id,
+        is_https=is_https,
+        is_production=is_production,
+    )
 
 
 @asynccontextmanager
@@ -104,6 +139,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.db_engine = db_engine
     app.state.db_session_factory = db_session_factory
     app.state.redis_client = redis_client
+    app.state.rate_limiter = create_rate_limiter(settings, redis_client)
     app.state.storage_adapter = create_storage_adapter(settings)
     app.state.forensics_pipeline = create_forensics_pipeline(settings)
     app.state.embedding_provider = create_embedding_provider(settings)
@@ -152,7 +188,15 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Request-ID", "X-Evidence-SHA256"],
+        expose_headers=[
+            "X-Request-ID",
+            "X-Evidence-SHA256",
+            "Retry-After",
+            "X-RateLimit-Limit",
+            "X-RateLimit-Remaining",
+            "X-RateLimit-Reset",
+            "Content-Disposition",
+        ],
     )
 
     @application.middleware("http")
@@ -162,10 +206,56 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         token = request_id_ctx.set(req_id)
         start = time.perf_counter()
         status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+        is_https, is_production = _request_transport_flags(request, settings)
         try:
+            if (
+                request.method != "OPTIONS"
+                and request.url.path.startswith("/v1/")
+                and request.url.path != "/v1/health"
+            ):
+                try:
+                    await enforce_ip_rate_limit(
+                        request,
+                        scope="api_ip",
+                        limit=settings.rate_limit_ip_per_minute,
+                        window_seconds=60,
+                    )
+                except RateLimitExceededError as exc:
+                    status_code = status.HTTP_429_TOO_MANY_REQUESTS
+                    return _build_error_response(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        code="RATE_LIMIT_EXCEEDED",
+                        message=exc.message,
+                        request_id=req_id,
+                        path=request.url.path,
+                        details={
+                            "scope": exc.scope,
+                            "limit": exc.limit,
+                            "window_seconds": exc.window_seconds,
+                            "retry_after_seconds": exc.retry_after_seconds,
+                        },
+                        headers=exc.headers,
+                        is_https=is_https,
+                        is_production=is_production,
+                    )
+
             response = await call_next(request)
             status_code = response.status_code
-            return _apply_security_headers(response, path=request.url.path, request_id=req_id)
+            rate_decision = getattr(request.state, "rate_limit_decision", None)
+            if (
+                rate_decision is not None
+                and response.status_code != status.HTTP_429_TOO_MANY_REQUESTS
+            ):
+                for header_name, header_val in rate_decision.to_headers().items():
+                    if header_name not in response.headers:
+                        response.headers[header_name] = header_val
+            return _apply_security_headers(
+                response,
+                path=request.url.path,
+                request_id=req_id,
+                is_https=is_https,
+                is_production=is_production,
+            )
         finally:
             latency_ms = round((time.perf_counter() - start) * 1000, 2)
             client_ip = request.client.host if request.client else "-"
@@ -182,9 +272,34 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             )
             request_id_ctx.reset(token)
 
+    @application.exception_handler(RateLimitExceededError)
+    async def rate_limit_exception_handler(
+        request: Request,
+        exc: RateLimitExceededError,
+    ) -> JSONResponse:
+        req_id = getattr(request.state, "request_id", get_request_id())
+        is_https, is_production = _request_transport_flags(request, settings)
+        return _build_error_response(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            code="RATE_LIMIT_EXCEEDED",
+            message=exc.message,
+            request_id=req_id,
+            path=request.url.path,
+            details={
+                "scope": exc.scope,
+                "limit": exc.limit,
+                "window_seconds": exc.window_seconds,
+                "retry_after_seconds": exc.retry_after_seconds,
+            },
+            headers=exc.headers,
+            is_https=is_https,
+            is_production=is_production,
+        )
+
     @application.exception_handler(StarletteHTTPException)
     async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         req_id = getattr(request.state, "request_id", get_request_id())
+        is_https, is_production = _request_transport_flags(request, settings)
         if isinstance(exc.detail, dict):
             message = str(exc.detail.get("message") or "Error en la solicitud.")
             details = exc.detail
@@ -199,6 +314,8 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             path=request.url.path,
             details=details,
             headers=exc.headers,
+            is_https=is_https,
+            is_production=is_production,
         )
 
     @application.exception_handler(ForensicsError)
@@ -207,6 +324,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         exc: ForensicsError,
     ) -> JSONResponse:
         req_id = getattr(request.state, "request_id", get_request_id())
+        is_https, is_production = _request_transport_flags(request, settings)
         return _build_error_response(
             status_code=exc.http_status,
             code=exc.code,
@@ -214,6 +332,8 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             request_id=req_id,
             path=request.url.path,
             details=exc.details or None,
+            is_https=is_https,
+            is_production=is_production,
         )
 
     @application.exception_handler(SettlementError)
@@ -222,12 +342,15 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         exc: SettlementError,
     ) -> JSONResponse:
         req_id = getattr(request.state, "request_id", get_request_id())
+        is_https, is_production = _request_transport_flags(request, settings)
         return _build_error_response(
             status_code=exc.http_status,
             code=exc.code,
             message=exc.message,
             request_id=req_id,
             path=request.url.path,
+            is_https=is_https,
+            is_production=is_production,
         )
 
     @application.exception_handler(RequestValidationError)
@@ -236,10 +359,11 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         exc: RequestValidationError,
     ) -> JSONResponse:
         req_id = getattr(request.state, "request_id", get_request_id())
+        is_https, is_production = _request_transport_flags(request, settings)
         sanitized_errors = [
             {
                 "loc": list(err.get("loc", ())),
-                "msg": err.get("msg", "Valor inválido."),
+                "msg": mask_pii(str(err.get("msg", "Valor inválido."))),
                 "type": err.get("type", "value_error"),
             }
             for err in exc.errors()
@@ -251,11 +375,14 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             request_id=req_id,
             path=request.url.path,
             details=sanitized_errors,
+            is_https=is_https,
+            is_production=is_production,
         )
 
     @application.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
         req_id = getattr(request.state, "request_id", get_request_id())
+        is_https, is_production = _request_transport_flags(request, settings)
         logger.error(
             "Error interno no controlado (%s)",
             type(exc).__name__,
@@ -273,6 +400,8 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             message="Ocurrió un error interno inesperado. Consulte con soporte usando request_id.",
             request_id=req_id,
             path=request.url.path,
+            is_https=is_https,
+            is_production=is_production,
         )
 
     application.include_router(api_v1_router, prefix="/v1")

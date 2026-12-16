@@ -40,8 +40,15 @@ class Settings(BaseSettings):
     jwt_secret_key: str = "CHANGE_ME_GENERATE_WITH_OPENSSL_RAND_HEX_32"
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 60
-    rate_limit_claims_per_hour: int = 20
-    rate_limit_analyze_per_minute: int = 10
+    rate_limit_enabled: bool = True
+    rate_limit_key_prefix: str = "visio:rl"
+    rate_limit_trust_proxy_headers: bool = False
+    rate_limit_ip_per_minute: int = Field(default=300, ge=1)
+    rate_limit_login_per_minute: int = Field(default=120, ge=1)
+    rate_limit_login_failures_per_minute: int = Field(default=10, ge=1)
+    rate_limit_claims_per_hour: int = Field(default=20, ge=1)
+    rate_limit_upload_per_minute: int = Field(default=30, ge=1)
+    rate_limit_analyze_per_minute: int = Field(default=10, ge=1)
 
     # --- PostgreSQL 16 + pgvector ---
     database_url: str = "postgresql+asyncpg://visio:visio_dev_password@localhost:5432/visioperitaje"

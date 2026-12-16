@@ -19,7 +19,7 @@ _CUIT_RE = re.compile(
     re.IGNORECASE,
 )
 _DNI_RE = re.compile(
-    r"\bdni(?:\s*n[°ºo]\.?)?[:.\s-]*(?:\d{1,2}\.\d{3}\.\d{3}|\d{7,8})\b",
+    r"\b(?:dni|documento|doc\.?)(?:\s*n[°ºo]\.?)?[:.\s-]*(?:\d{1,2}\.\d{3}\.\d{3}|\d{7,8})\b",
     re.IGNORECASE,
 )
 _PHONE_RE = re.compile(
@@ -29,6 +29,17 @@ _PHONE_RE = re.compile(
     r"|(?<!\d)(?:\(?0\d{2,4}\)?[\s-]?)(?:15[\s-]?)?\d{3,4}[\s-]?\d{4}\b"
     r"|\b15[\s-]\d{4}[\s-]?\d{4}\b"
     r")",
+    re.IGNORECASE,
+)
+_BEARER_TOKEN_RE = re.compile(
+    r"\bBearer\s+[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b",
+    re.IGNORECASE,
+)
+_API_KEY_RE = re.compile(r"\b(?:AIza[0-9A-Za-z\-_]{30,}|sk-[A-Za-z0-9]{20,})\b")
+_THIRD_PARTY_PLATE_RE = re.compile(
+    r"(\b(?:tercer[oa]s?|otro\s+veh[íi]culo|contrari[oa]|embistente|testigo)\b"
+    r"[^.\n]{0,60}?\b(?:patente|dominio)\s*[:#-]?\s*)"
+    r"([A-Z]{2}[-\s]?\d{3}[-\s]?[A-Z]{2}|[A-Z]{3}[-\s]?\d{3})\b",
     re.IGNORECASE,
 )
 
@@ -46,6 +57,9 @@ _STRUCTURED_FIELDS = (
     "decision",
     "estado_liquidacion",
     "estado_siniestro",
+    "rate_limit_scope",
+    "retry_after_seconds",
+    "rate_limit_backend",
 )
 
 
@@ -60,13 +74,29 @@ def set_request_id(request_id: str) -> None:
 
 
 def mask_pii(value: str) -> str:
-    """Enmascara datos personales identificables en mensajes de log (Ley 25.326)."""
-    masked = _EMAIL_RE.sub("[REDACTED_EMAIL]", value)
+    """Enmascara datos personales identificables y credenciales en texto (Ley 25.326)."""
+    masked = _BEARER_TOKEN_RE.sub("Bearer [REDACTED_TOKEN]", value)
+    masked = _API_KEY_RE.sub("[REDACTED_API_KEY]", masked)
+    masked = _EMAIL_RE.sub("[REDACTED_EMAIL]", masked)
     masked = _CBU_RE.sub("[REDACTED_CBU]", masked)
     masked = _CUIT_RE.sub("[REDACTED_CUIT]", masked)
     masked = _DNI_RE.sub("[REDACTED_DNI]", masked)
     masked = _PHONE_RE.sub("[REDACTED_PHONE]", masked)
+    masked = _THIRD_PARTY_PLATE_RE.sub(r"\1[REDACTED_PLATE]", masked)
     return masked
+
+
+def mask_pii_value(value: Any) -> Any:
+    """Enmascara PII de forma recursiva en strings, diccionarios, listas y tuplas."""
+    if isinstance(value, str):
+        return mask_pii(value)
+    if isinstance(value, list):
+        return [mask_pii_value(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(mask_pii_value(item) for item in value)
+    if isinstance(value, dict):
+        return {key: mask_pii_value(val) for key, val in value.items()}
+    return value
 
 
 class JsonFormatter(logging.Formatter):
@@ -85,7 +115,7 @@ class JsonFormatter(logging.Formatter):
         for field in _STRUCTURED_FIELDS:
             value = getattr(record, field, None)
             if value is not None:
-                payload[field] = value
+                payload[field] = mask_pii_value(value)
 
         if record.exc_info:
             exc_type = record.exc_info[0].__name__ if record.exc_info[0] else "Exception"
