@@ -393,9 +393,9 @@ VisioPeritaje-IA/
   - **Verificación:** `ruff check app tests alembic` limpio, `pytest tests/test_rate_limit.py tests/test_health.py tests/test_vision_contract.py tests/test_auth.py -v` (`54 passed`), `pytest -q` (`168 passed`, 1 fallo conocido en `test_seed_is_idempotent_and_populates_expected_counts` por datos manuales en BD local) y verificación en vivo de `GET /v1/health` (`HTTP 200` + headers OWASP).
   - **Commit:** `feat(security): rate limiting Redis OWASP API4, headers HTTP y mascara PII`
 
-- [ ] **7.2 · Tests Automatizados y Script de Auditoría OWASP**
-  - **Entregables:** `backend/tests/test_security_owasp.py` y `scripts/security_audit_check.py` validando los 4 vectores obligatorios (`LLM01`, `API3`, `Privacidad`, `API4`) y chequeo de cero secretos en el repositorio.
-  - **Verificación:** `pytest tests/test_security_owasp.py` 100% verde.
+- [x] **7.2 · Tests Automatizados y Script de Auditoría OWASP**
+  - **Entregables:** `backend/tests/test_security_owasp.py` (14 pruebas dedicadas sobre `LLM01`, `API3`, `Privacidad Ley 25.326` y `API4`), `scripts/security_audit_check.py` (auditoría CLI en biblioteca estándar Python para higiene Git/cero secretos, análisis estático AST/OWASP y verificación HTTP en vivo con modo `--skip-live`) y evidencia de silicio en `docs/evidencia_entrega_2/phase7_owasp_audit.json` y `docs/evidencia_entrega_2/phase7_owasp_audit.md`.
+  - **Verificación:** `ruff check app tests alembic` (`All checks passed!`), `pytest tests/test_security_owasp.py -v` (`14 passed in 4.10s`), `python scripts/security_audit_check.py --base-url http://127.0.0.1:8000` (`17/17 checks OK`), `--skip-live` (`13/13 checks OK`) y regresión completa `pytest -q` (`182 passed`, 1 fallo conocido en `test_seed_is_idempotent_and_populates_expected_counts` por datos manuales previos en BD local).
   - **Commit:** `test(security): suite OWASP LLM01/API3/API4 y auditoria de privacidad`
 
 - [ ] **7.3 · Benchmark Empírico con Ollama Local (`SLMs`)**
