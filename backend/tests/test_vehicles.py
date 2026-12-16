@@ -390,10 +390,16 @@ async def test_vehicles_create_rbac_oem_autogen_and_claim_integration() -> None:
 
 
 def _make_sharp_onboarding_png_bytes(seed: int = 11) -> bytes:
-    """Genera una imagen sintética nítida y bien iluminada válida para forensics."""
-    rng = np.random.default_rng(seed)
-    canvas = rng.integers(85, 195, size=(640, 640, 3), dtype=np.uint8)
-    for step in range(40, 600, 48):
+    """Genera una imagen sintética estructurada, nítida y bien iluminada para forensics."""
+    height, width = 640, 640
+    y_grad = np.linspace(75 + (seed % 15), 185 + (seed % 15), height, dtype=np.uint8)[:, None]
+    x_grad = np.linspace(65 + (seed % 19), 175 + (seed % 19), width, dtype=np.uint8)[None, :]
+    canvas = np.empty((height, width, 3), dtype=np.uint8)
+    canvas[:, :, 0] = (y_grad // 2 + 45).astype(np.uint8)
+    canvas[:, :, 1] = ((255 - y_grad) // 3 + x_grad // 2).astype(np.uint8)
+    canvas[:, :, 2] = (y_grad // 2 + x_grad // 2).astype(np.uint8)
+    offset = (seed * 7) % 32
+    for step in range(40 + offset, 580, 48):
         cv2.rectangle(canvas, (step, step), (640 - step, 640 - step), (235, 210, 45), 3)
         cv2.line(canvas, (step, 40), (640 - step, 600), (30, 60, 210), 2)
     pil_img = Image.fromarray(cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB))

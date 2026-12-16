@@ -78,7 +78,7 @@ class Settings(BaseSettings):
     max_upload_size_mb: int = 15
     forensics_laplacian_threshold: float = 100.0
     forensics_brightness_threshold: float = 30.0
-    forensics_timeout_ms: int = Field(default=800, gt=0)
+    forensics_timeout_ms: int = Field(default=2500, gt=0)
     forensics_exif_max_distance_km: float = Field(default=50.0, gt=0.0)
     forensics_ela_alert_threshold: float = Field(default=25.0, gt=0.0)
     forensics_webp_size: int = Field(default=1024, gt=0)
