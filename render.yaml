@@ -1,0 +1,61 @@
+services:
+  - type: web
+    name: visioperitaje-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: free
+    healthCheckPath: /v1/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: JWT_ALGORITHM
+        value: HS256
+      - key: JWT_ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "60"
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: LLM_BACKEND
+        value: gemini
+      - key: GEMINI_MODEL_TIER1
+        value: gemini-3-flash-preview
+      - key: GEMINI_MODEL_TIER2
+        value: gemini-3-flash-preview
+      - key: STORAGE_BACKEND
+        value: s3
+      - key: S3_AUTO_CREATE_BUCKETS
+        value: "false"
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: RATE_LIMIT_TRUST_PROXY_HEADERS
+        value: "true"
+      - key: VLM_READ_TIMEOUT_MS
+        value: "25000"
+      - key: RUN_MIGRATIONS_ON_STARTUP
+        value: "true"
+      - key: RUN_SEED_ON_STARTUP
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_ACCESS_KEY
+        sync: false
+      - key: S3_SECRET_KEY
+        sync: false
+      - key: S3_BUCKET_RAW
+        sync: false
+      - key: S3_BUCKET_WEBP
+        sync: false

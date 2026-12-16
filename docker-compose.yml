@@ -86,6 +86,8 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      args:
+        INSTALL_DEV: "true"
     container_name: visio-backend
     restart: unless-stopped
     env_file:
