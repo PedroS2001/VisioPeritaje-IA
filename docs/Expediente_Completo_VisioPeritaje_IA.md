@@ -180,7 +180,7 @@ El error opuesto (y más peligroso) es conectar un Modelo de Visión-Lenguaje (V
 
 ##### 1. Matemática de *Vision Tokens* y Optimización de Entrada
 
-Los modelos multimodales SOTA (como Gemini 3 Flash Preview —`gemini-3-flash-preview`— o GPT-4o) no procesan imágenes como texto continuo; descomponen la imagen en una cuadrícula de teselas (*tiles*) de tamaño fijo (típicamente `512x512` píxeles):
+Los modelos multimodales SOTA (como Gemini 3.5 Flash / Flash-Lite —`gemini-3.5-flash` / `gemini-3.5-flash-lite`— o GPT-4o) no procesan imágenes como texto continuo; descomponen la imagen en una cuadrícula de teselas (*tiles*) de tamaño fijo (típicamente `512x512` píxeles):
 
 $$\text{Tiles} = \left\lceil \frac{\text{Ancho}}{512} \right\rceil \times \left\lceil \frac{\text{Alto}}{512} \right\rceil$$
 
@@ -244,11 +244,11 @@ Para una aseguradora con **3.000 siniestros mensuales de chapa y pintura**:
 
 Se divide el flujo en dos tiers de inferencia:
 
-* **Tier 1 (80% del volumen = 2.700 llamadas):** Daños de chapa estándar procesados por modelo multimodal ultraeficiente (**Gemini 3 Flash Preview (`gemini-3-flash-preview`) / GPT-4o-mini Vision** a USD 0,30/1M input y USD 2,50/1M output).
+* **Tier 1 (80% del volumen = 2.700 llamadas):** Daños de chapa estándar procesados por modelo multimodal ultraeficiente (**Gemini 3.5 Flash (`gemini-3.5-flash`) / GPT-4o-mini Vision** a USD 0,30/1M input y USD 2,50/1M output).
 
   $$\text{Costo}_{\text{Tier 1}} = \left(\frac{22,95\text{ M}}{1\text{ M}} \times \$0,30\right) + \left(\frac{2,43\text{ M}}{1\text{ M}} \times \$2,50\right) = \$6,885 + \$6,075 = \mathbf{\text{USD } 12,96}$$
 
-* **Tier 2 (20% del volumen = 675 llamadas):** Casos complejos (deformación estructural de parantes, sospecha de destrucción total o presunto fraude) escalados a modelo de alta capacidad (**Gemini 3 Flash Preview (`gemini-3-flash-preview`) / GPT-4o Vision** a USD 2,50/1M input y USD 10,00/1M output de referencia).
+* **Tier 2 (20% del volumen = 675 llamadas):** Casos complejos (deformación estructural de parantes, sospecha de destrucción total o presunto fraude) escalados a modelo de alta capacidad (**Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`) / GPT-4o Vision** a USD 2,50/1M input y USD 10,00/1M output de referencia).
 
   $$\text{Costo}_{\text{Tier 2}} = \left(\frac{5,74\text{ M}}{1\text{ M}} \times \$2,50\right) + \left(\frac{0,61\text{ M}}{1\text{ M}} \times \$10,00\right) = \$14,35 + \$6,10 = \mathbf{\text{USD } 20,45}$$
 
@@ -268,9 +268,9 @@ Se divide el flujo en dos tiers de inferencia:
 
 | :--- | :--- | :---: |
 
-| **1. Inferencia VLM Tier 1 (80% casos)** | 22,95M Input Tokens + 2,43M Output Tokens (Gemini 3 Flash Preview · `gemini-3-flash-preview`) | USD 12,96 |
+| **1. Inferencia VLM Tier 1 (80% casos)** | 22,95M Input Tokens + 2,43M Output Tokens (Gemini 3.5 Flash · `gemini-3.5-flash`) | USD 12,96 |
 
-| **2. Inferencia VLM Tier 2 (20% casos)** | 5,74M Input Tokens + 0,61M Output Tokens (Gemini 3 Flash Preview · `gemini-3-flash-preview`) | USD 20,45 |
+| **2. Inferencia VLM Tier 2 (20% casos)** | 5,74M Input Tokens + 0,61M Output Tokens (Gemini 3.5 Flash-Lite · `gemini-3.5-flash-lite`) | USD 20,45 |
 
 | **3. Margen para Granizo y Reintentos** | Contingencia del +50% sobre inferencia de APIs externas | USD 16,70 |
 
@@ -548,7 +548,7 @@ Para cumplir con los estándares corporativos de una aseguradora (normas ISO 270
 
 | **Inversión Inicial de Capital (CapEx)** | **USD 0** | **USD 0** | **USD 22.000 – USD 32.000**<br/>*(Servidor Dell/HPE + GPU L4 + aranceles de importación)* |
 
-| **Costo Mensual de Inferencia IA Pura** | **~USD 33,40 / mes**<br/>*(3.375 inferencias Gemini 3 Flash Preview · `gemini-3-flash-preview`)* | **USD 580,00 / mes**<br/>*(Instancia fija 24/7 on-demand)* | **USD 0,00 en APIs externas** |
+| **Costo Mensual de Inferencia IA Pura** | **~USD 33,40 / mes**<br/>*(3.375 inferencias Gemini 3.5 Flash / Flash-Lite · `gemini-3.5-flash` / `gemini-3.5-flash-lite`)* | **USD 580,00 / mes**<br/>*(Instancia fija 24/7 on-demand)* | **USD 0,00 en APIs externas** |
 
 | **Costos Asociados (Energía + Clima + Rack)** | USD 0 (incluido) | USD 0 (incluido) | **~USD 160,00 / mes**<br/>*(Consumo eléctrico continuo 550W + PUE)* |
 
@@ -602,7 +602,7 @@ flowchart LR
 
     subgraph PROVIDERS["Proveedores Intercambiables (Hot-Swap)"]
 
-        P_CLOUD["Google / OpenAI API<br/>(Gemini 3 Flash Preview / GPT-4o-mini)<br/>[Activo en Fase 1: USD 33/mes]"]
+        P_CLOUD["Google / OpenAI API<br/>(Gemini 3.5 Flash · Flash-Lite / GPT-4o-mini)<br/>[Activo en Fase 1: USD 33/mes]"]
 
         P_LOCAL["Local vLLM / Triton Server<br/>(Qwen2.5-VL-7B en NVIDIA L4)<br/>[Listo para On-Premise en Fase 2]"]
 
@@ -688,9 +688,9 @@ flowchart TD
 
         VLM_ROUTE["Ruteador Dinámico de Inferencia VLM"]
 
-        VLM_T1["VLM Tier 1: Gemini 3 Flash Preview (gemini-3-flash-preview) / GPT-4o-mini<br/>(80% siniestros estándar: clasificación piezas/daño)"]
+        VLM_T1["VLM Tier 1: Gemini 3.5 Flash (gemini-3.5-flash) / GPT-4o-mini<br/>(80% siniestros estándar: clasificación piezas/daño)"]
 
-        VLM_T2["VLM Tier 2: Gemini 3 Flash Preview (gemini-3-flash-preview) / GPT-4o<br/>(20% siniestros severos / sospecha fraude / colapso estructural)"]
+        VLM_T2["VLM Tier 2: Gemini 3.5 Flash-Lite (gemini-3.5-flash-lite) / GPT-4o<br/>(20% siniestros severos / sospecha fraude / colapso estructural)"]
 
     end
 

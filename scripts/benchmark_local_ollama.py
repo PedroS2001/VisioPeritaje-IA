@@ -655,6 +655,10 @@ def _render_markdown_report(report: dict[str, Any]) -> str:
         f"cuantización `{meta.get('quantization_level')}`, "
         f"formato `{meta.get('format')}`, {meta.get('size_gb')} GB en disco)"
     )
+    gemini_model_label = next(
+        (r["model"] for r in vlm_runs if r.get("backend") == "gemini" and r.get("model")),
+        "gemini-3.5-flash",
+    )
 
     lines: list[str] = [
         "# Benchmark Empírico IA Local (Ollama SLMs) vs. Gemini Cloud — VisioPeritaje IA",
@@ -857,7 +861,7 @@ def _render_markdown_report(report: dict[str, Any]) -> str:
                 f"En el host medido ({host.get('cpu')} + {host.get('gpu')} + "
                 f"{host.get('total_ram_gb')} GB RAM, sin GPU NVIDIA), la inferencia multimodal "
                 "corre 100% en CPU (`size_vram=0`), superando holgadamente el SLA interactivo de "
-                "`6.000 ms` definido para producción. En contraste, `gemini-3-flash-preview` "
+                f"`6.000 ms` definido para producción. En contraste, `{gemini_model_label}` "
                 "responde en pocos segundos con costo marginal por siniestro y cero presión sobre "
                 "la RAM local. Por ello, el despliegue productivo óptimo es híbrido: barrera "
                 "forense local USD 0 + Gemini Flash para peritaje síncrono y SLM local para colas "

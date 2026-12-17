@@ -991,14 +991,14 @@ export const SLA_SEMAPHORE_LABELS: Record<SlaSemaphoreStatus, string> = {
 };
 
 export const VLM_BACKEND_LABELS: Record<string, string> = {
-  gemini: "Gemini Cloud (3 Flash Preview)",
+  gemini: "Gemini Cloud (3.5 Flash / Flash-Lite)",
   local_ollama: "Ollama Local (SLM/VLM)",
   mock: "Mock Determinístico (CI/Demo)",
 };
 
 export const VLM_TIER_LABELS: Record<VlmModelTier, string> = {
-  TIER_1_FLASH_V25: "Tier 1 · Gemini 3 Flash Preview",
-  TIER_2_PRO_V25: "Tier 2 · Gemini 3 Flash Preview",
+  TIER_1_FLASH_V25: "Tier 1 · Gemini 3.5 Flash",
+  TIER_2_PRO_V25: "Tier 2 · Gemini 3.5 Flash-Lite",
   LOCAL_OLLAMA: "Local · Ollama SLM",
   MOCK: "Mock · Determinístico",
 };

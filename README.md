@@ -58,7 +58,7 @@ flowchart TD
     end
 
     subgraph AI["Proveedores IA Intercambiables (LLM_BACKEND)"]
-        GEM["Gemini 3 Flash Preview<br/>(gemini-3-flash-preview · Structured Outputs)"]
+        GEM["Gemini 3.5 Flash / Flash-Lite<br/>(gemini-3.5-flash · gemini-3.5-flash-lite · Structured Outputs)"]
         OLL["Ollama Local (SLM/VLM)<br/>(qwen2.5vl:7b · JSON Schema / num_ctx)"]
         EMB["Embeddings Visuales 768d<br/>(perceptual_768 / siglip_local)"]
     end
@@ -103,7 +103,7 @@ flowchart TD
 | **Base de Datos** | PostgreSQL 16/17 + extensión `pgvector` (HNSW) + Alembic | Combina transacciones ACID financieras (`SELECT ... FOR UPDATE`, RLS multi-tenant) y búsqueda vectorial de similitud coseno `>= 0.88` en el mismo motor sin sincronizar dos bases distintas. |
 | **Caché y Resiliencia** | Redis 7 (local) / Upstash Redis (producción) | Ventana fija atómica Lua para rate limiting OWASP API4, estado compartido del Circuit Breaker, presupuesto diario FinOps y cola `dlq:vlm_failed` (con fallback en memoria para tests). |
 | **Object Storage** | `StorageAdapter` sobre S3 (MinIO local / Supabase Storage prod) | Desacopla evidencia cruda inmutable (`evidence-raw/` + `SHA-256`) de la versión normalizada (`evidence-webp/`), evitando inflar tablas relacionales con binarios. |
-| **IA Multimodal** | Gemini 3 Flash Preview (`gemini`) + Ollama (`qwen2.5vl:7b`) + `mock` | Patrón Strategy `VLMProviderInterface`: `gemini-3-flash-preview` cumple SLA `< 6 s` en nube (`~2.7–3.0 s`, `~USD 0.0013–0.0015`/análisis) y `local_ollama` habilita inferencia on-premise a `USD 0` por token. |
+| **IA Multimodal** | Gemini 3.5 Flash / Flash-Lite (`gemini`) + Ollama (`qwen2.5vl:7b`) + `mock` | Patrón Strategy `VLMProviderInterface`: `gemini-3.5-flash` (Tier 1) y `gemini-3.5-flash-lite` (Tier 2) operan con Structured Outputs bajo SLA `< 6 s` en nube (benchmark previo Gemini Flash `~2.7–3.0 s`, `~USD 0.0013–0.0015`/análisis) y `local_ollama` habilita inferencia on-premise a `USD 0` por token. |
 | **Embeddings 768d** | `EmbeddingProviderInterface` (`perceptual_768` / `siglip_local`) | Vectores normalizados de 768 dimensiones compatibles con contenedores de 512 MB RAM en cloud sin OOM y con detección efectiva de recortes/alteraciones de brillo. |
 | **Despliegue y CI** | Docker Compose + GitHub Actions + Render + Vercel + Supabase | Entorno local 100% reproducible; CI automático (`ruff`, `pytest`, `alembic`, `npm run build`) en cada push; hosting cloud gratuito verificable en vivo. |
 
