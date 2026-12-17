@@ -28,17 +28,18 @@
 
 ## Sección 3 · Evidencia Empírica de Silicio
 
-### 3.1 Capturas de Pantalla del Frontend (`10` capturas verificadas)
+### 3.1 Capturas de Pantalla del Frontend (`11` capturas verificadas)
 
-#### Producción en Vivo (`https://visio-peritaje-ia.vercel.app` · Fase 8)
+#### Producción en Vivo (`https://visio-peritaje-ia.vercel.app` · Fase 8 + Imágenes Reales)
 
 | Captura | Viewport | Escenario Documentado |
 | :--- | :---: | :--- |
-| [`phase8_prod_bandeja_sla_desktop.png`](phase8_prod_bandeja_sla_desktop.png) | `1440×900` | Bandeja de Siniestros y semáforo SLA Art. 56 con los 4 expedientes seed en producción |
-| [`phase8_prod_consola_perito_wf2.png`](phase8_prod_consola_perito_wf2.png) | `1440×900` | Consola del Perito (Wireframe 2) sobre `#2026-088412`: Bounding Boxes SVG, `OnboardingCompare` y auditoría CESVI |
-| [`phase8_prod_finops_dashboard.png`](phase8_prod_finops_dashboard.png) | `1440×900` | Dashboard FinOps, Antifraude (`pgvector` `0.9600`), Circuit Breaker (`CLOSED`) y SLA Art. 56 |
+| [`phase8_prod_login_desktop.png`](phase8_prod_login_desktop.png) | `1440×900` | Pantalla principal de Login JWT en producción con indicador `Sistema operativo` y selector rápido RBAC |
+| [`phase8_prod_bandeja_sla_desktop.png`](phase8_prod_bandeja_sla_desktop.png) | `1440×900` | Bandeja de Siniestros y semáforo SLA Art. 56 con los 4 expedientes de flota real (`Peugeot 208`, `Fiat Cronos`, `Renault Kangoo`, `Volkswagen Gol Trend`) y `#2026-E2E-PROD-82` |
+| [`phase8_prod_consola_perito_wf2.png`](phase8_prod_consola_perito_wf2.png) | `1440×900` | Consola del Perito (Wireframe 2) sobre `#2026-088412`: foto WebP real del `Peugeot 208` desde Supabase S3 (`82.902 B`), Bounding Boxes SVG (`94%`, `96%`) y auditoría CESVI (`$ 1.420.000 → $ 340.000`, neto `$ 220.000`) |
+| [`phase8_prod_finops_dashboard.png`](phase8_prod_finops_dashboard.png) | `1440×900` | Dashboard FinOps en vivo: ahorro CESVI `$ 3.845.000` (`28.17%`), `14.513` tokens (`6` análisis, `USD 0.0203`), latencia media `2393.17 ms`, `pgvector 0.9600` y Circuit Breaker `CLOSED` |
 | [`phase8_prod_captura_movil_422_blur.png`](phase8_prod_captura_movil_422_blur.png) | `390×844` | Asistente móvil (Wireframe 1): rechazo local inmediato en borde ante foto borrosa (Nielsen #5) |
-| [`phase8_prod_captura_movil_webp.png`](phase8_prod_captura_movil_webp.png) | `390×844` | Asistente móvil (Wireframe 1): compresión WebP `1024×1024` en cliente (`2.09 MB → 30.9 KB`, `-99%`) sin desborde horizontal |
+| [`phase8_prod_captura_movil_webp.png`](phase8_prod_captura_movil_webp.png) | `390×844` | Asistente móvil (Wireframe 1): compresión WebP `1024×1024` en cliente sobre foto JPEG real (`cronos_1/frente.jpg`: `474.8 KB → 55.8 KB`, `-88%`) sin desborde horizontal (`scrollWidth = 390 px`) |
 
 #### Entorno Local Reproducible (`Docker Compose` · Fase 5)
 
@@ -54,7 +55,7 @@
 
 | Archivo JSON | Entorno | Endpoints / Flujo Verificado | Métricas Clave Observadas |
 | :--- | :--- | :--- | :--- |
-| [`phase8_prod_api_smoke_http200.json`](phase8_prod_api_smoke_http200.json) | Producción (Render + Supabase + Upstash) | `GET /v1/health`, `GET /docs`, `POST /v1/auth/login`, `GET /v1/claims`, `GET /v1/analytics/finops` | Todos `HTTP 200` (`768.43 ms` health, `231.24 ms` docs, `2051.91 ms` login, `1249.96 ms` claims, `1457.19 ms` finops), `llm_backend: "gemini"`, `4` casos seed |
+| [`phase8_prod_api_smoke_http200.json`](phase8_prod_api_smoke_http200.json) | Producción (Render + Supabase + Upstash) | `GET /v1/health`, `GET /docs`, `POST /v1/auth/login`, `GET /v1/claims`, `GET /v1/claims/{id}`, `GET .../image` (WebP S3), `GET /v1/analytics/finops` | Todos `HTTP 200` (`790.60 ms` health, `217.92 ms` docs, `2521.63 ms` login, `1202.63 ms` claims, `1446.39 ms` detalle `#2026-088412`, `1441.94 ms` WebP real S3 `82.902 B` `RIFF...WEBP`, `1351.64 ms` finops), `llm_backend: "gemini"`, `5` casos |
 | [`phase8_prod_e2e_vlm_settlement_http200.json`](phase8_prod_e2e_vlm_settlement_http200.json) | Producción (Flujo E2E completo `#2026-E2E-PROD-82`) | Barrera `422` → Upload S3 WebP → `gemini-3-flash-preview` → `settlement/calculate` → `sign-off` ERP | `422 EXC_01_OPTICAL_QUALITY` (`1008.26 ms`, USD 0); S3 WebP `102146` bytes (`Lapl. 745.6420`, `pii_rostros_difuminados=1`); Gemini `200` (`2726 ms`, `2263+255=2518` tokens, `USD 0.001316`, `PIEZA_GUARDABARROS_DEL_DER` conf. `0.9400`); CESVI `200` (`2006.07 ms`, `ARS 650.000,00` vs. `190.000,00`, neto `70.000,00`); Sign-off `200` (`1618.32 ms`, `LIQUIDADO_OFICIAL`, `sha256_integrity`) |
 | [`phase3_analyze_damage_http200.json`](phase3_analyze_damage_http200.json) | Local (Mock VLM) | `POST /v1/claims/{id}/analyze-damage` | `HTTP 200`, `12 ms`, `735` tokens, `0` campos monetarios, `2` detecciones físicas con bbox normalizado |
 | [`phase4_settlement_calculate_http200.json`](phase4_settlement_calculate_http200.json) | Local (Caso `#2026-088412`) | `POST /v1/claims/{id}/settlement/calculate` | `HTTP 200`, `74.45 ms`, taller `ARS 1.420.000,00` vs. CESVI `ARS 340.000,00`, ahorro `ARS 1.080.000,00`, neto `ARS 220.000,00` |

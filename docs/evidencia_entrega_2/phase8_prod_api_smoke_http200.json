@@ -1,12 +1,12 @@
 {
-  "captured_at_utc": "2026-12-17T00:16:59.974368+00:00",
+  "captured_at_utc": "2026-12-17T23:11:51.392727+00:00",
   "base_url": "https://visioperitaje-api.onrender.com",
   "endpoints": {
     "GET /v1/health": {
       "status": 200,
-      "latency_ms": 768.43,
+      "latency_ms": 790.6,
       "headers": {
-        "X-Request-ID": "48528b6c5d4b49b8a011209f6936eab1",
+        "X-Request-ID": "b762fe250fba44e6b03a8ddbb5257e91",
         "X-Content-Type-Options": "nosniff",
         "X-Frame-Options": "DENY",
         "Referrer-Policy": "strict-origin-when-cross-origin",
@@ -26,14 +26,14 @@
         "pgvector_extension_available": true,
         "redis": true,
         "llm_backend": "gemini",
-        "timestamp_utc": "2026-12-17T00:16:54.659375+00:00"
+        "timestamp_utc": "2026-12-17T23:11:43.230170+00:00"
       }
     },
     "GET /docs": {
       "status": 200,
-      "latency_ms": 231.24,
+      "latency_ms": 217.92,
       "headers": {
-        "X-Request-ID": "62c91a1cd53242ed98e9232f56ad4ae9",
+        "X-Request-ID": "e85287fb5e654168b783a719b879c0fb",
         "X-Content-Type-Options": "nosniff",
         "X-Frame-Options": "DENY",
         "Referrer-Policy": "strict-origin-when-cross-origin",
@@ -44,9 +44,9 @@
     },
     "POST /v1/auth/login": {
       "status": 200,
-      "latency_ms": 2051.91,
+      "latency_ms": 2521.63,
       "headers": {
-        "X-Request-ID": "0b7cc9b7bd8a49539c3a0d3d7782af2b",
+        "X-Request-ID": "06cdd2c8eae64e6180eefcfc17c36d4e",
         "X-Content-Type-Options": "nosniff",
         "X-Frame-Options": "DENY",
         "Referrer-Policy": "strict-origin-when-cross-origin",
@@ -64,9 +64,9 @@
     },
     "GET /v1/claims": {
       "status": 200,
-      "latency_ms": 1249.96,
+      "latency_ms": 1202.63,
       "headers": {
-        "X-Request-ID": "13b4bde5e32f4f3c908ba42e62602331",
+        "X-Request-ID": "dd8e86685c2f43b69c81de479e095299",
         "X-Content-Type-Options": "nosniff",
         "X-Frame-Options": "DENY",
         "Referrer-Policy": "strict-origin-when-cross-origin",
@@ -75,39 +75,172 @@
         "Cache-Control": "no-store",
         "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
       },
-      "total": 4,
+      "total": 5,
       "items_summary": [
         {
           "numero_siniestro": "#2026-088412",
           "estado": "PENDIENTE_AUDITORIA_HUMANA",
           "patente": "AF-324-KP",
+          "vehiculo": {
+            "marca": null,
+            "modelo": null,
+            "anio": null
+          },
           "flag_sospecha_fraude": false
         },
         {
           "numero_siniestro": "#2026-088415",
           "estado": "DESTRUCCION_TOTAL",
           "patente": "AG-112-TR",
+          "vehiculo": {
+            "marca": null,
+            "modelo": null,
+            "anio": null
+          },
           "flag_sospecha_fraude": false
         },
         {
           "numero_siniestro": "#2026-088419",
           "estado": "PENDIENTE_AUDITORIA_HUMANA",
           "patente": "AF-901-MM",
+          "vehiculo": {
+            "marca": null,
+            "modelo": null,
+            "anio": null
+          },
           "flag_sospecha_fraude": false
         },
         {
           "numero_siniestro": "#2026-088422",
           "estado": "BLOQUEADO_ANTIFRAUDE",
           "patente": "AE-550-ZX",
+          "vehiculo": {
+            "marca": null,
+            "modelo": null,
+            "anio": null
+          },
           "flag_sospecha_fraude": true
+        },
+        {
+          "numero_siniestro": "#2026-E2E-PROD-82",
+          "estado": "LIQUIDADO_OFICIAL",
+          "patente": "AF-324-KP",
+          "vehiculo": {
+            "marca": null,
+            "modelo": null,
+            "anio": null
+          },
+          "flag_sospecha_fraude": false
         }
       ]
     },
+    "GET /v1/claims/7c372914-94eb-51b9-bf9f-6132c67f7cd2": {
+      "status": 200,
+      "latency_ms": 1446.39,
+      "headers": {
+        "X-Request-ID": "65f4ad6379a9499ca550b245ba07a0b6",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+        "Cache-Control": "no-store",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
+      },
+      "numero_siniestro": "#2026-088412",
+      "vehiculo": {
+        "id": "7a74cc40-f0c5-5388-b14e-1ac042118a5d",
+        "vin": "8AD2C5F29PG088412",
+        "patente": "AF-324-KP",
+        "marca": "Peugeot",
+        "modelo": "208",
+        "version": "Feline MT",
+        "anio": 2023,
+        "color": "Gris Artense"
+      },
+      "fotos_count": 5,
+      "fotos_inspeccion_previa_count": 5,
+      "fotos_summary": [
+        {
+          "id": "ba623f36-55e8-59ac-9b88-8c75411cc996",
+          "angulo": "FRONTAL",
+          "tamano_bytes_webp": 82902,
+          "sha256_raw": "03bede810855add7b890ea535eaf4d2550d827e0d9bc80300d2072a51756578d",
+          "varianza_laplaciano": "142.6000",
+          "image_url": "/v1/claims/7c372914-94eb-51b9-bf9f-6132c67f7cd2/evidence/ba623f36-55e8-59ac-9b88-8c75411cc996/image"
+        },
+        {
+          "id": "d76285b3-7c3f-5896-9dea-1a925ea0b63c",
+          "angulo": "LATERAL_IZQ",
+          "tamano_bytes_webp": 103656,
+          "sha256_raw": "9fab01d1f7d9907cb1b25c295248329426630ea9f12ef070c9d76574d1cfda05",
+          "varianza_laplaciano": "142.6000",
+          "image_url": "/v1/claims/7c372914-94eb-51b9-bf9f-6132c67f7cd2/evidence/d76285b3-7c3f-5896-9dea-1a925ea0b63c/image"
+        },
+        {
+          "id": "38f65eb7-7002-54e2-9625-805fc969e320",
+          "angulo": "LATERAL_DER",
+          "tamano_bytes_webp": 77436,
+          "sha256_raw": "0298d4ef75988f600edcb2bce68e8b1493b922af3a8acd607e45148597d6df7d",
+          "varianza_laplaciano": "142.6000",
+          "image_url": "/v1/claims/7c372914-94eb-51b9-bf9f-6132c67f7cd2/evidence/38f65eb7-7002-54e2-9625-805fc969e320/image"
+        },
+        {
+          "id": "ef5ee3cb-e26e-5912-be60-0398c5f9f71b",
+          "angulo": "TRASERA",
+          "tamano_bytes_webp": 82680,
+          "sha256_raw": "09629094ead95031ee3af433c64f1f4167931830f0cfc8b3730e2495f0b9e4d0",
+          "varianza_laplaciano": "142.6000",
+          "image_url": "/v1/claims/7c372914-94eb-51b9-bf9f-6132c67f7cd2/evidence/ef5ee3cb-e26e-5912-be60-0398c5f9f71b/image"
+        },
+        {
+          "id": "23242d67-4bbd-5640-b831-9171d047aa87",
+          "angulo": "TABLERO_KM",
+          "tamano_bytes_webp": 61120,
+          "sha256_raw": "924723f9f0c1726504b10692021166f071c786499fcc6b93d5dd082421c74ced",
+          "varianza_laplaciano": "142.6000",
+          "image_url": "/v1/claims/7c372914-94eb-51b9-bf9f-6132c67f7cd2/evidence/23242d67-4bbd-5640-b831-9171d047aa87/image"
+        }
+      ],
+      "dictamen_ia_summary": {
+        "id": "68afb743-32bf-5ce3-b55a-12fe4a162786",
+        "vlm_backend": "gemini",
+        "vlm_model_name": "gemini-3-flash-preview",
+        "latency_ms": 1420,
+        "total_tokens": 2260,
+        "telemetry_estimated_cost_usd": "0.002100",
+        "detecciones_count": 2
+      },
+      "liquidacion_summary": {
+        "estado": "PENDIENTE_SIGN_OFF",
+        "total_presupuesto_taller": "1420000.00",
+        "total_baremo_cesvi": "340000.00",
+        "ahorro_sobreprecio_detectado": "1080000.00",
+        "monto_a_indemnizar_neto": "220000.00"
+      }
+    },
+    "GET /v1/claims/7c372914-94eb-51b9-bf9f-6132c67f7cd2/evidence/ba623f36-55e8-59ac-9b88-8c75411cc996/image": {
+      "status": 200,
+      "latency_ms": 1441.94,
+      "headers": {
+        "X-Request-ID": "1588011841c94e31a61675645094903f",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+        "Cache-Control": "private, max-age=300",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
+      },
+      "content_type": "image/webp",
+      "content_length_bytes": 82902,
+      "magic_bytes_riff_webp_verified": true
+    },
     "GET /v1/analytics/finops": {
       "status": 200,
-      "latency_ms": 1457.19,
+      "latency_ms": 1351.64,
       "headers": {
-        "X-Request-ID": "ca6d084d19c1442c9b55bcae8281531a",
+        "X-Request-ID": "0276d6ea1fee4109b0f866a9bafc8cfa",
         "X-Content-Type-Options": "nosniff",
         "X-Frame-Options": "DENY",
         "Referrer-Policy": "strict-origin-when-cross-origin",
@@ -117,31 +250,32 @@
         "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
       },
       "body": {
-        "generated_at_utc": "2026-12-17T00:16:59.006682Z",
+        "generated_at_utc": "2026-12-17T23:11:50.812395Z",
         "active_llm_backend": "gemini",
-        "total_claims": 4,
+        "total_claims": 5,
         "claims_by_status": {
           "BLOQUEADO_ANTIFRAUDE": 1,
           "DESTRUCCION_TOTAL": 1,
+          "LIQUIDADO_OFICIAL": 1,
           "PENDIENTE_AUDITORIA_HUMANA": 2
         },
-        "ai_analyses_count": 4,
-        "total_prompt_tokens": 7560,
-        "total_completion_tokens": 1920,
-        "total_tokens": 9480,
-        "total_ai_cost_usd": "0.017630",
-        "avg_ai_cost_per_analysis_usd": "0.004408",
-        "daily_ai_cost_usd": "0.000000",
+        "ai_analyses_count": 6,
+        "total_prompt_tokens": 12086,
+        "total_completion_tokens": 2427,
+        "total_tokens": 14513,
+        "total_ai_cost_usd": "0.020255",
+        "avg_ai_cost_per_analysis_usd": "0.003376",
+        "daily_ai_cost_usd": "0.002625",
         "daily_budget_usd": "5.000000",
         "max_cost_per_claim_usd": "0.025000",
-        "avg_latency_ms": "1672.50",
+        "avg_latency_ms": "2393.17",
         "tier_breakdown": [
           {
             "vlm_model_tier": "TIER_1_FLASH_V25",
-            "analyses_count": 3,
-            "total_tokens": 6690,
-            "estimated_cost_usd": "0.006230",
-            "avg_latency_ms": "1436.67"
+            "analyses_count": 5,
+            "total_tokens": 11723,
+            "estimated_cost_usd": "0.008855",
+            "avg_latency_ms": "2395.80"
           },
           {
             "vlm_model_tier": "TIER_2_PRO_V25",
@@ -153,11 +287,11 @@
         ],
         "circuit_breaker_state": "CLOSED",
         "dlq_vlm_failed_count": 0,
-        "total_presupuesto_taller_ars": "13000000.00",
-        "total_baremo_cesvi_ars": "9615000.00",
-        "total_ahorro_sobreprecio_ars": "3385000.00",
-        "total_indemnizacion_neta_ars": "10360000.00",
-        "porcentaje_ahorro_promedio": "26.04",
+        "total_presupuesto_taller_ars": "13650000.00",
+        "total_baremo_cesvi_ars": "9805000.00",
+        "total_ahorro_sobreprecio_ars": "3845000.00",
+        "total_indemnizacion_neta_ars": "10430000.00",
+        "porcentaje_ahorro_promedio": "28.17",
         "fraud_alerts_count": 1,
         "exif_alerts_count": 1,
         "total_loss_claims_count": 1,
