@@ -1,0 +1,265 @@
+{
+  "captured_at_utc": "2026-12-17T01:11:13.246436+00:00",
+  "base_url": "https://visioperitaje-api.onrender.com",
+  "frontend_url": "https://visio-peritaje-ia.vercel.app",
+  "temp_claim_id": "89525446-233d-460c-8683-98a25aac5dd6",
+  "temp_claim_number": "#2026-E2E-PROD-82",
+  "note": "Expediente temporal de verificacion E2E para validar en vivo Render + Supabase Postgres/pgvector/S3 + Upstash Redis + Gemini 3 Flash Preview + CESVI + Sign-off ERP.",
+  "steps": {
+    "1_upload_blurry_rejected_422": {
+      "status": 422,
+      "latency_ms": 1008.26,
+      "request_id": null,
+      "response": {
+        "error": {
+          "code": "EXC_01_OPTICAL_QUALITY",
+          "message": "La fotografía está borrosa y demasiado oscura (EXC-01). Enfoque la pieza dañada con buena iluminación y vuelva a capturar.",
+          "request_id": "ec209eb4ba044143bcb34924570e8790",
+          "details": {
+            "exception_code": "EXC-01",
+            "reason": "blurry_and_dark",
+            "laplacian_variance": 0.0,
+            "laplacian_threshold": 100.0,
+            "mean_brightness": 20.0,
+            "brightness_threshold": 30.0,
+            "file_index": 0,
+            "filename": "blurry_test.png",
+            "angulo": "LATERAL_DER"
+          }
+        }
+      }
+    },
+    "2_s3_validated_photo_summary": {
+      "foto": {
+        "id": "42ae33e6-6d2e-454b-a162-13f9b15ec7fe",
+        "angulo": "LATERAL_DER",
+        "image_url": "/v1/claims/89525446-233d-460c-8683-98a25aac5dd6/evidence/42ae33e6-6d2e-454b-a162-13f9b15ec7fe/image",
+        "mime_type": "image/webp",
+        "tamano_bytes_raw": 127294,
+        "tamano_bytes_webp": 102146,
+        "sha256_raw": "bce9e19b2db52f1e5bb142734f8261758bc4da347122be56a56ae384d43158fc",
+        "server_timestamp_utc": "2026-12-17T00:39:43.341607Z",
+        "varianza_laplaciano": "745.6420",
+        "brillo_medio": "89.5429",
+        "ela_score": "4.2973",
+        "validacion_forense_ok": true,
+        "alerta_exif": false,
+        "alerta_ela": false,
+        "exif_fecha_captura": null,
+        "exif_lat": null,
+        "exif_lon": null,
+        "exif_metadata_json": {
+          "has_gps": false,
+          "has_exif": false,
+          "software": null,
+          "camera_make": null,
+          "camera_model": null,
+          "alert_reasons": [],
+          "gps_distance_km": null,
+          "datetime_original_raw": null
+        },
+        "pii_rostros_difuminados": 1,
+        "has_embedding": true
+      },
+      "s3_get_status": 200,
+      "s3_get_latency_ms": 1351.33,
+      "s3_get_bytes": 102146,
+      "x_evidence_sha256": null
+    },
+    "3_gemini_live_dictamen_200": {
+      "retry_info": null,
+      "claim_detail_status": 200,
+      "claim_estado": "PENDIENTE_AUDITORIA_HUMANA",
+      "dictamen": {
+        "id": "0fc7c873-a3ac-413b-bb0a-821e38d0383f",
+        "vlm_backend": "gemini",
+        "vlm_model_tier": "TIER_1_FLASH_V25",
+        "vlm_model_name": "gemini-3-flash-preview",
+        "latency_ms": 2726,
+        "prompt_tokens": 2263,
+        "completion_tokens": 255,
+        "total_tokens": 2518,
+        "telemetry_estimated_cost_usd": "0.001316",
+        "max_cosine_similarity": "0.0000",
+        "duplicate_detected": false,
+        "twin_claim_id": null,
+        "created_at": "2026-12-17T01:09:21.807303Z",
+        "detecciones": [
+          {
+            "id": "96e29484-20ab-4678-bc1f-72b5725453d2",
+            "foto_siniestro_id": "42ae33e6-6d2e-454b-a162-13f9b15ec7fe",
+            "codigo_pieza": "PIEZA_GUARDABARROS_DEL_DER",
+            "display_name": "Guardabarros delantero derecho",
+            "severidad_fisica": "ABOLLADURA_LEVE_SIN_PLIEGUE",
+            "accion_tecnica_prescrita": "REPARAR_Y_PINTAR",
+            "requiere_reemplazo": false,
+            "bounding_box_normalized": [
+              0.532,
+              0.485,
+              0.635,
+              0.592
+            ],
+            "presente_en_inspeccion_previa": false,
+            "confianza_perceptual": "0.9400",
+            "notas_fisicas": "Se observa una abolladura leve por impacto directo en la zona del arco de rueda del guardabarros delantero derecho, sin compromiso de la estructura interna."
+          }
+        ]
+      }
+    },
+    "4_dlq_post_retry_check": {
+      "status": 200,
+      "total": 0,
+      "circuit_breaker_state": "CLOSED"
+    },
+    "5_settlement_calculate_200": {
+      "status": 200,
+      "latency_ms": 2006.07,
+      "request_id": null,
+      "response": {
+        "id": "649f99cf-5c03-4040-9f91-1758af60ad08",
+        "siniestro_id": "89525446-233d-460c-8683-98a25aac5dd6",
+        "numero_siniestro": "#2026-E2E-PROD-82",
+        "estado_siniestro": "PENDIENTE_AUDITORIA_HUMANA",
+        "estado_liquidacion": "PENDIENTE_SIGN_OFF",
+        "dictamen_ia_id": "0fc7c873-a3ac-413b-bb0a-821e38d0383f",
+        "presupuesto_taller_id": "c5d3d6ba-4114-4f10-8fac-1461ebc6f9c3",
+        "total_presupuesto_taller": "650000.00",
+        "total_baremo_cesvi": "190000.00",
+        "ahorro_sobreprecio_detectado": "460000.00",
+        "tipo_franquicia": "FIJA",
+        "valor_franquicia_poliza": "120000.00",
+        "monto_franquicia_aplicada": "120000.00",
+        "monto_a_indemnizar_neto": "70000.00",
+        "suma_asegurada_referencia": "13000000.00",
+        "ratio_destruccion_total_pct": "1.46",
+        "es_destruccion_total": false,
+        "bloqueada_por_fraude": false,
+        "twin_claim_id": null,
+        "sla_art56": {
+          "fecha_denuncia": "2026-12-17T00:39:38.640824Z",
+          "sla_vencimiento_art56": "2027-01-16T00:39:38.640824Z",
+          "dias_restantes": 29,
+          "plazo_legal_dias": 30,
+          "semaforo": "VERDE",
+          "vencido": false
+        },
+        "desglose_auditoria": [
+          {
+            "codigo_pieza": "PIEZA_GUARDABARROS_DEL_DER",
+            "display_name": "Guardabarros delantero derecho",
+            "status": "OBJECION_AUTOMATICA_BAREMO",
+            "accion_cotizada": "REPARAR_Y_PINTAR",
+            "accion_oficial": "REPARAR_Y_PINTAR",
+            "severidad_fisica": "ABOLLADURA_LEVE_SIN_PLIEGUE",
+            "horas_chapa_cotizadas": "5.00",
+            "horas_chapa_baremo": "2.50",
+            "panos_pintura_cotizados": "2.00",
+            "panos_pintura_baremo": "1.00",
+            "costo_repuesto_cotizado": "0.00",
+            "costo_repuesto_oem_ars": "0.00",
+            "numero_parte_oem": null,
+            "costo_mano_obra_baremo_ars": "190000.00",
+            "cotizado_ars": "650000.00",
+            "homologado_ars": "190000.00",
+            "desvio_ars": "460000.00",
+            "presente_en_inspeccion_previa": false,
+            "ajuste_manual_aplicado": false,
+            "nota": "Objeción automática por baremo CESVI/VIN: horas chapa 5.00 vs. baremo 2.50; paños pintura 2.00 vs. baremo 1.00."
+          }
+        ],
+        "aprobado_por_user_id": null,
+        "aprobado_en": null,
+        "erp_payload_json": null,
+        "audit_log_id": "5f65b5d2-2037-41f1-9f76-d348da762a67"
+      }
+    },
+    "6_sign_off_erp_200": {
+      "status": 200,
+      "latency_ms": 1618.32,
+      "request_id": null,
+      "response": {
+        "id": "649f99cf-5c03-4040-9f91-1758af60ad08",
+        "siniestro_id": "89525446-233d-460c-8683-98a25aac5dd6",
+        "numero_siniestro": "#2026-E2E-PROD-82",
+        "estado_siniestro": "LIQUIDADO_OFICIAL",
+        "estado_liquidacion": "APROBADA_OFICIAL",
+        "dictamen_ia_id": "0fc7c873-a3ac-413b-bb0a-821e38d0383f",
+        "presupuesto_taller_id": "c5d3d6ba-4114-4f10-8fac-1461ebc6f9c3",
+        "total_presupuesto_taller": "650000.00",
+        "total_baremo_cesvi": "190000.00",
+        "ahorro_sobreprecio_detectado": "460000.00",
+        "tipo_franquicia": "FIJA",
+        "valor_franquicia_poliza": "120000.00",
+        "monto_franquicia_aplicada": "120000.00",
+        "monto_a_indemnizar_neto": "70000.00",
+        "suma_asegurada_referencia": "13000000.00",
+        "ratio_destruccion_total_pct": "1.46",
+        "es_destruccion_total": false,
+        "bloqueada_por_fraude": false,
+        "twin_claim_id": null,
+        "sla_art56": {
+          "fecha_denuncia": "2026-12-17T00:39:38.640824Z",
+          "sla_vencimiento_art56": "2027-01-16T00:39:38.640824Z",
+          "dias_restantes": 29,
+          "plazo_legal_dias": 30,
+          "semaforo": "VERDE",
+          "vencido": false
+        },
+        "desglose_auditoria": [
+          {
+            "codigo_pieza": "PIEZA_GUARDABARROS_DEL_DER",
+            "display_name": "Guardabarros delantero derecho",
+            "status": "OBJECION_AUTOMATICA_BAREMO",
+            "accion_cotizada": "REPARAR_Y_PINTAR",
+            "accion_oficial": "REPARAR_Y_PINTAR",
+            "severidad_fisica": "ABOLLADURA_LEVE_SIN_PLIEGUE",
+            "horas_chapa_cotizadas": "5.00",
+            "horas_chapa_baremo": "2.50",
+            "panos_pintura_cotizados": "2.00",
+            "panos_pintura_baremo": "1.00",
+            "costo_repuesto_cotizado": "0.00",
+            "costo_repuesto_oem_ars": "0.00",
+            "numero_parte_oem": null,
+            "costo_mano_obra_baremo_ars": "190000.00",
+            "cotizado_ars": "650000.00",
+            "homologado_ars": "190000.00",
+            "desvio_ars": "460000.00",
+            "presente_en_inspeccion_previa": false,
+            "ajuste_manual_aplicado": false,
+            "nota": "Objeción automática por baremo CESVI/VIN: horas chapa 5.00 vs. baremo 2.50; paños pintura 2.00 vs. baremo 1.00."
+          }
+        ],
+        "aprobado_por_user_id": "6f77d799-eb7f-5df1-a16d-e19ba577bd56",
+        "aprobado_en": "2026-12-17T01:11:12.680643Z",
+        "erp_payload_json": {
+          "schema_version": "1.0",
+          "tipo_orden": "ORDEN_REPARACION_Y_PAGO",
+          "decision": "APROBAR",
+          "liquidacion_id": "649f99cf-5c03-4040-9f91-1758af60ad08",
+          "siniestro_id": "89525446-233d-460c-8683-98a25aac5dd6",
+          "numero_siniestro": "#2026-E2E-PROD-82",
+          "numero_poliza": "04-9812491",
+          "vin": "8AD2C5F29PG088412",
+          "patente": "AF-324-KP",
+          "moneda": "ARS",
+          "total_presupuesto_taller": "650000.00",
+          "total_baremo_cesvi": "190000.00",
+          "ahorro_sobreprecio_detectado": "460000.00",
+          "monto_franquicia_aplicada": "120000.00",
+          "monto_a_indemnizar_neto": "70000.00",
+          "suma_asegurada_referencia": "13000000.00",
+          "ratio_destruccion_total_pct": "1.46",
+          "es_destruccion_total": false,
+          "bloqueada_por_fraude": false,
+          "codigo_taller_asignado": null,
+          "motivo": "Verificacion E2E automatizada en produccion (Sub-tarea 8.2).",
+          "aprobado_por_user_id": "6f77d799-eb7f-5df1-a16d-e19ba577bd56",
+          "aprobado_por_email": "perito@visioperitaje.ar",
+          "aprobado_en_utc": "2026-12-17T01:11:12.680643+00:00",
+          "sha256_integrity": "813ddbb54c979628404e62efac330c171571fbbc2fe68d98afe26a0e56560518"
+        },
+        "audit_log_id": "301f04da-7bfe-478c-9c60-5424aad89a2e"
+      }
+    }
+  }
+}

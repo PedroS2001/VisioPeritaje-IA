@@ -412,9 +412,9 @@ VisioPeritaje-IA/
   - **Verificación:** `GET https://visioperitaje-api.onrender.com/v1/health` → `200 OK` (`postgres_pgvector: true`, `redis: true`, `llm_backend: "gemini"`, HSTS), `/docs` → `200 OK`, `GET /v1/claims` (`4` casos seed) y `GET /v1/analytics/finops` → `200 OK`, `scripts/security_audit_check.py --base-url https://visioperitaje-api.onrender.com` (`17/17 checks OK`).
   - **Commit:** `chore(deploy): configuracion Render, Postgres pgvector cloud y Redis` (+ `docs(deploy)` verificación en vivo)
 
-- [ ] **8.2 · Deploy Frontend en Vercel y Verificación E2E en Vivo**
-  - **Entregables:** `frontend/vercel.json`, deploy en Vercel apuntando al backend en vivo y validación E2E completa sobre las URLs públicas (login, compresión WebP cliente, `422`, análisis IA, baremo CESVI y sign-off persistido).
-  - **Verificación:** URL pública viva 100% operativa sin errores de consola ni CORS.
+- [x] **8.2 · Deploy Frontend en Vercel y Verificación E2E en Vivo**
+  - **Entregables:** `frontend/vercel.json`, deploy en **Vercel** (`https://visio-peritaje-ia.vercel.app`) apuntando a `https://visioperitaje-api.onrender.com`, validación E2E completa en navegador (desktop `1440×900` y móvil `390×844` sin desborde horizontal ni errores de consola/CORS) + flujo real completo en producción guardado en `docs/evidencia_entrega_2/phase8_prod_e2e_vlm_settlement_http200.json` y 5 capturas `docs/evidencia_entrega_2/phase8_prod_*.png`.
+  - **Verificación:** Navegador E2E en vivo (`0` errores consola, `0` CORS, `0` HTTP `>= 400`; compresión WebP cliente `2.09 MB → 30.9 KB (-99%)` y bloqueo local de foto borrosa) + prueba API real en producción (`HTTP 422 EXC_01_OPTICAL_QUALITY`, subida `HTTP 202` a Supabase S3, `gemini-3-flash-preview` en `2726 ms` / `2518` tokens / `USD 0.001316`, baremo CESVI `ARS 190.000,00` / neto `ARS 70.000,00` y `sign-off` ERP `LIQUIDADO_OFICIAL` con `sha256_integrity`).
   - **Commit:** `chore(deploy): configuracion Vercel y validacion E2E en produccion`
 
 - [ ] **8.3 · README Final y Paquete de Evidencias de Silicio**
