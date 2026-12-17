@@ -614,6 +614,25 @@ async def test_pgvector_hnsw_detects_cropped_brightened_fraud_and_same_claim_exc
             ).scalar_one()
             assert persisted_claim_dup.flag_sospecha_fraude is True
             assert persisted_claim_dup.twin_claim_id == claim_orig_id
+
+            # Re-evaluar el siniestro original no debe auto-bloquearse contra su gemelo
+            reloaded_orig = (
+                await verify_session.execute(
+                    select(Siniestro)
+                    .options(selectinload(Siniestro.fotos))
+                    .where(Siniestro.id == claim_orig_id)
+                )
+            ).scalar_one()
+            recheck_orig = await compute_and_screen_claim_photos(
+                verify_session,
+                storage,
+                provider,
+                reloaded_orig,
+            )
+            assert recheck_orig.duplicate_detected is False
+            assert recheck_orig.twin_claim_id is None
+            assert reloaded_orig.flag_sospecha_fraude is False
+            assert reloaded_orig.twin_claim_id is None
     finally:
         await _cleanup_tenants_and_role(session_factory, [tenant_id])
         await engine.dispose()

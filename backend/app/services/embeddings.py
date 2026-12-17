@@ -571,6 +571,7 @@ async def search_similar_claim_photos(
         return []
 
     threshold_dec = _to_decimal_threshold(threshold)
+    fetch_limit = max(limit, limit + 5)
     distance_expr = FotoSiniestro.embedding_siglip_768.cosine_distance(validated_embedding)
     stmt = (
         select(
@@ -584,7 +585,7 @@ async def search_similar_claim_photos(
             FotoSiniestro.embedding_siglip_768.is_not(None),
         )
         .order_by(distance_expr.asc())
-        .limit(limit)
+        .limit(fetch_limit)
     )
 
     prev_timeout_raw = (await db.execute(text("SHOW statement_timeout"))).scalar_one()
@@ -616,20 +617,40 @@ async def search_similar_claim_photos(
         except Exception:
             logger.debug("No se pudo restaurar statement_timeout tras consulta pgvector.")
 
-    matches: list[FraudScreeningMatch] = []
+    candidates: list[FraudScreeningMatch] = []
     for foto_id, siniestro_id, raw_similarity in rows:
         if raw_similarity is None:
             continue
         similarity = _quantize_similarity(raw_similarity)
         if similarity >= threshold_dec:
-            matches.append(
+            candidates.append(
                 FraudScreeningMatch(
                     foto_id=foto_id,
                     claim_id=siniestro_id,
                     cosine_similarity=similarity,
                 )
             )
-    return matches
+
+    if not candidates:
+        return []
+
+    candidate_claim_ids = tuple({match.claim_id for match in candidates})
+    derived_twin_ids = set(
+        (
+            await db.execute(
+                select(Siniestro.id).where(
+                    Siniestro.tenant_id == tenant_id,
+                    Siniestro.id.in_(candidate_claim_ids),
+                    Siniestro.twin_claim_id == claim_id,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    matches = [match for match in candidates if match.claim_id not in derived_twin_ids]
+    return matches[:limit]
 
 
 async def compute_and_screen_claim_photos(
