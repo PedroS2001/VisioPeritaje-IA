@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import math
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid5
 
@@ -44,8 +46,17 @@ from app.models import (
     Vehiculo,
     VlmModelTier,
 )
+from app.services.storage import (
+    StorageAdapter,
+    StorageTier,
+    build_onboarding_webp_object_key,
+    build_raw_object_key,
+    build_webp_object_key,
+    create_storage_adapter,
+)
 
 SEED_NAMESPACE = UUID("6f4e2a10-9c3d-4e7b-a123-890123456789")
+SEED_ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 
 
 def _stable_uuid(key: str) -> UUID:
@@ -223,10 +234,10 @@ _VIN_CATALOG_MODELS: tuple[dict[str, Any], ...] = (
     },
     {
         "vin_prefijo": "8AP359A2",
-        "marca": "Volkswagen",
+        "marca": "Fiat",
         "modelo": "Cronos",
         "anio": 2022,
-        "oem_prefix": "VWCR-22",
+        "oem_prefix": "FTCR-22",
         "precios": {
             PieceCode.PIEZA_PARAGOLPES_DEL: Decimal("1150000.00"),
             PieceCode.PIEZA_PARAGOLPES_TRAS: Decimal("920000.00"),
@@ -244,10 +255,10 @@ _VIN_CATALOG_MODELS: tuple[dict[str, Any], ...] = (
     },
     {
         "vin_prefijo": "8AJBA3CD",
-        "marca": "Toyota",
-        "modelo": "Hilux",
+        "marca": "Renault",
+        "modelo": "Kangoo",
         "anio": 2024,
-        "oem_prefix": "TOHIL-24",
+        "oem_prefix": "RNKG-24",
         "precios": {
             PieceCode.PIEZA_PARAGOLPES_DEL: Decimal("1240000.00"),
             PieceCode.PIEZA_PARAGOLPES_TRAS: Decimal("1120000.00"),
@@ -261,6 +272,27 @@ _VIN_CATALOG_MODELS: tuple[dict[str, Any], ...] = (
             PieceCode.PIEZA_PANEL_TRAS_IZQ: Decimal("1520000.00"),
             PieceCode.PIEZA_OPTICA_DEL_IZQ: Decimal("740000.00"),
             PieceCode.PIEZA_OPTICA_DEL_DER: Decimal("740000.00"),
+        },
+    },
+    {
+        "vin_prefijo": "9BWAB45U",
+        "marca": "Volkswagen",
+        "modelo": "Gol Trend",
+        "anio": 2021,
+        "oem_prefix": "VWGT-21",
+        "precios": {
+            PieceCode.PIEZA_PARAGOLPES_DEL: Decimal("580000.00"),
+            PieceCode.PIEZA_PARAGOLPES_TRAS: Decimal("540000.00"),
+            PieceCode.PIEZA_CAPOT: Decimal("790000.00"),
+            PieceCode.PIEZA_GUARDABARROS_DEL_IZQ: Decimal("460000.00"),
+            PieceCode.PIEZA_GUARDABARROS_DEL_DER: Decimal("460000.00"),
+            PieceCode.PIEZA_PUERTA_DEL_IZQ: Decimal("720000.00"),
+            PieceCode.PIEZA_PUERTA_DEL_DER: Decimal("720000.00"),
+            PieceCode.PIEZA_PUERTA_TRAS_IZQ: Decimal("690000.00"),
+            PieceCode.PIEZA_PUERTA_TRAS_DER: Decimal("690000.00"),
+            PieceCode.PIEZA_PANEL_TRAS_IZQ: Decimal("760000.00"),
+            PieceCode.PIEZA_OPTICA_DEL_IZQ: Decimal("315000.00"),
+            PieceCode.PIEZA_OPTICA_DEL_DER: Decimal("315000.00"),
         },
     },
 )
@@ -305,8 +337,11 @@ def _blend_unit_vectors(
     return [val / norm for val in combined]
 
 
+_LEGACY_VIN_MODELS = frozenset({("Volkswagen", "Cronos"), ("Toyota", "Hilux")})
+
+
 async def _upsert_baremo_and_vin(session: AsyncSession) -> None:
-    """Inserta de forma idempotente las 48 reglas CESVI y los 36 repuestos OEM por VIN."""
+    """Inserta de forma idempotente las 48 reglas CESVI y los 48 repuestos OEM por VIN."""
     existing_baremos = {
         (row.codigo_pieza, row.severidad_dano, row.version_baremo): row
         for row in (await session.execute(select(BaremoCesvi))).scalars().all()
@@ -341,11 +376,25 @@ async def _upsert_baremo_and_vin(session: AsyncSession) -> None:
         vin_prefijo = model_spec["vin_prefijo"]
         for idx, piece in enumerate(PieceCode, start=1):
             vin_key = (vin_prefijo, piece.value)
-            if vin_key in existing_vin_items:
+            stable_id = _stable_uuid(f"vin:{vin_prefijo}:{piece.value}")
+            existing = existing_vin_items.get(vin_key)
+            if existing is not None:
+                if (
+                    existing.id == stable_id
+                    and (existing.marca, existing.modelo) in _LEGACY_VIN_MODELS
+                ):
+                    existing.marca = model_spec["marca"]
+                    existing.modelo = model_spec["modelo"]
+                    existing.anio = model_spec["anio"]
+                    existing.numero_parte_oem = f"{model_spec['oem_prefix']}-{idx:03d}"
+                    existing.descripcion_oem = (
+                        f"{_PIECE_DISPLAY_NAMES[piece]} Original "
+                        f"{model_spec['marca']} {model_spec['modelo']}"
+                    )
                 continue
             session.add(
                 CatalogoRepuestosVin(
-                    id=_stable_uuid(f"vin:{vin_prefijo}:{piece.value}"),
+                    id=stable_id,
                     tenant_id=DEMO_TENANT_ID,
                     vin_prefijo_wmi_vds=vin_prefijo,
                     marca=model_spec["marca"],
@@ -381,7 +430,7 @@ async def _ensure_poliza_and_vehiculo(
     color: str,
     now: datetime,
 ) -> None:
-    """Crea póliza y vehículo si aún no existen."""
+    """Crea o sincroniza póliza y vehículo demo de forma idempotente."""
     poliza = await session.get(Poliza, poliza_id)
     if poliza is None:
         session.add(
@@ -418,16 +467,590 @@ async def _ensure_poliza_and_vehiculo(
             )
         )
         await session.flush()
+    else:
+        changed = False
+        for attr, expected_val in (
+            ("vin", vin),
+            ("marca", marca),
+            ("modelo", modelo),
+            ("version", version),
+            ("anio", anio),
+            ("color", color),
+        ):
+            if getattr(vehiculo, attr) != expected_val:
+                setattr(vehiculo, attr, expected_val)
+                changed = True
+        if changed:
+            await session.flush()
 
 
-async def _seed_4_demo_cases(session: AsyncSession, now: datetime) -> None:
-    """Inserta los 4 siniestros demo canónicos con su cadena completa de evidencias."""
+@dataclass(frozen=True, slots=True)
+class _SeedPhotoSpec:
+    """Especificación declarativa de un ángulo fotográfico en assets de seed."""
+
+    angulo: AnguloFoto
+    relative_path: str
+    observaciones_alta: str = "Inspección de suscripción aprobada sin daños preexistentes."
+    danos_preexistentes_json: tuple[dict[str, Any], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _PreparedOnboardingPhoto:
+    """Metadatos listos para persistir en fotos_inspeccion_previa tras carga a Storage."""
+
+    photo_id: UUID
+    angulo: AnguloFoto
+    storage_key_webp: str
+    sha256_hash: str
+    observaciones_alta: str
+    danos_preexistentes_json: list[dict[str, Any]]
+    tomada_en: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class _PreparedClaimPhoto:
+    """Metadatos listos para persistir en fotos_siniestro tras carga a Storage."""
+
+    foto_id: UUID
+    angulo: AnguloFoto
+    s3_key_raw: str
+    s3_key_webp_1024: str
+    tamano_bytes_raw: int
+    tamano_bytes_webp: int
+    sha256_raw: str
+    server_timestamp_utc: datetime
+    varianza_laplaciano: Decimal
+    brillo_medio: Decimal
+    ela_score: Decimal
+    alerta_exif: bool
+    alerta_ela: bool
+    exif_fecha_captura: datetime | None
+    exif_lat: Decimal | None
+    exif_lon: Decimal | None
+    exif_metadata_json: dict[str, Any]
+    pii_rostros_difuminados: int
+    embedding_siglip_768: list[float] | None
+
+
+@dataclass(frozen=True, slots=True)
+class _CaseSeedMedia:
+    """Colección de fotos de alta previa y siniestro ya cargadas en Storage para un caso."""
+
+    onboarding: tuple[_PreparedOnboardingPhoto, ...]
+    claim: tuple[_PreparedClaimPhoto, ...]
+    primary_claim_foto_id: UUID
+
+
+_CASE_1_SPECS: tuple[_SeedPhotoSpec, ...] = (
+    _SeedPhotoSpec(
+        AnguloFoto.FRONTAL,
+        "208_1/frente.webp",
+        "Inspección de suscripción aprobada sin daños preexistentes.",
+    ),
+    _SeedPhotoSpec(AnguloFoto.LATERAL_IZQ, "208_1/izquierda.webp"),
+    _SeedPhotoSpec(AnguloFoto.LATERAL_DER, "208_1/derecha.webp"),
+    _SeedPhotoSpec(AnguloFoto.TRASERA, "208_1/atras.webp"),
+    _SeedPhotoSpec(AnguloFoto.TABLERO_KM, "208_1/tablero.webp"),
+)
+
+_CASE_2_SPECS: tuple[_SeedPhotoSpec, ...] = (
+    _SeedPhotoSpec(
+        AnguloFoto.FRONTAL,
+        "cronos_1/frente.webp",
+        "Unidad en estado impecable al alta de póliza.",
+    ),
+    _SeedPhotoSpec(AnguloFoto.LATERAL_IZQ, "cronos_1/izquierda.webp"),
+    _SeedPhotoSpec(AnguloFoto.LATERAL_DER, "cronos_1/derecha.webp"),
+    _SeedPhotoSpec(AnguloFoto.TRASERA, "cronos_1/atras.webp"),
+    _SeedPhotoSpec(AnguloFoto.TABLERO_KM, "cronos_1/tablero.webp"),
+)
+
+_CASE_3_ONBOARDING_SPECS: tuple[_SeedPhotoSpec, ...] = (
+    _SeedPhotoSpec(
+        AnguloFoto.TRASERA,
+        "kangoo1/atras.webp",
+        "Abolladura preexistente en paragolpes trasero registrada al suscribir.",
+        (
+            {
+                "piece_id": PieceCode.PIEZA_PARAGOLPES_TRAS.value,
+                "physical_severity": PhysicalSeverity.ABOLLADURA_LEVE_SIN_PLIEGUE.value,
+                "observacion": "Abolladura preexistente registrada al alta de póliza",
+            },
+        ),
+    ),
+    _SeedPhotoSpec(AnguloFoto.FRONTAL, "kangoo1/frente.webp"),
+    _SeedPhotoSpec(AnguloFoto.LATERAL_DER, "kangoo1/derecha.webp"),
+    _SeedPhotoSpec(AnguloFoto.LATERAL_IZQ, "kangoo1/izquierda.webp"),
+    _SeedPhotoSpec(AnguloFoto.TABLERO_KM, "kangoo1/tablero.webp"),
+)
+
+_CASE_3_CLAIM_SPECS: tuple[_SeedPhotoSpec, ...] = (
+    _SeedPhotoSpec(AnguloFoto.LATERAL_DER, "kangoo1/derecha.webp"),
+    _SeedPhotoSpec(AnguloFoto.FRONTAL, "kangoo1/frente.webp"),
+    _SeedPhotoSpec(AnguloFoto.TRASERA, "kangoo1/atras.webp"),
+    _SeedPhotoSpec(AnguloFoto.LATERAL_IZQ, "kangoo1/izquierda.webp"),
+    _SeedPhotoSpec(AnguloFoto.TABLERO_KM, "kangoo1/tablero.webp"),
+)
+
+_CASE_4_SPECS: tuple[_SeedPhotoSpec, ...] = (
+    _SeedPhotoSpec(
+        AnguloFoto.FRONTAL,
+        "goltrend1/frente.webp",
+        "Inspección inicial sin observaciones.",
+    ),
+    _SeedPhotoSpec(AnguloFoto.LATERAL_IZQ, "goltrend1/izquierda.webp"),
+    _SeedPhotoSpec(AnguloFoto.LATERAL_DER, "goltrend1/derecha.webp"),
+    _SeedPhotoSpec(AnguloFoto.TABLERO_KM, "goltrend1/tablero.webp"),
+)
+
+
+def _read_seed_asset(relative_path: str) -> tuple[bytes, str, int]:
+    """Lee un WebP normalizado desde backend/app/seeds/assets y calcula su SHA-256."""
+    asset_path = SEED_ASSETS_DIR / relative_path
+    if not asset_path.is_file():
+        raise FileNotFoundError(f"Asset de seed faltante en '{asset_path}'.")
+    data = asset_path.read_bytes()
+    return data, hashlib.sha256(data).hexdigest(), len(data)
+
+
+async def _ensure_webp_in_storage(
+    storage: StorageAdapter,
+    semaphore: asyncio.Semaphore,
+    object_key: str,
+    data: bytes,
+    *,
+    metadata: dict[str, str],
+    server_timestamp_utc: datetime,
+) -> str:
+    async with semaphore:
+        if not await storage.exists(StorageTier.WEBP, object_key):
+            stored = await storage.put_webp(
+                object_key,
+                data,
+                content_type="image/webp",
+                metadata=metadata,
+                server_timestamp_utc=server_timestamp_utc,
+            )
+            return stored.storage_key
+    return storage.format_storage_key(StorageTier.WEBP, object_key)
+
+
+async def _ensure_raw_in_storage(
+    storage: StorageAdapter,
+    semaphore: asyncio.Semaphore,
+    object_key: str,
+    data: bytes,
+    *,
+    metadata: dict[str, str],
+    server_timestamp_utc: datetime,
+) -> str:
+    async with semaphore:
+        if not await storage.exists(StorageTier.RAW, object_key):
+            stored = await storage.put_raw(
+                object_key,
+                data,
+                content_type="image/webp",
+                metadata=metadata,
+                server_timestamp_utc=server_timestamp_utc,
+            )
+            return stored.storage_key
+    return storage.format_storage_key(StorageTier.RAW, object_key)
+
+
+async def _prepare_case_media(
+    storage: StorageAdapter,
+    semaphore: asyncio.Semaphore,
+    *,
+    case_key: str,
+    vehiculo_id: UUID,
+    claim_id: UUID,
+    onboarding_specs: tuple[_SeedPhotoSpec, ...],
+    claim_specs: tuple[_SeedPhotoSpec, ...],
+    base_onboarding: datetime,
+    denuncia_dt: datetime,
+    varianza_laplaciano: Decimal,
+    brillo_medio: Decimal,
+    primary_ela_score: Decimal,
+    primary_alerta_exif: bool,
+    primary_exif_fecha: datetime,
+    primary_exif_lat: Decimal | None,
+    primary_exif_lon: Decimal | None,
+    primary_exif_meta: dict[str, Any],
+    secondary_exif_meta: dict[str, Any],
+    primary_pii_blurred: int,
+    primary_embedding: list[float],
+) -> _CaseSeedMedia:
+    """Sube de forma idempotente todas las imágenes del caso a Storage y arma sus registros."""
+    onboarding_records: list[_PreparedOnboardingPhoto] = []
+    claim_records: list[_PreparedClaimPhoto] = []
+
+    asset_cache: dict[str, tuple[bytes, str, int]] = {}
+    for spec in (*onboarding_specs, *claim_specs):
+        if spec.relative_path not in asset_cache:
+            asset_cache[spec.relative_path] = _read_seed_asset(spec.relative_path)
+
+    async with asyncio.TaskGroup() as tg:
+        onboarding_keys: list[
+            tuple[int, _SeedPhotoSpec, UUID, datetime, str, int, asyncio.Task[str]]
+        ] = []
+        for idx, spec in enumerate(onboarding_specs):
+            photo_id = _stable_uuid(
+                f"foto_previa:{case_key}"
+                if idx == 0
+                else f"foto_previa:{case_key}:{spec.angulo.value}"
+            )
+            tomada_en = base_onboarding + timedelta(seconds=idx)
+            data, sha256_hex, _size = asset_cache[spec.relative_path]
+            obj_key = build_onboarding_webp_object_key(DEMO_TENANT_ID, vehiculo_id, photo_id)
+            task = tg.create_task(
+                _ensure_webp_in_storage(
+                    storage,
+                    semaphore,
+                    obj_key,
+                    data,
+                    metadata={
+                        "vehiculo_id": str(vehiculo_id),
+                        "foto_previa_id": str(photo_id),
+                        "angulo": spec.angulo.value,
+                        "seed_case": case_key,
+                    },
+                    server_timestamp_utc=tomada_en,
+                )
+            )
+            onboarding_keys.append((idx, spec, photo_id, tomada_en, sha256_hex, _size, task))
+
+        claim_keys: list[
+            tuple[
+                int,
+                _SeedPhotoSpec,
+                UUID,
+                datetime,
+                str,
+                int,
+                asyncio.Task[str],
+                asyncio.Task[str],
+            ]
+        ] = []
+        for idx, spec in enumerate(claim_specs):
+            foto_id = _stable_uuid(
+                f"foto_siniestro:{case_key}"
+                if idx == 0
+                else f"foto_siniestro:{case_key}:{spec.angulo.value}"
+            )
+            ts_utc = denuncia_dt + timedelta(seconds=idx)
+            data, sha256_hex, size_bytes = asset_cache[spec.relative_path]
+            raw_obj_key = build_raw_object_key(DEMO_TENANT_ID, claim_id, sha256_hex, "webp")
+            webp_obj_key = build_webp_object_key(DEMO_TENANT_ID, claim_id, foto_id)
+            raw_task = tg.create_task(
+                _ensure_raw_in_storage(
+                    storage,
+                    semaphore,
+                    raw_obj_key,
+                    data,
+                    metadata={
+                        "claim_id": str(claim_id),
+                        "foto_id": str(foto_id),
+                        "angulo": spec.angulo.value,
+                        "seed_case": case_key,
+                    },
+                    server_timestamp_utc=ts_utc,
+                )
+            )
+            webp_task = tg.create_task(
+                _ensure_webp_in_storage(
+                    storage,
+                    semaphore,
+                    webp_obj_key,
+                    data,
+                    metadata={
+                        "claim_id": str(claim_id),
+                        "foto_id": str(foto_id),
+                        "angulo": spec.angulo.value,
+                        "seed_case": case_key,
+                    },
+                    server_timestamp_utc=ts_utc,
+                )
+            )
+            claim_keys.append(
+                (idx, spec, foto_id, ts_utc, sha256_hex, size_bytes, raw_task, webp_task)
+            )
+
+    for _idx, spec, photo_id, tomada_en, sha256_hex, _size, task in onboarding_keys:
+        onboarding_records.append(
+            _PreparedOnboardingPhoto(
+                photo_id=photo_id,
+                angulo=spec.angulo,
+                storage_key_webp=task.result(),
+                sha256_hash=sha256_hex,
+                observaciones_alta=spec.observaciones_alta,
+                danos_preexistentes_json=[dict(entry) for entry in spec.danos_preexistentes_json],
+                tomada_en=tomada_en,
+            )
+        )
+
+    for idx, spec, foto_id, ts_utc, sha256_hex, size_bytes, raw_task, webp_task in claim_keys:
+        is_primary = idx == 0
+        claim_records.append(
+            _PreparedClaimPhoto(
+                foto_id=foto_id,
+                angulo=spec.angulo,
+                s3_key_raw=raw_task.result(),
+                s3_key_webp_1024=webp_task.result(),
+                tamano_bytes_raw=size_bytes,
+                tamano_bytes_webp=size_bytes,
+                sha256_raw=sha256_hex,
+                server_timestamp_utc=ts_utc,
+                varianza_laplaciano=varianza_laplaciano,
+                brillo_medio=brillo_medio,
+                ela_score=primary_ela_score if is_primary else Decimal("1.5000"),
+                alerta_exif=primary_alerta_exif if is_primary else False,
+                alerta_ela=False,
+                exif_fecha_captura=primary_exif_fecha if is_primary else denuncia_dt,
+                exif_lat=primary_exif_lat if is_primary else None,
+                exif_lon=primary_exif_lon if is_primary else None,
+                exif_metadata_json=(
+                    dict(primary_exif_meta) if is_primary else dict(secondary_exif_meta)
+                ),
+                pii_rostros_difuminados=primary_pii_blurred if is_primary else 0,
+                embedding_siglip_768=primary_embedding if is_primary else None,
+            )
+        )
+
+    return _CaseSeedMedia(
+        onboarding=tuple(onboarding_records),
+        claim=tuple(claim_records),
+        primary_claim_foto_id=claim_records[0].foto_id,
+    )
+
+
+async def _prepare_all_seed_media(
+    storage: StorageAdapter,
+    *,
+    now: datetime,
+) -> dict[str, _CaseSeedMedia]:
+    """Prepara y sube a Storage todas las fotos reales (19 onboarding + 19 siniestro)."""
     vec_case1 = _build_unit_vector_768(0)
     vec_case2 = _build_unit_vector_768(1)
     vec_case3 = _build_unit_vector_768(2)
     vec_ortho_for_4 = _build_unit_vector_768(3)
     vec_case4 = _blend_unit_vectors(vec_case1, vec_ortho_for_4, cosine_target=0.96)
 
+    semaphore = asyncio.Semaphore(6)
+    base_onboarding = now - timedelta(days=180)
+    denuncia_1 = now - timedelta(days=7)
+    denuncia_2 = now - timedelta(days=5)
+    denuncia_3 = now - timedelta(days=12)
+    denuncia_4 = now - timedelta(days=2)
+
+    return {
+        "case1": await _prepare_case_media(
+            storage,
+            semaphore,
+            case_key="case1",
+            vehiculo_id=_stable_uuid("vehiculo:AF-324-KP"),
+            claim_id=CASE_1_ID,
+            onboarding_specs=_CASE_1_SPECS,
+            claim_specs=_CASE_1_SPECS,
+            base_onboarding=base_onboarding,
+            denuncia_dt=denuncia_1,
+            varianza_laplaciano=Decimal("142.6000"),
+            brillo_medio=Decimal("128.4000"),
+            primary_ela_score=Decimal("1.8500"),
+            primary_alerta_exif=False,
+            primary_exif_fecha=denuncia_1,
+            primary_exif_lat=Decimal("-34.603722"),
+            primary_exif_lon=Decimal("-58.381592"),
+            primary_exif_meta={"camera": "Pixel 8", "software": "Android Camera"},
+            secondary_exif_meta={"camera": "Pixel 8", "software": "Android Camera"},
+            primary_pii_blurred=0,
+            primary_embedding=vec_case1,
+        ),
+        "case2": await _prepare_case_media(
+            storage,
+            semaphore,
+            case_key="case2",
+            vehiculo_id=_stable_uuid("vehiculo:AG-112-TR"),
+            claim_id=CASE_2_ID,
+            onboarding_specs=_CASE_2_SPECS,
+            claim_specs=_CASE_2_SPECS,
+            base_onboarding=base_onboarding,
+            denuncia_dt=denuncia_2,
+            varianza_laplaciano=Decimal("164.2000"),
+            brillo_medio=Decimal("119.8000"),
+            primary_ela_score=Decimal("1.4200"),
+            primary_alerta_exif=False,
+            primary_exif_fecha=denuncia_2,
+            primary_exif_lat=Decimal("-34.615800"),
+            primary_exif_lon=Decimal("-58.433300"),
+            primary_exif_meta={"camera": "Samsung S24", "software": "OneUI"},
+            secondary_exif_meta={"camera": "Samsung S24", "software": "OneUI"},
+            primary_pii_blurred=1,
+            primary_embedding=vec_case2,
+        ),
+        "case3": await _prepare_case_media(
+            storage,
+            semaphore,
+            case_key="case3",
+            vehiculo_id=_stable_uuid("vehiculo:AF-901-MM"),
+            claim_id=CASE_3_ID,
+            onboarding_specs=_CASE_3_ONBOARDING_SPECS,
+            claim_specs=_CASE_3_CLAIM_SPECS,
+            base_onboarding=base_onboarding,
+            denuncia_dt=denuncia_3,
+            varianza_laplaciano=Decimal("151.4000"),
+            brillo_medio=Decimal("135.2000"),
+            primary_ela_score=Decimal("1.6000"),
+            primary_alerta_exif=False,
+            primary_exif_fecha=denuncia_3,
+            primary_exif_lat=Decimal("-32.944242"),
+            primary_exif_lon=Decimal("-60.650539"),
+            primary_exif_meta={"camera": "iPhone 15", "software": "iOS 18"},
+            secondary_exif_meta={"camera": "iPhone 15", "software": "iOS 18"},
+            primary_pii_blurred=0,
+            primary_embedding=vec_case3,
+        ),
+        "case4": await _prepare_case_media(
+            storage,
+            semaphore,
+            case_key="case4",
+            vehiculo_id=_stable_uuid("vehiculo:AE-550-ZX"),
+            claim_id=CASE_4_ID,
+            onboarding_specs=_CASE_4_SPECS,
+            claim_specs=_CASE_4_SPECS,
+            base_onboarding=base_onboarding,
+            denuncia_dt=denuncia_4,
+            varianza_laplaciano=Decimal("138.9000"),
+            brillo_medio=Decimal("140.1000"),
+            primary_ela_score=Decimal("3.8000"),
+            primary_alerta_exif=True,
+            primary_exif_fecha=denuncia_4 - timedelta(days=45),
+            primary_exif_lat=None,
+            primary_exif_lon=None,
+            primary_exif_meta={"software": "Adobe Photoshop 25.0", "warning": "EXC-02"},
+            secondary_exif_meta={"camera": "Motorola Edge 40", "software": "Android Camera"},
+            primary_pii_blurred=0,
+            primary_embedding=vec_case4,
+        ),
+    }
+
+
+async def _sync_case_photos(
+    session: AsyncSession,
+    *,
+    vehiculo_id: UUID,
+    claim_id: UUID,
+    case_media: _CaseSeedMedia,
+) -> None:
+    """Inserta o sincroniza de forma idempotente las fotos reales de alta y siniestro."""
+    existing_onboarding = {
+        row.id: row
+        for row in (
+            await session.execute(
+                select(FotoInspeccionPrevia).where(
+                    FotoInspeccionPrevia.vehiculo_id == vehiculo_id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    }
+    for item in case_media.onboarding:
+        existing = existing_onboarding.get(item.photo_id)
+        if existing is None:
+            session.add(
+                FotoInspeccionPrevia(
+                    id=item.photo_id,
+                    tenant_id=DEMO_TENANT_ID,
+                    vehiculo_id=vehiculo_id,
+                    angulo=item.angulo.value,
+                    storage_key_webp=item.storage_key_webp,
+                    sha256_hash=item.sha256_hash,
+                    observaciones_alta=item.observaciones_alta,
+                    danos_preexistentes_json=item.danos_preexistentes_json,
+                    tomada_en=item.tomada_en,
+                )
+            )
+        else:
+            existing.angulo = item.angulo.value
+            existing.storage_key_webp = item.storage_key_webp
+            existing.sha256_hash = item.sha256_hash
+            existing.observaciones_alta = item.observaciones_alta
+            existing.danos_preexistentes_json = item.danos_preexistentes_json
+            existing.tomada_en = item.tomada_en
+
+    existing_claim_photos = {
+        row.id: row
+        for row in (
+            await session.execute(
+                select(FotoSiniestro).where(FotoSiniestro.siniestro_id == claim_id)
+            )
+        )
+        .scalars()
+        .all()
+    }
+    for item in case_media.claim:
+        existing_photo = existing_claim_photos.get(item.foto_id)
+        if existing_photo is None:
+            session.add(
+                FotoSiniestro(
+                    id=item.foto_id,
+                    tenant_id=DEMO_TENANT_ID,
+                    siniestro_id=claim_id,
+                    angulo=item.angulo.value,
+                    s3_key_raw=item.s3_key_raw,
+                    s3_key_webp_1024=item.s3_key_webp_1024,
+                    mime_type="image/webp",
+                    tamano_bytes_raw=item.tamano_bytes_raw,
+                    tamano_bytes_webp=item.tamano_bytes_webp,
+                    sha256_raw=item.sha256_raw,
+                    server_timestamp_utc=item.server_timestamp_utc,
+                    varianza_laplaciano=item.varianza_laplaciano,
+                    brillo_medio=item.brillo_medio,
+                    ela_score=item.ela_score,
+                    validacion_forense_ok=True,
+                    alerta_exif=item.alerta_exif,
+                    alerta_ela=item.alerta_ela,
+                    exif_fecha_captura=item.exif_fecha_captura,
+                    exif_lat=item.exif_lat,
+                    exif_lon=item.exif_lon,
+                    exif_metadata_json=item.exif_metadata_json,
+                    pii_rostros_difuminados=item.pii_rostros_difuminados,
+                    embedding_siglip_768=item.embedding_siglip_768,
+                )
+            )
+        else:
+            existing_photo.angulo = item.angulo.value
+            existing_photo.s3_key_raw = item.s3_key_raw
+            existing_photo.s3_key_webp_1024 = item.s3_key_webp_1024
+            existing_photo.mime_type = "image/webp"
+            existing_photo.tamano_bytes_raw = item.tamano_bytes_raw
+            existing_photo.tamano_bytes_webp = item.tamano_bytes_webp
+            existing_photo.sha256_raw = item.sha256_raw
+            existing_photo.server_timestamp_utc = item.server_timestamp_utc
+            existing_photo.varianza_laplaciano = item.varianza_laplaciano
+            existing_photo.brillo_medio = item.brillo_medio
+            existing_photo.ela_score = item.ela_score
+            existing_photo.validacion_forense_ok = True
+            existing_photo.alerta_exif = item.alerta_exif
+            existing_photo.alerta_ela = item.alerta_ela
+            existing_photo.exif_fecha_captura = item.exif_fecha_captura
+            existing_photo.exif_lat = item.exif_lat
+            existing_photo.exif_lon = item.exif_lon
+            existing_photo.exif_metadata_json = item.exif_metadata_json
+            existing_photo.pii_rostros_difuminados = item.pii_rostros_difuminados
+            if (existing_photo.embedding_siglip_768 is None) != (
+                item.embedding_siglip_768 is None
+            ):
+                existing_photo.embedding_siglip_768 = item.embedding_siglip_768
+
+
+async def _seed_4_demo_cases(
+    session: AsyncSession,
+    *,
+    now: datetime,
+    media_by_case: dict[str, _CaseSeedMedia],
+) -> None:
+    """Inserta los 4 siniestros demo canónicos con su cadena completa de evidencias."""
     # ------------------------------------------------------------------
     # CASO 1: #2026-088412 · Peugeot 208 Feline MT 2023 (Wireframe 2)
     # ------------------------------------------------------------------
@@ -479,48 +1102,14 @@ async def _seed_4_demo_cases(session: AsyncSession, now: datetime) -> None:
         )
         await session.flush()
 
-        session.add(
-            FotoInspeccionPrevia(
-                id=_stable_uuid("foto_previa:case1"),
-                tenant_id=DEMO_TENANT_ID,
-                vehiculo_id=v1_id,
-                angulo=AnguloFoto.FRONTAL.value,
-                storage_key_webp="evidence-webp/onboarding/AF-324-KP-frontal.webp",
-                sha256_hash="1111111111111111111111111111111111111111111111111111111111111111",
-                observaciones_alta="Inspección de suscripción aprobada sin daños preexistentes.",
-                danos_preexistentes_json=[],
-                tomada_en=now - timedelta(days=180),
-            )
-        )
-        foto_1_id = _stable_uuid("foto_siniestro:case1")
-        session.add(
-            FotoSiniestro(
-                id=foto_1_id,
-                tenant_id=DEMO_TENANT_ID,
-                siniestro_id=CASE_1_ID,
-                angulo=AnguloFoto.FRONTAL.value,
-                s3_key_raw="evidence-raw/2026-088412/frontal.jpg",
-                s3_key_webp_1024="evidence-webp/2026-088412/frontal_1024.webp",
-                mime_type="image/webp",
-                tamano_bytes_raw=1_840_220,
-                tamano_bytes_webp=198_450,
-                sha256_raw="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                server_timestamp_utc=denuncia_1,
-                varianza_laplaciano=Decimal("142.6000"),
-                brillo_medio=Decimal("128.4000"),
-                ela_score=Decimal("1.8500"),
-                validacion_forense_ok=True,
-                alerta_exif=False,
-                alerta_ela=False,
-                exif_fecha_captura=denuncia_1,
-                exif_lat=Decimal("-34.603722"),
-                exif_lon=Decimal("-58.381592"),
-                exif_metadata_json={"camera": "Pixel 8", "software": "Android Camera"},
-                pii_rostros_difuminados=0,
-                embedding_siglip_768=vec_case1,
-            )
+        await _sync_case_photos(
+            session,
+            vehiculo_id=v1_id,
+            claim_id=CASE_1_ID,
+            case_media=media_by_case["case1"],
         )
         await session.flush()
+        foto_1_id = media_by_case["case1"].primary_claim_foto_id
 
         presup_1_id = _stable_uuid("presupuesto:case1")
         session.add(
@@ -683,9 +1272,17 @@ async def _seed_4_demo_cases(session: AsyncSession, now: datetime) -> None:
                 ],
             )
         )
+    else:
+        await _sync_case_photos(
+            session,
+            vehiculo_id=v1_id,
+            claim_id=CASE_1_ID,
+            case_media=media_by_case["case1"],
+        )
+        await session.flush()
 
     # ------------------------------------------------------------------
-    # CASO 2: #2026-088415 · VW Cronos Precision 2022 (Destrucción Total >= 80%)
+    # CASO 2: #2026-088415 · Fiat Cronos Precision 1.8 AT 2022 (Destrucción Total >= 80%)
     # ------------------------------------------------------------------
     p2_id = _stable_uuid("poliza:04-9812515")
     v2_id = _stable_uuid("vehiculo:AG-112-TR")
@@ -699,11 +1296,11 @@ async def _seed_4_demo_cases(session: AsyncSession, now: datetime) -> None:
         vehiculo_id=v2_id,
         vin="8AP359A29NU088415",
         patente="AG-112-TR",
-        marca="Volkswagen",
+        marca="Fiat",
         modelo="Cronos",
         version="Precision 1.8 AT",
         anio=2022,
-        color="Blanco Cristal",
+        color="Rojo Montecarlo",
         now=now,
     )
 
@@ -735,48 +1332,14 @@ async def _seed_4_demo_cases(session: AsyncSession, now: datetime) -> None:
         )
         await session.flush()
 
-        session.add(
-            FotoInspeccionPrevia(
-                id=_stable_uuid("foto_previa:case2"),
-                tenant_id=DEMO_TENANT_ID,
-                vehiculo_id=v2_id,
-                angulo=AnguloFoto.FRONTAL.value,
-                storage_key_webp="evidence-webp/onboarding/AG-112-TR-frontal.webp",
-                sha256_hash="2222222222222222222222222222222222222222222222222222222222222222",
-                observaciones_alta="Unidad en estado impecable al alta de póliza.",
-                danos_preexistentes_json=[],
-                tomada_en=now - timedelta(days=180),
-            )
-        )
-        foto_2_id = _stable_uuid("foto_siniestro:case2")
-        session.add(
-            FotoSiniestro(
-                id=foto_2_id,
-                tenant_id=DEMO_TENANT_ID,
-                siniestro_id=CASE_2_ID,
-                angulo=AnguloFoto.FRONTAL.value,
-                s3_key_raw="evidence-raw/2026-088415/frontal.jpg",
-                s3_key_webp_1024="evidence-webp/2026-088415/frontal_1024.webp",
-                mime_type="image/webp",
-                tamano_bytes_raw=2_150_400,
-                tamano_bytes_webp=224_110,
-                sha256_raw="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-                server_timestamp_utc=denuncia_2,
-                varianza_laplaciano=Decimal("164.2000"),
-                brillo_medio=Decimal("119.8000"),
-                ela_score=Decimal("1.4200"),
-                validacion_forense_ok=True,
-                alerta_exif=False,
-                alerta_ela=False,
-                exif_fecha_captura=denuncia_2,
-                exif_lat=Decimal("-34.615800"),
-                exif_lon=Decimal("-58.433300"),
-                exif_metadata_json={"camera": "Samsung S24", "software": "OneUI"},
-                pii_rostros_difuminados=1,
-                embedding_siglip_768=vec_case2,
-            )
+        await _sync_case_photos(
+            session,
+            vehiculo_id=v2_id,
+            claim_id=CASE_2_ID,
+            case_media=media_by_case["case2"],
         )
         await session.flush()
+        foto_2_id = media_by_case["case2"].primary_claim_foto_id
 
         presup_2_id = _stable_uuid("presupuesto:case2")
         session.add(
@@ -937,9 +1500,17 @@ async def _seed_4_demo_cases(session: AsyncSession, now: datetime) -> None:
                 ],
             )
         )
+    else:
+        await _sync_case_photos(
+            session,
+            vehiculo_id=v2_id,
+            claim_id=CASE_2_ID,
+            case_media=media_by_case["case2"],
+        )
+        await session.flush()
 
     # ------------------------------------------------------------------
-    # CASO 3: #2026-088419 · Toyota Hilux SRX 2024 (Preexistencia)
+    # CASO 3: #2026-088419 · Renault Kangoo Express Confort 1.6 2024 (Preexistencia)
     # ------------------------------------------------------------------
     p3_id = _stable_uuid("poliza:04-9812519")
     v3_id = _stable_uuid("vehiculo:AF-901-MM")
@@ -953,11 +1524,11 @@ async def _seed_4_demo_cases(session: AsyncSession, now: datetime) -> None:
         vehiculo_id=v3_id,
         vin="8AJBA3CD9R1088419",
         patente="AF-901-MM",
-        marca="Toyota",
-        modelo="Hilux",
-        version="SRX 2.8 4x4 AT",
+        marca="Renault",
+        modelo="Kangoo",
+        version="Express Confort 1.6",
         anio=2024,
-        color="Plata Metálico",
+        color="Gris Estrella",
         now=now,
     )
 
@@ -989,56 +1560,14 @@ async def _seed_4_demo_cases(session: AsyncSession, now: datetime) -> None:
         )
         await session.flush()
 
-        session.add(
-            FotoInspeccionPrevia(
-                id=_stable_uuid("foto_previa:case3"),
-                tenant_id=DEMO_TENANT_ID,
-                vehiculo_id=v3_id,
-                angulo=AnguloFoto.TRASERA.value,
-                storage_key_webp="evidence-webp/onboarding/AF-901-MM-trasera.webp",
-                sha256_hash="3333333333333333333333333333333333333333333333333333333333333333",
-                observaciones_alta=(
-                    "Abolladura preexistente en paragolpes trasero registrada al suscribir."
-                ),
-                danos_preexistentes_json=[
-                    {
-                        "piece_id": PieceCode.PIEZA_PARAGOLPES_TRAS.value,
-                        "physical_severity": PhysicalSeverity.ABOLLADURA_LEVE_SIN_PLIEGUE.value,
-                        "observacion": "Abolladura preexistente registrada al alta de póliza",
-                    }
-                ],
-                tomada_en=now - timedelta(days=180),
-            )
-        )
-        foto_3_id = _stable_uuid("foto_siniestro:case3")
-        session.add(
-            FotoSiniestro(
-                id=foto_3_id,
-                tenant_id=DEMO_TENANT_ID,
-                siniestro_id=CASE_3_ID,
-                angulo=AnguloFoto.LATERAL_DER.value,
-                s3_key_raw="evidence-raw/2026-088419/lateral_der.jpg",
-                s3_key_webp_1024="evidence-webp/2026-088419/lateral_der_1024.webp",
-                mime_type="image/webp",
-                tamano_bytes_raw=1_920_000,
-                tamano_bytes_webp=205_000,
-                sha256_raw="cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-                server_timestamp_utc=denuncia_3,
-                varianza_laplaciano=Decimal("151.4000"),
-                brillo_medio=Decimal("135.2000"),
-                ela_score=Decimal("1.6000"),
-                validacion_forense_ok=True,
-                alerta_exif=False,
-                alerta_ela=False,
-                exif_fecha_captura=denuncia_3,
-                exif_lat=Decimal("-32.944242"),
-                exif_lon=Decimal("-60.650539"),
-                exif_metadata_json={"camera": "iPhone 15", "software": "iOS 18"},
-                pii_rostros_difuminados=0,
-                embedding_siglip_768=vec_case3,
-            )
+        await _sync_case_photos(
+            session,
+            vehiculo_id=v3_id,
+            claim_id=CASE_3_ID,
+            case_media=media_by_case["case3"],
         )
         await session.flush()
+        foto_3_id = media_by_case["case3"].primary_claim_foto_id
 
         presup_3_id = _stable_uuid("presupuesto:case3")
         session.add(
@@ -1179,9 +1708,17 @@ async def _seed_4_demo_cases(session: AsyncSession, now: datetime) -> None:
                 ],
             )
         )
+    else:
+        await _sync_case_photos(
+            session,
+            vehiculo_id=v3_id,
+            claim_id=CASE_3_ID,
+            case_media=media_by_case["case3"],
+        )
+        await session.flush()
 
     # ------------------------------------------------------------------
-    # CASO 4: #2026-088422 · Peugeot 208 Allure Pack 2023 (Fraude pgvector)
+    # CASO 4: #2026-088422 · Volkswagen Gol Trend 1.6 2021 (Fraude pgvector)
     # ------------------------------------------------------------------
     p4_id = _stable_uuid("poliza:04-9812522")
     v4_id = _stable_uuid("vehiculo:AE-550-ZX")
@@ -1193,13 +1730,13 @@ async def _seed_4_demo_cases(session: AsyncSession, now: datetime) -> None:
         suma_asegurada=Decimal("12500000.00"),
         valor_franquicia=Decimal("120000.00"),
         vehiculo_id=v4_id,
-        vin="8AD2C5F24PG088422",
+        vin="9BWAB45U4PG088422",
         patente="AE-550-ZX",
-        marca="Peugeot",
-        modelo="208",
-        version="Allure Pack",
-        anio=2023,
-        color="Gris Artense",
+        marca="Volkswagen",
+        modelo="Gol Trend",
+        version="Trendline 1.6",
+        anio=2021,
+        color="Gris Oscuro",
         now=now,
     )
 
@@ -1232,48 +1769,14 @@ async def _seed_4_demo_cases(session: AsyncSession, now: datetime) -> None:
         )
         await session.flush()
 
-        session.add(
-            FotoInspeccionPrevia(
-                id=_stable_uuid("foto_previa:case4"),
-                tenant_id=DEMO_TENANT_ID,
-                vehiculo_id=v4_id,
-                angulo=AnguloFoto.FRONTAL.value,
-                storage_key_webp="evidence-webp/onboarding/AE-550-ZX-frontal.webp",
-                sha256_hash="4444444444444444444444444444444444444444444444444444444444444444",
-                observaciones_alta="Inspección inicial sin observaciones.",
-                danos_preexistentes_json=[],
-                tomada_en=now - timedelta(days=180),
-            )
-        )
-        foto_4_id = _stable_uuid("foto_siniestro:case4")
-        session.add(
-            FotoSiniestro(
-                id=foto_4_id,
-                tenant_id=DEMO_TENANT_ID,
-                siniestro_id=CASE_4_ID,
-                angulo=AnguloFoto.FRONTAL.value,
-                s3_key_raw="evidence-raw/2026-088422/frontal_crop.jpg",
-                s3_key_webp_1024="evidence-webp/2026-088422/frontal_crop_1024.webp",
-                mime_type="image/webp",
-                tamano_bytes_raw=1_620_000,
-                tamano_bytes_webp=184_200,
-                sha256_raw="dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-                server_timestamp_utc=denuncia_4,
-                varianza_laplaciano=Decimal("138.9000"),
-                brillo_medio=Decimal("140.1000"),
-                ela_score=Decimal("3.8000"),
-                validacion_forense_ok=True,
-                alerta_exif=True,
-                alerta_ela=False,
-                exif_fecha_captura=denuncia_4 - timedelta(days=45),
-                exif_lat=None,
-                exif_lon=None,
-                exif_metadata_json={"software": "Adobe Photoshop 25.0", "warning": "EXC-02"},
-                pii_rostros_difuminados=0,
-                embedding_siglip_768=vec_case4,
-            )
+        await _sync_case_photos(
+            session,
+            vehiculo_id=v4_id,
+            claim_id=CASE_4_ID,
+            case_media=media_by_case["case4"],
         )
         await session.flush()
+        foto_4_id = media_by_case["case4"].primary_claim_foto_id
 
         presup_4_id = _stable_uuid("presupuesto:case4")
         session.add(
@@ -1377,13 +1880,25 @@ async def _seed_4_demo_cases(session: AsyncSession, now: datetime) -> None:
                 ],
             )
         )
+    else:
+        await _sync_case_photos(
+            session,
+            vehiculo_id=v4_id,
+            claim_id=CASE_4_ID,
+            case_media=media_by_case["case4"],
+        )
+        await session.flush()
 
 
 async def seed_demo_data(
     session_factory: async_sessionmaker[AsyncSession],
+    storage: StorageAdapter | None = None,
 ) -> dict[str, int]:
-    """Ejecuta el seed idempotente del tenant demo, catálogos y 4 siniestros."""
+    """Ejecuta el seed idempotente del tenant demo, catálogos, medios reales y 4 siniestros."""
     now = datetime.now(UTC)
+    effective_storage = storage or create_storage_adapter(get_settings())
+    media_by_case = await _prepare_all_seed_media(effective_storage, now=now)
+
     async with session_factory() as session, session.begin():
         await set_tenant_context(session, DEMO_TENANT_ID)
 
@@ -1423,7 +1938,7 @@ async def seed_demo_data(
         await _upsert_baremo_and_vin(session)
         await session.flush()
 
-        await _seed_4_demo_cases(session, now=now)
+        await _seed_4_demo_cases(session, now=now, media_by_case=media_by_case)
         await session.flush()
 
         users_count = int(
@@ -1460,6 +1975,24 @@ async def seed_demo_data(
                 )
             ).scalar_one()
         )
+        onboarding_photos_count = int(
+            (
+                await session.execute(
+                    select(func.count())
+                    .select_from(FotoInspeccionPrevia)
+                    .where(FotoInspeccionPrevia.tenant_id == DEMO_TENANT_ID)
+                )
+            ).scalar_one()
+        )
+        claim_photos_count = int(
+            (
+                await session.execute(
+                    select(func.count())
+                    .select_from(FotoSiniestro)
+                    .where(FotoSiniestro.tenant_id == DEMO_TENANT_ID)
+                )
+            ).scalar_one()
+        )
 
     return {
         "tenants": 1,
@@ -1467,6 +2000,8 @@ async def seed_demo_data(
         "baremo_cesvi": baremo_count,
         "catalogo_repuestos_vin": vin_count,
         "siniestros": claims_count,
+        "fotos_inspeccion_previa": onboarding_photos_count,
+        "fotos_siniestro": claim_photos_count,
     }
 
 

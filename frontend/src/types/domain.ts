@@ -1152,8 +1152,9 @@ export function computeSlaSemaphoreFromDays(
 }
 
 /**
- * Los 4 casos seedeados usan hashes repetitivos ('aaaa...a', 'bbbb...b', etc.) sin binario real en MinIO.
- * Detectarlos evita disparos HTTP 404 innecesarios en la consola del navegador.
+ * Guardia defensiva ante registros legacy que pudieran conservar hashes sintéticos repetitivos
+ * ('aaaa...a', 'bbbb...b', etc.) sin binario en Storage. Los casos seedeados actuales usan
+ * WebP reales en Storage con SHA-256 verificado.
  */
 export function isSyntheticSeedPhotoHash(sha256: string | null | undefined): boolean {
   if (!sha256) {

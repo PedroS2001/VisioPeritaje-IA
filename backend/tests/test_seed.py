@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
+from pathlib import Path
 
 import httpx
+import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import selectinload
 
+from app.core.config import get_settings
 from app.core.database import create_db_engine, create_session_factory, tenant_session
 from app.core.security import verify_password
 from app.main import create_app
 from app.models import (
+    AnguloFoto,
     BaremoCesvi,
     CatalogoRepuestosVin,
     DictamenPericialIA,
@@ -35,20 +40,39 @@ from app.seeds.seed_data import (
     DEMO_USERS_CREDENTIALS,
     seed_demo_data,
 )
+from app.services.storage import LocalStorageAdapter
+
+_SYNTHETIC_HASH_RE = re.compile(r"^([a-f0-9])\1{63}$")
 
 
-async def test_seed_is_idempotent_and_populates_expected_counts() -> None:
+def _configure_local_storage(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> LocalStorageAdapter:
+    monkeypatch.setenv("STORAGE_BACKEND", "local")
+    monkeypatch.setenv("LOCAL_STORAGE_PATH", str(tmp_path))
+    get_settings.cache_clear()
+    return LocalStorageAdapter(base_path=tmp_path)
+
+
+async def test_seed_is_idempotent_and_populates_expected_counts(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     """Ejecutar seed_demo_data dos veces consecutivas no duplica ninguna entidad."""
+    storage = _configure_local_storage(monkeypatch, tmp_path)
     engine = create_db_engine()
     session_factory = create_session_factory(engine)
     try:
-        first_run = await seed_demo_data(session_factory)
-        second_run = await seed_demo_data(session_factory)
+        first_run = await seed_demo_data(session_factory, storage=storage)
+        second_run = await seed_demo_data(session_factory, storage=storage)
 
         assert first_run == second_run
         assert first_run["tenants"] == 1
         assert first_run["baremo_cesvi"] == 48
-        assert first_run["catalogo_repuestos_vin"] == 36
+        assert first_run["catalogo_repuestos_vin"] == 48
+        assert first_run["fotos_inspeccion_previa"] >= 19
+        assert first_run["fotos_siniestro"] >= 19
         assert first_run["users"] >= 3
         assert first_run["siniestros"] >= 4
 
@@ -100,12 +124,16 @@ async def test_seed_is_idempotent_and_populates_expected_counts() -> None:
         await engine.dispose()
 
 
-async def test_seed_canonical_cases_financials_preexistence_and_pgvector() -> None:
-    """Valida exactitud al centavo de Wireframe 2, DT >= 80%, preexistencia y pgvector >= 0.88."""
+async def test_seed_canonical_cases_financials_preexistence_and_pgvector(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Valida exactitud al centavo de Wireframe 2, DT >= 80%, preexistencia, pgvector y media."""
+    storage = _configure_local_storage(monkeypatch, tmp_path)
     engine = create_db_engine()
     session_factory = create_session_factory(engine)
     try:
-        await seed_demo_data(session_factory)
+        await seed_demo_data(session_factory, storage=storage)
 
         async with tenant_session(session_factory, DEMO_TENANT_ID) as session:
             # Caso 1: #2026-088412 (Wireframe 2 exacto)
@@ -216,8 +244,9 @@ async def test_seed_canonical_cases_financials_preexistence_and_pgvector() -> No
                 )
             ).scalar_one()
             prev_photos: list[FotoInspeccionPrevia] = c3.vehiculo.fotos_inspeccion_previa
-            assert len(prev_photos) == 1
-            assert prev_photos[0].danos_preexistentes_json[0]["piece_id"] == "PIEZA_PARAGOLPES_TRAS"
+            assert len(prev_photos) == 5
+            trasera_prev = next(p for p in prev_photos if p.angulo == AnguloFoto.TRASERA.value)
+            assert trasera_prev.danos_preexistentes_json[0]["piece_id"] == "PIEZA_PARAGOLPES_TRAS"
             preexisting_dets = [
                 d for d in c3.dictamenes_ia[0].detecciones if d.presente_en_inspeccion_previa
             ]
@@ -234,10 +263,12 @@ async def test_seed_canonical_cases_financials_preexistence_and_pgvector() -> No
                 await session.execute(
                     text(
                         """
-                        SELECT 1 - (f1.embedding_siglip_768 <=> f4.embedding_siglip_768)
+                        SELECT MAX(1 - (f1.embedding_siglip_768 <=> f4.embedding_siglip_768))
                         FROM fotos_siniestro f1
                         JOIN fotos_siniestro f4 ON f4.siniestro_id = :c4_id
                         WHERE f1.siniestro_id = :c1_id
+                          AND f1.embedding_siglip_768 IS NOT NULL
+                          AND f4.embedding_siglip_768 IS NOT NULL
                         """
                     ),
                     {"c1_id": CASE_1_ID, "c4_id": CASE_4_ID},
@@ -245,25 +276,57 @@ async def test_seed_canonical_cases_financials_preexistence_and_pgvector() -> No
             ).scalar_one()
             assert cosine_sim >= 0.88
 
-            # Confirmar que no existen liquidaciones fuera de los 4 casos en el tenant demo
+            # Validar modelos reales alineados con docs/images_test
+            vehiculos = {
+                v.patente: (v.marca, v.modelo)
+                for v in (
+                    await session.execute(
+                        select(Vehiculo).where(Vehiculo.tenant_id == DEMO_TENANT_ID)
+                    )
+                )
+                .scalars()
+                .all()
+            }
+            assert vehiculos["AF-324-KP"] == ("Peugeot", "208")
+            assert vehiculos["AG-112-TR"] == ("Fiat", "Cronos")
+            assert vehiculos["AF-901-MM"] == ("Renault", "Kangoo")
+            assert vehiculos["AE-550-ZX"] == ("Volkswagen", "Gol Trend")
+
+            # Validar ausencia de hashes sintéticos en todas las fotos
+            onboarding_hashes = (
+                await session.execute(select(FotoInspeccionPrevia.sha256_hash))
+            ).scalars().all()
+            claim_hashes = (await session.execute(select(FotoSiniestro.sha256_raw))).scalars().all()
+            assert all(not _SYNTHETIC_HASH_RE.match(h) for h in onboarding_hashes)
+            assert all(not _SYNTHETIC_HASH_RE.match(h) for h in claim_hashes)
+
+            # Confirmar que no existen liquidaciones fuera de los 4 casos y hay 19+19 fotos reales
             liq_count = (
                 await session.execute(select(func.count()).select_from(LiquidacionOficial))
             ).scalar_one()
             foto_count = (
                 await session.execute(select(func.count()).select_from(FotoSiniestro))
             ).scalar_one()
+            onboarding_count = (
+                await session.execute(select(func.count()).select_from(FotoInspeccionPrevia))
+            ).scalar_one()
             assert liq_count == 4
-            assert foto_count == 4
+            assert foto_count == 19
+            assert onboarding_count == 19
     finally:
         await engine.dispose()
 
 
-async def test_api_lists_seeded_claims_with_rbac_isolation() -> None:
-    """Login real + GET /v1/claims devuelve los 4 casos para perito/fraude y 2 para taller."""
+async def test_api_lists_seeded_claims_with_rbac_isolation(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Login + GET /v1/claims + descarga real de imágenes seedeadas (evidencia y alta previa)."""
+    storage = _configure_local_storage(monkeypatch, tmp_path)
     engine = create_db_engine()
     session_factory = create_session_factory(engine)
     try:
-        await seed_demo_data(session_factory)
+        await seed_demo_data(session_factory, storage=storage)
     finally:
         await engine.dispose()
 
@@ -296,6 +359,40 @@ async def test_api_lists_seeded_claims_with_rbac_isolation() -> None:
                 "#2026-088419",
                 "#2026-088422",
             ]
+
+            # Verificar descarga de evidencia (webp y raw) e inspección previa del Caso 1
+            detail_res = await client.get(
+                f"/v1/claims/{CASE_1_ID}",
+                headers={"Authorization": f"Bearer {perito_token}"},
+            )
+            assert detail_res.status_code == 200
+            detail_body = detail_res.json()
+            assert len(detail_body["fotos"]) == 5
+            assert len(detail_body["fotos_inspeccion_previa"]) == 5
+
+            first_claim_photo = detail_body["fotos"][0]
+            for variant in ("webp", "raw"):
+                img_res = await client.get(
+                    first_claim_photo["image_url"],
+                    params={"variant": variant},
+                    headers={"Authorization": f"Bearer {perito_token}"},
+                )
+                assert img_res.status_code == 200
+                assert img_res.headers["content-type"].startswith("image/webp")
+                assert img_res.content[:4] == b"RIFF"
+                assert img_res.content[8:12] == b"WEBP"
+                assert img_res.headers["x-evidence-sha256"] == first_claim_photo["sha256_raw"]
+
+            first_onboarding = detail_body["fotos_inspeccion_previa"][0]
+            onb_res = await client.get(
+                first_onboarding["image_url"],
+                headers={"Authorization": f"Bearer {perito_token}"},
+            )
+            assert onb_res.status_code == 200
+            assert onb_res.headers["content-type"].startswith("image/webp")
+            assert onb_res.content[:4] == b"RIFF"
+            assert onb_res.content[8:12] == b"WEBP"
+            assert onb_res.headers["x-evidence-sha256"] == first_onboarding["sha256_hash"]
 
             # Filtro por estado
             filtered = await client.get(
