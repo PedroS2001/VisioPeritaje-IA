@@ -1,0 +1,1147 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Entrega 2 — VisioPeritaje IA | UTN FRBA</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    window.__mermaidReady = false;
+    window.__mermaidError = null;
+    document.addEventListener("DOMContentLoaded", function () {
+      if (typeof mermaid === "undefined") {
+        window.__mermaidError = "Mermaid CDN no cargó";
+        window.__mermaidReady = true;
+        return;
+      }
+      mermaid.initialize({
+        startOnLoad: false,
+        theme: "neutral",
+        securityLevel: "loose",
+        fontFamily: "Inter, Arial, sans-serif",
+        flowchart: {
+          useMaxWidth: true,
+          htmlLabels: false,
+          curve: "basis",
+          nodeSpacing: 24,
+          rankSpacing: 34,
+          diagramPadding: 14
+        },
+        sequence: {
+          useMaxWidth: true,
+          mirrorActors: false,
+          actorMargin: 36,
+          messageMargin: 26,
+          boxMargin: 8,
+          noteMargin: 8,
+          diagramMarginX: 28
+        },
+        class: {
+          useMaxWidth: true,
+          diagramPadding: 14
+        },
+        themeVariables: {
+          fontSize: "13px",
+          primaryColor: "#eff6ff",
+          primaryTextColor: "#0f172a",
+          primaryBorderColor: "#2563eb",
+          lineColor: "#475569",
+          secondaryColor: "#f8fafc",
+          tertiaryColor: "#ffffff",
+          clusterBkg: "#f8fafc",
+          clusterBorder: "#cbd5e1",
+          actorBkg: "#eff6ff",
+          actorBorder: "#1e3a8a",
+          actorTextColor: "#0f172a",
+          noteBkgColor: "#fef3c7",
+          noteBorderColor: "#f59e0b",
+          noteTextColor: "#78350f",
+          classText: "#0f172a"
+        }
+      });
+      mermaid.run({ querySelector: ".mermaid" })
+        .then(function () {
+          window.__mermaidReady = true;
+        })
+        .catch(function (err) {
+          window.__mermaidError = String(err);
+          window.__mermaidReady = true;
+        });
+    });
+  </script>
+</head>
+<body>
+
+  <!-- BARRA DE ACCIONES EN PANTALLA (SE OCULTA AL IMPRIMIR / EXPORTAR PDF) -->
+  <header class="action-bar no-print" role="banner">
+    <div class="action-bar-title">
+      <span class="action-bar-badge">Entrega 2 · Nivel 2</span>
+      <span>VisioPeritaje IA (<code>AutoClaim Vision AR</code>) — Documento Oficial de Entrega</span>
+    </div>
+    <div class="action-bar-tools">
+      <span class="print-tip">A4 Vertical · Activar &ldquo;Gráficos de fondo&rdquo; al guardar PDF</span>
+      <button type="button" class="btn-print" onclick="window.print()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="7 10 12 15 17 10"></polyline>
+          <line x1="12" y1="15" x2="12" y2="3"></line>
+        </svg>
+        Descargar PDF
+      </button>
+    </div>
+  </header>
+
+  <!-- ======================================================================
+       PÁGINA 1 · SOLO PORTADA OFICIAL
+       ====================================================================== -->
+  <section class="cover-page" aria-label="Portada Formal">
+    <div class="top-bar" aria-hidden="true"></div>
+
+    <!-- CABECERA INSTITUCIONAL UTN FRBA -->
+    <header class="inst-header">
+      <div class="inst-left">
+        <div class="inst-university">UNIVERSIDAD TECNOLÓGICA NACIONAL</div>
+        <div class="inst-facultad">Facultad Regional Buenos Aires · Centro de e-Learning</div>
+        <div class="inst-course">Curso Universitario de Inteligencia Artificial para Programadores</div>
+      </div>
+      <div class="inst-badge-box">
+        <span class="inst-badge">Nivel 2 · Desarrollo en Co-Work</span>
+        <div class="inst-cycle">Ciclo Académico 2026/2027</div>
+      </div>
+    </header>
+
+    <!-- CLASIFICACIÓN DEL DOCUMENTO -->
+    <div class="doc-classification">
+      <span class="doc-class-pill">ENTREGA 2</span>
+      <span class="doc-class-text">Trabajo de Fin de Ciclo — Aplicación Real, Repositorio y Auditoría de Silicio</span>
+    </div>
+
+    <!-- TÍTULO PRINCIPAL -->
+    <div class="title-section">
+      <h1 class="main-title">
+        <span><span class="brand-accent">VisioPeritaje</span> IA</span>
+        <span class="codename-badge">AutoClaim Vision AR</span>
+      </h1>
+      <p class="subtitle">
+        Sistema Híbrido de Peritaje por Visión Artificial sobre Fotografías de Chapistería, Detección Antifraude (<code>pgvector</code>) y Liquidación Determinística por Baremo CESVI
+      </p>
+    </div>
+
+    <!-- IDENTIDAD VISUAL CO-WORK 2027 -->
+    <figure class="cover-hero-card">
+      <img
+        src="assets/portada_entrega2.png"
+        alt="Lead Backend Engineer revisando telemetría en vivo, métricas de latencia y tokens, y logs de ejecución CI/CD en tres monitores"
+        class="cover-hero-img"
+        fetchpriority="high"
+        decoding="sync"
+      >
+      <figcaption class="cover-caption-bar">
+        <span><strong>Identidad Visual Co-Work 2027:</strong> Lead Backend Engineer auditando telemetría en vivo, latencias y pipeline CI/CD.</span>
+        <span class="cover-caption-tag">16:9 · Industrial Tech</span>
+      </figcaption>
+    </figure>
+
+    <!-- METADATOS DE PORTADA -->
+    <div class="meta-grid">
+      <div class="meta-box">
+        <div class="meta-label">Autor &amp; Rol Técnico</div>
+        <div class="meta-value">Pedro Seneriz</div>
+        <div class="meta-sub">Senior Software Architect &amp; Lead Engineer (Modalidad Individual)</div>
+      </div>
+      <div class="meta-box">
+        <div class="meta-label">Organización Destinataria</div>
+        <div class="meta-value">Aseguradora Nacional de Automotores</div>
+        <div class="meta-sub">Gerencia de Siniestros (100.000 vehículos, 3.000 casos/mes) y Red de Talleres</div>
+      </div>
+      <div class="meta-box">
+        <div class="meta-label">Dominio &amp; Marco Legal</div>
+        <div class="meta-value">InsurTech / LegalTech / Peritaje</div>
+        <div class="meta-sub">SSN Rama 030 · Art. 56 Ley 17.418 · Ley 25.326</div>
+      </div>
+      <div class="meta-box">
+        <div class="meta-label">Entorno de Producción</div>
+        <div class="meta-value">Cloud Live + Local-Ready</div>
+        <div class="meta-sub">Vercel · Render · Supabase pgvector · Redis · Ollama</div>
+      </div>
+    </div>
+
+    <!-- PIE INSTITUCIONAL DE PORTADA -->
+    <footer class="cover-footer">
+      <div class="footer-left">
+        <span class="footer-stamp">EXP-2026-N2-002</span>
+        <span>Facultad Regional Buenos Aires · Secretaría de Cultura y Extensión Universitaria</span>
+      </div>
+      <div class="footer-right">
+        <span>Buenos Aires, Argentina · Versión Oficial de Entrega 2</span>
+      </div>
+    </footer>
+  </section>
+
+  <!-- ======================================================================
+       PÁGINA 2+ · TABLA OBLIGATORIA DE ACCESO DIRECTO, FICHA TÉCNICA Y SECCIONES
+       ====================================================================== -->
+  <main class="document-container">
+
+    <!-- TABLA OBLIGATORIA DE ACCESO DIRECTO -->
+    <section class="quick-access-block avoid-break" aria-labelledby="quick-access-caption">
+      <div class="quick-access-header">
+        <h2 class="quick-access-title" id="quick-access-caption">Tabla Obligatoria de Acceso Directo</h2>
+        <span class="quick-access-sub">Recursos Verificables en Vivo</span>
+      </div>
+      <div tabindex="0" role="region" aria-labelledby="quick-access-caption" class="table-wrapper" style="margin: 0; border-radius: 0;">
+        <table class="quick-access-table" style="--label-1: 'Recurso Obligatorio'; --label-2: 'URL / Enlace Directo'; --label-3: 'Criterio de Auditoría Docente';">
+          <thead>
+            <tr>
+              <th scope="col">Recurso Obligatorio</th>
+              <th scope="col">URL / Enlace Directo</th>
+              <th scope="col">Criterio de Auditoría Docente</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Repositorio de Código (GitHub)</th>
+              <td>
+                <a class="quick-link" href="https://github.com/PedroS2001/VisioPeritaje-IA" target="_blank" rel="noopener noreferrer">https://github.com/PedroS2001/VisioPeritaje-IA</a>
+              </td>
+              <td>Historial progresivo de commits del desarrollo en Co-Work, código modular y dataset de pruebas.</td>
+            </tr>
+            <tr>
+              <th scope="row">Aplicación en Vivo (Producción)</th>
+              <td>
+                <a class="quick-link" href="https://visio-peritaje-ia.vercel.app" target="_blank" rel="noopener noreferrer">https://visio-peritaje-ia.vercel.app</a>
+              </td>
+              <td>Aplicación web React desplegada en Vercel, conectada a API FastAPI en Render, PostgreSQL/<code>pgvector</code> y Redis.</td>
+            </tr>
+            <tr>
+              <th scope="row">Consola / Logs / Swagger / Dashboards</th>
+              <td>
+                <ul class="quick-link-list">
+                  <li>
+                    <span class="quick-link-label">Swagger:</span>
+                    <a class="quick-link" href="https://visioperitaje-api.onrender.com/docs" target="_blank" rel="noopener noreferrer">https://visioperitaje-api.onrender.com/docs</a>
+                  </li>
+                  <li>
+                    <span class="quick-link-label">Health:</span>
+                    <a class="quick-link" href="https://visioperitaje-api.onrender.com/v1/health" target="_blank" rel="noopener noreferrer">https://visioperitaje-api.onrender.com/v1/health</a>
+                  </li>
+                  <li>
+                    <span class="quick-link-label">Evidencias:</span>
+                    <a class="quick-link" href="https://github.com/PedroS2001/VisioPeritaje-IA/tree/main/docs/evidencia_entrega_2" target="_blank" rel="noopener noreferrer">docs/evidencia_entrega_2</a>
+                  </li>
+                </ul>
+              </td>
+              <td>Documentación OpenAPI v1, estado en vivo de los servicios y carpeta de evidencias técnicas.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- FICHA TÉCNICA -->
+    <section aria-labelledby="ficha-tecnica-heading">
+      <h2 class="section-header" id="ficha-tecnica-heading">
+        <span>Ficha Técnica</span>
+        <span class="section-tag">Resumen del Proyecto</span>
+      </h2>
+
+      <div tabindex="0" role="region" aria-labelledby="ficha-tecnica-heading" class="table-wrapper">
+        <table class="data-table" style="--label-1: 'Campo de Ficha Técnica'; --label-2: 'Especificación del Equipo';">
+          <thead>
+            <tr>
+              <th scope="col">Campo de Ficha Técnica</th>
+              <th scope="col">Especificación del Equipo</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Nombre del Proyecto</th>
+              <td><strong>VisioPeritaje IA (<code>AutoClaim Vision AR</code>):</strong> Sistema Híbrido de Peritaje por Visión Artificial sobre Fotografías de Chapistería, Detección Antifraude (<code>pgvector</code>) y Liquidación Determinística por Baremo CESVI</td>
+            </tr>
+            <tr>
+              <th scope="row">Integrantes y Roles</th>
+              <td><strong>Pedro Seneriz</strong> — <em>Senior Software Architect &amp; Lead Engineer</em> (Modalidad Individual: Negocio, Lógica Determinística, Datos, UX/UI, Cómputo IA y Seguridad)</td>
+            </tr>
+            <tr>
+              <th scope="row">Área / Dominio de Aplicación</th>
+              <td><strong>InsurTech / LegalTech / Peritaje Automotor</strong> — Auditoría Visual de Daños Materiales de Chapistería, Presupuestos de Talleres y Responsabilidad Civil (SSN Rama 030 · Art. 56 Ley 17.418)</td>
+            </tr>
+            <tr>
+              <th scope="row">Organización Destinataria</th>
+              <td>Gerencia de Siniestros Automotores y Cuerpo de Peritos de una Aseguradora Nacional (100.000 vehículos en cartera, 3.000 siniestros de chapistería/mes) y su Red de Talleres Homologados</td>
+            </tr>
+            <tr>
+              <th scope="row">Resumen Ejecutivo (Abstract)</th>
+              <td id="abstract-text">
+                <div class="abstract-box">
+                  <p>La auditoría tradicional de daños de chapistería combina largos tiempos de inspección presencial (5 a 12 días frente al límite fatal de 30 días del Art. 56 de la Ley 17.418), presupuestos sobredimensionados y fraude fotográfico. Sin embargo, delegar la liquidación monetaria exclusivamente a una inteligencia artificial generativa resulta inviable por errores aritméticos y falta de control normativo.</p>
+                  <p><strong>VisioPeritaje IA</strong> resuelve este escenario con una arquitectura híbrida en producción desarrollada en Co-Work. Primero, un flujo guiado valida la calidad, nitidez, iluminación, autenticidad y privacidad de las fotos antes de invocar IA. Luego, la visión artificial —intercambiable entre nube y ejecución local— razona sobre cada imagen clasificando piezas y severidad del daño (reparar vs. sustituir), cotejando las tomas contra el alta de póliza para detectar preexistencias y buscando similitudes con siniestros previos para frenar fotos reutilizadas, siempre devolviendo un diagnóstico técnico sin montos. Finalmente, un motor determinístico liquida con precisión exacta según baremo CESVI, repuestos, franquicias y destrucción total.</p>
+                  <p>En producción, reduce días de inspección a un análisis visual de 2,7–3,0 s (USD 0,0013–0,0015) y audita ahorros de hasta el 76% frente a presupuestos inflados (caso <code>#2026-088412</code>).</p>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- CREDENCIALES DEMO RBAC -->
+    <section class="avoid-break" aria-labelledby="demo-access-heading">
+      <h3 id="demo-access-heading">Credenciales Demo RBAC (Acceso Rápido en Login)</h3>
+      <div tabindex="0" role="region" aria-labelledby="demo-access-heading" class="table-wrapper">
+        <table class="data-table" style="--label-1: 'Rol RBAC'; --label-2: 'Email / Clave'; --label-3: 'Perfil Operativo';">
+          <thead>
+            <tr>
+              <th scope="col">Rol RBAC</th>
+              <th scope="col">Email / Clave</th>
+              <th scope="col">Perfil Operativo</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><code>PERITO_AUDITOR</code></th>
+              <td><code>perito@visioperitaje.ar</code> / <code>Perito2026!</code></td>
+              <td>Consola de auditoría, BBoxes SVG, liquidación CESVI, ajuste auditado, sign-off ERP y FinOps.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>TALLER</code></th>
+              <td><code>taller@redhomologada.ar</code> / <code>Taller2026!</code></td>
+              <td>Captura móvil guiada en 5 pasos, compresión WebP en cliente y carga OCR de presupuestos.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>GERENTE_ANTIFRAUDE</code></th>
+              <td><code>fraude@visioperitaje.ar</code> / <code>Fraude2026!</code></td>
+              <td>Resolución de alertas <code>pgvector</code> (<code>EXC-03</code>), carga de Excel CESVI y gobierno SLA.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         SECCIÓN 1 · ARQUITECTURA TÉCNICA DEFINITIVA Y MODELO UML
+         ====================================================================== -->
+    <div class="page-break"></div>
+    <section id="seccion-1" aria-labelledby="sec1-heading">
+      <h2 class="section-header" id="sec1-heading">
+        <span>Sección 1 · Arquitectura Técnica Definitiva y Modelo UML</span>
+        <span class="section-tag">Sistema en Producción</span>
+      </h2>
+
+      <h3 id="sec1-1-heading">1.1 Lógica de Negocio, Frontera IA/Determinismo y Consolidación Productiva</h3>
+      <p class="section-intro">
+        La solución desplegada en producción (<code>Vercel</code> + <code>Render</code> + <code>Supabase PostgreSQL 16/pgvector/Storage S3</code> + <code>Upstash Redis</code> + <code>VLM Strategy</code>) implementa un flujo de auditoría en cuatro etapas estrictamente desacopladas. Cada fotografía atraviesa primero validaciones físicas en el navegador y en CPU a costo nulo antes de habilitar el razonamiento multimodal y la liquidación financiera determinística.
+      </p>
+
+      <div class="arch-pillars-grid avoid-break">
+        <article class="arch-pillar-card">
+          <h4 class="arch-pillar-title">Entradas y Borde (Edge)</h4>
+          <p class="arch-pillar-body">
+            Pack de hasta 6 fotografías (<code>JPEG</code>/<code>PNG</code>/<code>WebP</code>, <code>&le; 15 MB</code>) pre-comprimidas a WebP <code>1024&times;1024</code> y pre-validadas en cliente (<code>compressAndValidateImage</code> en <code>imageCompressor.ts</code>, incorporando la devolución docente), junto al relato de denuncia y el presupuesto de taller (manual u OCR vía <code>POST /v1/claims/budgets/parse-document</code>).
+          </p>
+        </article>
+        <article class="arch-pillar-card">
+          <h4 class="arch-pillar-title">Frontera Quirúrgica IA vs. Determinismo</h4>
+          <p class="arch-pillar-body">
+            El VLM razona únicamente sobre evidencia física (<code>PieceCode</code>, <code>PhysicalSeverity</code>, <code>TechnicalAction</code>, BBoxes normalizados <code>[ymin, xmin, ymax, xmax]</code> y preexistencias) bajo <code>VlmPerceptionOutput</code> (<code>ConfigDict(extra="forbid")</code>, <strong>0 campos monetarios</strong>). El 100% del cálculo financiero (Baremo CESVI, repuestos OEM por VIN, franquicia <code>FIJA</code>/<code>PORCENTUAL</code>, Destrucción Total <code>&ge; 80.00%</code> y SLA 30 días Art. 56 Ley 17.418) corre en Python con <code>decimal.Decimal</code> (<code>ROUND_HALF_UP</code>) y columnas SQL <code>NUMERIC(14,2)</code>.
+          </p>
+        </article>
+        <article class="arch-pillar-card">
+          <h4 class="arch-pillar-title">Consolidación Entrega 1 &rarr; Producción</h4>
+          <p class="arch-pillar-body">
+            (1) Compresión WebP y filtro óptico en cliente previo a la red; (2) Orquestador resiliente asíncrono en FastAPI (<code>VLMOrchestrator</code> + <code>tenacity</code> + <code>RedisCircuitBreaker</code> + <code>dlq:vlm_failed</code>) evitando sobrecosto de workers Celery separados en nube gratuita; (3) Embeddings <code>768d</code> normalizados L2 (<code>Perceptual768EmbeddingProvider</code> / <code>SigLipLocalEmbeddingProvider</code>) indexados en <code>pgvector</code> HNSW con <code>statement_timeout</code> de <code>500 ms</code>.
+          </p>
+        </article>
+      </div>
+
+      <h3 id="sec1-2-heading">1.2 Diagrama de Arquitectura Definitiva en Producción</h3>
+      <figure class="diagram-card avoid-break">
+        <div class="mermaid" role="img" aria-labelledby="fig-1-1-caption">
+flowchart TD
+    classDef clientCls fill:#eff6ff,stroke:#2563eb,stroke-width:1.5px,color:#0f172a;
+    classDef edgeCls fill:#eef2ff,stroke:#1e3a8a,stroke-width:1.5px,color:#0f172a;
+    classDef forensicCls fill:#f0fdfa,stroke:#0d9488,stroke-width:1.5px,color:#0f172a;
+    classDef rejectCls fill:#fef2f2,stroke:#dc2626,stroke-width:1.5px,color:#7f1d1d;
+    classDef aiCls fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#0f172a;
+    classDef detCls fill:#f0fdf4,stroke:#16a34a,stroke-width:1.5px,color:#0f172a;
+    classDef persistCls fill:#f8fafc,stroke:#475569,stroke-width:1.5px,color:#0f172a;
+
+    subgraph CLIENT["1. Capa Cliente Edge (Vercel)"]
+        direction LR
+        UI_TALLER["PWA Taller / Asegurado<br/>MobileCapturePage y GuidedCamera<br/>imageCompressor.ts (WebP 1024px)"]:::clientCls
+        UI_PERITO["Consola Perito y Antifraude<br/>DamageCanvas SVG y OnboardingCompare<br/>CesviAuditPanel, FinOps y SLA Art. 56"]:::clientCls
+    end
+
+    subgraph EDGE_API["2. Perímetro OWASP, Auth y RLS (Render)"]
+        direction LR
+        MW["API FastAPI + Middlewares OWASP<br/>X-Request-ID, HSTS, CSP, X-Frame DENY<br/>Rate Limit Redis Token Bucket (429)"]:::edgeCls
+        AUTH["Auth JWT HS256 + RBAC + RLS<br/>TALLER | PERITO_AUDITOR | GERENTE<br/>SET LOCAL app.tenant_id por sesión"]:::edgeCls
+    end
+
+    subgraph FORENSIC["3. Barrera Forense Determinística (CPU · USD 0)"]
+        direction LR
+        FPIPE["ForensicsPipeline.process_image_async()<br/>Magic bytes, ≤15 MB, SHA-256 WORM<br/>OpenCV Laplaciano mayor a 100 y Brillo mayor a 30<br/>EXIF/GPS, ELA y Blur Facial (Ley 25.326)"]:::forensicCls
+        REJ422["Rechazo Inmediato HTTP 422 / 413<br/>EXC-01 Foto Borrosa u Oscura<br/>Costo VLM: USD 0.00"]:::rejectCls
+    end
+
+    subgraph AI_PLANE["4. Plano de IA Local-Ready"]
+        direction TB
+        ORCH["VLMOrchestrator + OWASP LLM01<br/>Sanitizer [untrusted_document_text]<br/>FinOps (≤ USD 0.025/siniestro)<br/>tenacity (3x) + RedisCircuitBreaker"]:::aiCls
+        EMB["EmbeddingProviderInterface (768d)<br/>Perceptual768 / SigLipLocal<br/>Screening coseno mayor a 0.88 (EXC-03)"]:::aiCls
+        VLM["VLMProviderInterface (LLM_BACKEND)<br/>GeminiVLMProvider (gemini-3-flash)<br/>OllamaLocalVLMProvider | Mock"]:::aiCls
+    end
+
+    subgraph DET_PLANE["5. Plano Financiero Determinístico"]
+        SETTLE["Motor Determinístico (settlement_engine.py)<br/>Decimal ROUND_HALF_UP · 0% Alucinación<br/>Baremo CESVI + Repuestos OEM por VIN<br/>Franquicia, DT ≥ 80%, SLA 30d<br/>Payload ERP con SHA-256 + Export PDF"]:::detCls
+    end
+
+    subgraph PERSIST["6. Persistencia Híbrida, Caché y Storage WORM"]
+        direction LR
+        REDIS["Upstash Redis 7<br/>rl:* · cb:vlm:*<br/>finops:* · dlq:vlm_failed"]:::persistCls
+        PG["Supabase PostgreSQL 16 + pgvector + RLS<br/>15 Tablas ACID · NUMERIC(14,2)<br/>Índice HNSW vector(768) · audit_logs"]:::persistCls
+        S3["Supabase Storage (S3 · StorageAdapter)<br/>evidence-raw (WORM) · evidence-webp (1024px)"]:::persistCls
+    end
+
+    UI_TALLER -->|Upload WebP + OCR| MW
+    UI_PERITO <-->|Auditoría, Sign-Off y PDF| MW
+    MW --> AUTH
+    MW -.->|Rate Limit| REDIS
+    AUTH -->|POST /evidence/upload-pack| FPIPE
+    FPIPE -->|Fallo óptico o formato| REJ422
+    FPIPE -->|RAW WORM + WebP| S3
+    FPIPE -->|Metadatos forenses| PG
+    AUTH -->|POST /analyze-damage| ORCH
+    ORCH --> EMB
+    EMB <-->|HNSW 500ms| PG
+    ORCH -->|Lee WebP| S3
+    ORCH <-->|CB + FinOps + DLQ| REDIS
+    ORCH -->|Prompt sanitizado + WebP| VLM
+    VLM -->|VlmPerceptionOutput extra=forbid| ORCH
+    ORCH -->|Dictamen + Detecciones| PG
+    AUTH -->|POST /settlement/calculate y /sign-off| SETTLE
+    SETTLE <-->|ACID + AuditLog| PG
+        </div>
+        <figcaption class="diagram-caption" id="fig-1-1-caption">
+          Figura 1.1: Arquitectura Técnica Definitiva de VisioPeritaje IA en Producción — Cliente Edge, Perímetro OWASP/RLS, Barrera Forense USD 0, Plano IA Local-Ready, Motor Determinístico y Persistencia Híbrida.
+        </figcaption>
+      </figure>
+
+      <div class="page-break"></div>
+      <h3 id="sec1-3-heading">1.3 Diagrama UML de Secuencia: Interacción de Métodos, Contratos y Excepciones</h3>
+      <p class="section-intro">
+        La traza secuencial end-to-end documenta la interacción exacta entre servicios síncronos y asíncronos, el bloqueo pesimista anti-TOCTOU (<code>SELECT ... FOR UPDATE</code>), la validación estricta de contratos Pydantic v2 y los desvíos determinísticos hacia <code>HTTP 422</code>, <code>BLOQUEADO_ANTIFRAUDE</code> o la cola muerta <code>dlq:vlm_failed</code>.
+      </p>
+
+      <figure class="diagram-card avoid-break">
+        <div class="mermaid" role="img" aria-labelledby="fig-1-2-caption">
+sequenceDiagram
+    autonumber
+    actor Client as Taller / Perito
+    participant API as FastAPI + RLS
+    participant For as Forensics + S3
+    participant Orch as VLMOrchestrator
+    participant VLM as VLMProvider
+    participant Data as PG16/pgvector + Redis
+    participant Det as SettlementEngine
+
+    Note over Client,Data: Fase 1 · Ingesta Edge y Barrera Forense CPU (Costo VLM: USD 0.00)
+    Client-&gt;&gt;Client: compressAndValidateImage() [WebP]
+    Client-&gt;&gt;API: POST /v1/claims/{id}/evidence/upload-pack
+    API-&gt;&gt;For: ForensicsPipeline.process_image_async()
+    alt OpticalQualityError (EXC-01) o PayloadTooLargeError
+        For--&gt;&gt;API: Raise ForensicsError
+        API--&gt;&gt;Client: HTTP 422 / 413 (sin invocación a IA)
+    else Evidencia válida (SHA-256 + EXIF/ELA + Blur PII)
+        For-&gt;&gt;For: put_raw() WORM + put_webp()
+        For-&gt;&gt;Data: INSERT fotos_siniestro (validacion_forense_ok=true)
+        API--&gt;&gt;Client: HTTP 202 Accepted
+    end
+
+    Note over Client,Data: Fase 2 · Screening Antifraude pgvector y Percepción VLM Resiliente
+    Client-&gt;&gt;API: POST /v1/claims/{id}/analyze-damage
+    API-&gt;&gt;Data: SET LOCAL app.tenant_id + SELECT siniestros FOR UPDATE
+    API-&gt;&gt;Orch: analyze_claim_damage(claim_id, payload)
+    Orch-&gt;&gt;Data: compute_and_screen_claim_photos() [HNSW 500ms]
+    opt Similitud coseno &gt; 0.88 con siniestro previo (EXC-03)
+        Data--&gt;&gt;Orch: FraudScreeningMatch (twin_claim_id)
+        Orch-&gt;&gt;Orch: flag_sospecha_fraude = true
+    end
+    Orch-&gt;&gt;Orch: build_sanitized_vlm_prompt() [OWASP LLM01]
+    Orch-&gt;&gt;Data: budget_tracker.check_budget()
+    alt Cuota excedida (&ge; USD 0.025/siniestro o techo diario)
+        Orch-&gt;&gt;Data: estado = DERIVADO_PERITAJE_MANUAL
+        Orch--&gt;&gt;Client: HTTP 200 (EXCESO_CUOTA_TOKENS)
+    else Presupuesto habilitado
+        Orch-&gt;&gt;VLM: _invoke_provider_with_retry() (3x Jitter)
+        VLM-&gt;&gt;VLM: analyze_damage() + parse_vlm_perception()
+        alt VLMTransientError / VLMInvalidResponseError / CB OPEN
+            Orch-&gt;&gt;Data: _enqueue_dlq("dlq:vlm_failed") + record_failure()
+            Orch--&gt;&gt;Client: HTTP 200 (fallback_triggered=true, DLQ)
+        else Respuesta válida (VlmPerceptionOutput extra="forbid")
+            VLM--&gt;&gt;Orch: VLMProviderResult (0 campos monetarios)
+            Orch-&gt;&gt;Data: INSERT dictamenes_periciales_ia + detecciones_pieza_ia + record_cost()
+            Orch--&gt;&gt;Client: HTTP 200 VisionDamageAssessmentResponse
+        end
+    end
+
+    Note over Client,Det: Fase 3 · Liquidación Determinística CESVI y Sign-Off ERP
+    Client-&gt;&gt;API: POST /v1/claims/{id}/settlement/calculate
+    API-&gt;&gt;Det: calculate_and_persist_settlement()
+    Det-&gt;&gt;Data: Consulta baremo_cesvi y catalogo_repuestos_vin
+    Det-&gt;&gt;Det: Decimal ROUND_HALF_UP&lt;br/&gt;Franquicia, DT &ge; 80%, SLA 30d
+    Det-&gt;&gt;Data: INSERT liquidaciones_oficiales + audit_logs
+    Det--&gt;&gt;Client: HTTP 200 SettlementResponse
+    Client-&gt;&gt;API: POST /v1/claims/{id}/sign-off
+    API-&gt;&gt;Det: sign_off_settlement_with_erp()
+    Det-&gt;&gt;Data: erp_payload_json + sha256_integrity + LIQUIDADO_OFICIAL
+    Det--&gt;&gt;Client: HTTP 200 Orden ERP Confirmada
+        </div>
+        <figcaption class="diagram-caption" id="fig-1-2-caption">
+          Figura 1.2: Diagrama UML de Secuencia End-to-End — Ingesta Forense USD 0, Screening Antifraude pgvector, Inferencia VLM Resiliente y Liquidación Determinística con Sign-Off ERP.
+        </figcaption>
+      </figure>
+
+      <div class="page-break"></div>
+      <h3 id="sec1-4-heading">1.4 Diagrama UML de Clases: Patrón Strategy, Contratos Cerrados y Excepciones</h3>
+      <p class="section-intro">
+        El modelo orientado a objetos consolida la portabilidad <em>Local-Ready</em> mediante interfaces abstractas (<code>VLMProviderInterface</code>, <code>EmbeddingProviderInterface</code>, <code>StorageAdapter</code>), composición explícita de resiliencia y FinOps en <code>VLMOrchestrator</code>, esquemas Pydantic v2 cerrados y jerarquías de excepciones tipadas.
+      </p>
+
+      <figure class="diagram-card avoid-break">
+        <div class="mermaid" role="img" aria-labelledby="fig-1-3-caption">
+classDiagram
+    direction TB
+
+    class VLMOrchestrator {
+        +circuit_breaker RedisCircuitBreaker
+        +budget_tracker FinOpsBudgetTracker
+        +analyze_claim_damage() AssessmentResp
+        -_invoke_provider_with_retry() VLMResult
+        -_enqueue_dlq() None
+    }
+    class RedisCircuitBreaker {
+        +failure_threshold int
+        +window_seconds int
+        +get_state() State
+        +record_success() None
+        +record_failure() State
+    }
+    class FinOpsBudgetTracker {
+        +check_budget() BudgetStatus
+        +record_cost() None
+    }
+    class EmbeddingProviderInterface {
+        &lt;&lt;interface&gt;&gt;
+        +provider_name str
+        +compute_embedding() list~float~
+    }
+    class StorageAdapter {
+        &lt;&lt;interface&gt;&gt;
+        +put_raw() StoredObject
+        +put_webp() StoredObject
+        +get_webp() RetrievedObject
+    }
+
+    VLMOrchestrator *-- RedisCircuitBreaker
+    VLMOrchestrator *-- FinOpsBudgetTracker
+    VLMOrchestrator --&gt; EmbeddingProviderInterface : 768d HNSW
+    VLMOrchestrator --&gt; StorageAdapter : WORM / WebP
+
+    class VLMProviderInterface {
+        &lt;&lt;interface&gt;&gt;
+        +backend_name str
+        +analyze_damage() VLMResult
+        +estimate_cost_usd() Decimal
+    }
+    class GeminiVLMProvider {
+        +backend = "gemini"
+    }
+    class OllamaLocalVLMProvider {
+        +backend = "local_ollama"
+    }
+    class MockVLMProvider {
+        +backend = "mock"
+    }
+
+    VLMOrchestrator --&gt; VLMProviderInterface : Strategy
+    VLMProviderInterface &lt;|.. GeminiVLMProvider
+    VLMProviderInterface &lt;|.. OllamaLocalVLMProvider
+    VLMProviderInterface &lt;|.. MockVLMProvider
+
+    class VlmPerceptionOutput {
+        &lt;&lt;Pydantic extra=forbid&gt;&gt;
+        +detected_damages list
+        +requires_pit_inspection bool
+    }
+    class DetectedDamageItem {
+        &lt;&lt;extra=forbid · 0 montos&gt;&gt;
+        +piece_id PieceCode
+        +physical_severity Severity
+        +technical_action Action
+        +bounding_box_normalized list
+    }
+    class VisionDamageAssessmentResponse {
+        &lt;&lt;Pydantic extra=forbid&gt;&gt;
+        +claim_id UUID
+        +ai_telemetry AiExecutionTelemetry
+        +fraud_screening FraudScreening
+    }
+    class VLMProviderError {
+        &lt;&lt;Exception&gt;&gt;
+        +code str
+        +retryable bool
+    }
+    class VLMTransientError {
+        +429 / 5xx / Timeout
+    }
+    class VLMPermanentError {
+        +Auth / Config / InvalidResponse
+    }
+
+    VLMProviderInterface ..&gt; VlmPerceptionOutput : parses
+    VLMOrchestrator ..&gt; VisionDamageAssessmentResponse : returns
+    VLMOrchestrator ..&gt; VLMProviderError : catches
+    VlmPerceptionOutput *-- DetectedDamageItem
+    VisionDamageAssessmentResponse *-- DetectedDamageItem
+    VLMProviderError &lt;|-- VLMTransientError
+    VLMProviderError &lt;|-- VLMPermanentError
+        </div>
+        <figcaption class="diagram-caption" id="fig-1-3-caption">
+          Figura 1.3: Diagrama UML de Clases — Patrón Strategy Local-Ready (VLM, Embeddings, Storage), Contratos Pydantic v2 Cerrados y Jerarquía de Excepciones Tipadas.
+        </figcaption>
+      </figure>
+
+      <h3 id="sec1-5-heading">1.5 Contratos de Serialización y Matriz de Control de Excepciones</h3>
+      <div tabindex="0" role="region" aria-labelledby="sec1-5-heading" class="table-wrapper">
+        <table class="data-table" style="--label-1: 'Excepción / Control'; --label-2: 'HTTP / Código'; --label-3: 'Mecanismo Determinístico Implementado'; --label-4: 'Impacto Operativo / FinOps';">
+          <thead>
+            <tr>
+              <th scope="col">Excepción / Control</th>
+              <th scope="col">HTTP / Código</th>
+              <th scope="col">Mecanismo Determinístico Implementado</th>
+              <th scope="col">Impacto Operativo / FinOps</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><code>OpticalQualityError</code> (<code>forensics.py</code>)</th>
+              <td><span class="badge badge-danger">422</span><br><code>EXC_01_OPTICAL_QUALITY</code></td>
+              <td>OpenCV rechaza fotos con varianza Laplaciana <code>&le; 100</code> o brillo medio <code>&le; 30</code> antes de persistir en S3 o invocar IA.</td>
+              <td>Costo VLM <code>USD 0.00</code>; elimina alucinaciones por capturas borrosas u oscuras.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>PayloadTooLargeError</code> / <code>UnsupportedMediaTypeError</code></th>
+              <td><span class="badge badge-warning">413</span> / <span class="badge badge-danger">422</span></td>
+              <td>Valida magic bytes (<code>JPEG</code>/<code>PNG</code>/<code>WebP</code>) y límite físico duro de <code>15 MB</code> en gateway y pipeline forense.</td>
+              <td>Bloquea payloads malformados o saturación de memoria en el contenedor Render.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>FraudScreeningMatch</code> (<code>EXC-03</code>) / <code>ScreeningTimeoutError</code></th>
+              <td><span class="badge badge-success">200</span><br><code>BLOQUEADO_ANTIFRAUDE</code></td>
+              <td><code>pgvector</code> HNSW evalúa similitud coseno <code>&gt; 0.88</code> contra histórico con <code>statement_timeout 500 ms</code>.</td>
+              <td>Frena fotos recicladas; ante timeout degrada a <code>DERIVADO_PERITAJE_MANUAL</code> sin HTTP 500.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>VLMTransientError</code> (<code>429</code>, <code>5xx</code>, Timeout) &amp; <code>RedisCircuitBreaker</code></th>
+              <td><span class="badge badge-success">200</span> degradado<br><code>DLQ</code></td>
+              <td><code>tenacity</code> (3 reintentos con backoff exponencial + full jitter), apertura del Circuit Breaker, failover opcional y encolado en <code>dlq:vlm_failed</code>.</td>
+              <td>Alta disponibilidad: nunca devuelve HTTP 500 ni pierde expedientes dentro del SLA Art. 56.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>VLMInvalidResponseError</code> (<code>VLMPermanentError</code>)</th>
+              <td><span class="badge badge-success">200</span> degradado<br><code>VLM_INVALID_RESPONSE</code></td>
+              <td><code>parse_vlm_perception()</code> valida JSON contra <code>VlmPerceptionOutput</code> (<code>extra="forbid"</code>) y rechaza cualquier campo monetario o malformado.</td>
+              <td>Garantiza la frontera quirúrgica IA vs. finanzas antes de escribir en PostgreSQL.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>SettlementConflictError</code> / <code>SettlementForbiddenError</code> / <code>RateLimitExceededError</code></th>
+              <td><span class="badge badge-warning">409</span> / <span class="badge badge-danger">403</span> / <span class="badge badge-warning">429</span></td>
+              <td>Impide doble liquidación o bloqueo anti-TOCTOU, exige rol <code>GERENTE_ANTIFRAUDE</code> para destrabar fraude y aplica rate-limit Redis por IP/usuario.</td>
+              <td>Integridad contable ACID, trazabilidad inmutable en <code>AuditLog</code> y defensa OWASP API4.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout callout-info avoid-break">
+        <strong>Política OWASP API3 · Cero Stack Traces en Cliente:</strong> Toda excepción controlada o inesperada atraviesa <code>_build_error_response()</code> en <code>backend/app/main.py</code>, devolviendo un sobre uniforme <code>{ error: { code, message, request_id } }</code> con cabeceras de seguridad (<code>X-Content-Type-Options: nosniff</code>, <code>X-Frame-Options: DENY</code>, <code>HSTS</code>, <code>CSP</code>) y trazabilidad en logs JSON con PII enmascarada (<code>mask_pii</code>).
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         MARCADORES PARA PRÓXIMAS ITERACIONES (SECCIONES 2 A 8)
+         ====================================================================== -->
+    <!-- ======================================================================
+         SECCIÓN 2 · STACK TECNOLÓGICO JUSTIFICADO (TABLA OBLIGATORIA)
+         ====================================================================== -->
+    <div class="page-break"></div>
+    <section id="seccion-2" aria-labelledby="sec2-heading">
+      <h2 class="section-header" id="sec2-heading">
+        <span>Sección 2 · Stack Tecnológico Justificado</span>
+        <span class="section-tag">Tabla Obligatoria · 20%</span>
+      </h2>
+
+      <p class="section-intro">
+        La selección tecnológica de <strong>VisioPeritaje IA</strong> responde a cuatro criterios de ingeniería verificables: (1) rendimiento asíncrono en I/O hacia modelos multimodales; (2) persistencia relacional <strong>ACID</strong> unificada con búsqueda vectorial <code>pgvector</code> y aislamiento multi-tenant <strong>RLS</strong>; (3) economía operativa con costo <code>USD 0</code> en la barrera forense y despliegue cloud MVP; y (4) portabilidad 12-Factor <em>Local-Ready</em> sin <em>vendor lock-in</em>.
+      </p>
+
+      <h3 id="sec2-1-heading">2.1 Matriz Obligatoria de Stack Tecnológico y Alternativas Descartadas</h3>
+      <div tabindex="0" role="region" aria-labelledby="sec2-1-heading" class="table-wrapper">
+        <table class="data-table stack-table" style="--label-1: 'Componente'; --label-2: 'Tecnología Seleccionada'; --label-3: 'Justificación Técnica (Por qué esta y no otra)';">
+          <thead>
+            <tr>
+              <th scope="col">Componente</th>
+              <th scope="col">Tecnología Seleccionada</th>
+              <th scope="col">Justificación Técnica (Por qué esta y no otra)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Frontend</th>
+              <td><code>React 19</code> + <code>TypeScript 5.7</code> + <code>Vite 6</code> + <code>Tailwind CSS 4</code> + <code>Lucide</code> (+ Canvas API en <code>imageCompressor.ts</code>)</td>
+              <td>Frente a <strong>Streamlit</strong>, <strong>Next.js (SSR)</strong> y <strong>Flutter</strong>: permite interactividad de precisión en la consola de peritos (bounding boxes SVG sobre evidencia, comparador visual contra fotos de alta de póliza y ajuste auditado de baremos CESVI) y captura móvil guiada con siluetas y compresión WebP <code>1024&times;1024</code> en navegador antes del upload; ofrece compilación SPA rápida vía CDN sin costo de servidor SSR ni fricción de instalación nativa en talleres.</td>
+            </tr>
+            <tr>
+              <th scope="row">Backend</th>
+              <td><code>Python 3.12</code> + <code>FastAPI 0.115</code> + <code>Uvicorn</code> + <code>Pydantic v2</code> + <code>SQLAlchemy 2 Async</code> (<code>asyncpg</code>)</td>
+              <td>Frente a <strong>Node.js/Express</strong> y <strong>Go</strong>: provee I/O asíncrono no bloqueante ideal para concurrencia de peticiones HTTP y latencias hacia APIs VLM (<code>httpx.AsyncClient</code>), validación de esquemas cerrados en Rust mediante Pydantic v2 (<code>extra="forbid"</code>), aritmética monetaria exacta nativa con <code>decimal.Decimal</code> (<code>ROUND_HALF_UP</code>) e integración directa en el mismo proceso con el ecosistema científico de visión en CPU (<code>OpenCV</code>, <code>Pillow</code>, <code>NumPy</code>, <code>ExifRead</code>) sin microservicios puente.</td>
+            </tr>
+            <tr>
+              <th scope="row">Base de Datos</th>
+              <td><code>Supabase PostgreSQL 16</code> + <code>pgvector</code> (índice HNSW) + <code>Alembic</code> + <code>RLS</code></td>
+              <td>Frente a <strong>SQLite</strong>, <strong>ChromaDB/Pinecone</strong> externos y <strong>MongoDB</strong>: unifica garantías <strong>ACID</strong> con bloqueos pesimistas (<code>SELECT ... FOR UPDATE</code>), columnas contables <code>NUMERIC(14,2)</code>, aislamiento multi-tenant nativo a nivel de motor (<strong>Row-Level Security</strong> vía <code>SET LOCAL app.tenant_id</code>) y búsqueda por similitud coseno <code>vector(768)</code> en una única transacción SQL; elimina la doble escritura y desincronización de una base vectorial separada y supera las limitaciones de concurrencia de SQLite.</td>
+            </tr>
+            <tr>
+              <th scope="row">Modelo de IA</th>
+              <td><code>Google Gemini</code> (<code>gemini-3-flash-preview</code> en prod) + <code>Ollama Local</code> (<code>qwen2.5vl:7b</code>) vía <code>VLMProviderInterface</code></td>
+              <td>Se eligió <strong>Gemini</strong> porque ya se contaba con suscripción/API activa y por su bajo costo por token frente a <strong>GPT-4o</strong> o <strong>Claude 3.7 Sonnet</strong>. En las mediciones reales de producción arrojó un costo de apenas <code>USD 0,0013&ndash;0,0015</code> por siniestro (~<code>2.404&ndash;2.518</code> tokens totales; tarifa base Tier 1 de <code>USD 0,30/1M</code> entrada y <code>USD 2,50/1M</code> salida), latencias rápidas de <code>2,7&ndash;3,0 s</code> (muy por debajo del límite de <code>6 s</code>) y soporte nativo de salida JSON estricta para evitar campos monetarios. Además, el diseño permite cambiar a <strong>Ollama local</strong> (<code>USD 0</code>/token) solo tocando la variable <code>LLM_BACKEND</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row">Orquestación</th>
+              <td><strong>Código Propio en Python</strong> (<code>VLMOrchestrator</code> + <code>httpx</code> + <code>tenacity</code>)</td>
+              <td>En lugar de usar frameworks pesados como <strong>LangChain</strong> o herramientas externas como <strong>n8n</strong>, el flujo se programó directamente en Python para tener control total, menos dependencias y un código fácil de entender y auditar. El orquestador ejecuta los pasos en orden claro (valida fotos &rarr; busca fraude &rarr; consulta a la IA &rarr; guarda el dictamen) y resuelve los errores sin romper la app: si la API externa demora (límite de <code>25 s</code>) o falla, reintenta automáticamente hasta 3 veces; si el proveedor cae de forma repetida, pausa los envíos temporalmente y deriva el siniestro a una lista de pendientes manuales sin perder el caso, controlando además que ningún siniestro gaste más de <code>USD 0,025</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row">Despliegue / Hosting</th>
+              <td><code>Vercel</code> (Frontend) + <code>Render</code> Docker (API) + <code>Supabase</code> (PG/S3) + <code>Upstash</code> (Redis) + <code>Docker Compose</code> local</td>
+              <td>Se eligieron los planes gratuitos (<em>free tier</em>) por tratarse de una muestra funcional (<strong>MVP</strong>) con costo mensual de <code>USD 0</code>, y porque su integración directa con GitHub es muy sencilla: cada <em>push</em> compila y despliega automáticamente con HTTPS listo, evitando la configuración compleja de redes, permisos y costos fijos de <strong>AWS</strong> o <strong>GCP</strong> en esta etapa. Al estar el backend dockerizado, migrar luego a infraestructura paga no requiere reescribir código.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="page-break"></div>
+      <h3 id="sec2-2-heading">2.2 Componentes Especializados de Soporte (Caché, Storage WORM, Forense y Seguridad)</h3>
+      <div tabindex="0" role="region" aria-labelledby="sec2-2-heading" class="table-wrapper">
+        <table class="data-table stack-table" style="--label-1: 'Capa de Soporte'; --label-2: 'Tecnología Implementada'; --label-3: 'Decisión de Ingeniería y Alternativa Descartada';">
+          <thead>
+            <tr>
+              <th scope="col">Capa de Soporte</th>
+              <th scope="col">Tecnología Implementada</th>
+              <th scope="col">Decisión de Ingeniería y Alternativa Descartada</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Caché, Cuotas y DLQ</th>
+              <td><code>Upstash Redis 7</code> (<code>redis-py</code> async + fallback seguro en memoria)</td>
+              <td>Soporta rate limiting distribuido por IP/usuario (OWASP API4), estado del <code>RedisCircuitBreaker</code>, contadores FinOps en microdólares y cola <code>dlq:vlm_failed</code>; evita la complejidad operativa de RabbitMQ/Kafka o la pérdida de estado ante reinicios del contenedor.</td>
+            </tr>
+            <tr>
+              <th scope="row">Storage Inmutable (WORM)</th>
+              <td><code>Supabase Storage</code> (S3 Compatible vía <code>boto3</code> + <code>StorageAdapter</code>; <code>MinIO</code> local)</td>
+              <td>Separa el bucket inmutable <code>evidence-raw</code> (original + <code>SHA-256</code>) de <code>evidence-webp</code> (<code>1024&times;1024</code> anonimizado); descarta guardar binarios en PostgreSQL (<em>bloat</em> de backups) o en el disco efímero de Render.</td>
+            </tr>
+            <tr>
+              <th scope="row">Pipeline Forense CPU y Documentos</th>
+              <td><code>OpenCV headless 4.10</code> + <code>Pillow 11</code> + <code>ExifRead 3.0</code> + <code>NumPy</code> + <code>fpdf2</code> / <code>openpyxl</code> / <code>pypdf</code></td>
+              <td>Resuelve nitidez (Laplaciano <code>&gt; 100</code>), brillo (<code>&gt; 30</code>), ELA, difuminado facial Haar (Ley 25.326), carga de Excel CESVI y exportación de PDF pericial en <code>183&ndash;502 ms</code> de CPU a <strong>USD 0</strong>, evitando desperdiciar tokens VLM en calidad fotográfica.</td>
+            </tr>
+            <tr>
+              <th scope="row">Identidad y Configuración Segura</th>
+              <td><code>PyJWT</code> (HS256) + <code>argon2-cffi</code> + <code>pydantic-settings</code></td>
+              <td>Hashing de claves resistente a GPU (<code>Argon2id</code> frente a <code>bcrypt</code>/SHA-256), validación en arranque de secretos <code>&ge; 32</code> caracteres y bloqueo de <code>CORS *</code> cuando <code>APP_ENV=production</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="sec2-3-heading">2.3 Proyección FinOps y Paridad 12-Factor (Docker Local vs. Producción Cloud)</h3>
+      <div class="kpi-strip avoid-break" aria-label="Indicadores FinOps en Producción">
+        <div class="kpi-card">
+          <div class="kpi-label">Infraestructura MVP</div>
+          <div class="kpi-value">USD 0,00 / mes</div>
+          <div class="kpi-sub">Vercel + Render + Supabase + Upstash</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Costo VLM / Siniestro</div>
+          <div class="kpi-value">USD 0,0013&ndash;0,0015</div>
+          <div class="kpi-sub"><code>gemini-3-flash-preview</code> (~2,4k&ndash;2,5k tokens)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Proyección 3.000 Casos</div>
+          <div class="kpi-value">USD 3,95&ndash;4,41 / mes</div>
+          <div class="kpi-sub">&lt; 6% del tope FinOps (USD 0,025/caso)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Forense, HNSW y Local</div>
+          <div class="kpi-value">USD 0,00 / token</div>
+          <div class="kpi-sub">OpenCV + Perceptual768 + <code>local_ollama</code></div>
+        </div>
+      </div>
+
+      <div tabindex="0" role="region" aria-labelledby="sec2-3-heading" class="table-wrapper">
+        <table class="data-table" style="--label-1: 'Servicio'; --label-2: 'Entorno Local (Docker Compose)'; --label-3: 'Producción Live (Cloud)'; --label-4: 'Variable de Conmutación';">
+          <thead>
+            <tr>
+              <th scope="col">Servicio</th>
+              <th scope="col">Entorno Local (Docker Compose)</th>
+              <th scope="col">Producción Live (Cloud)</th>
+              <th scope="col">Variable de Conmutación</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Base de Datos + Vectorial</th>
+              <td><code>pgvector/pgvector:pg16</code> (<code>visio-postgres</code>)</td>
+              <td><code>Supabase PostgreSQL 16 + pgvector</code> (TLS + PgBouncer)</td>
+              <td><code>DATABASE_URL</code></td>
+            </tr>
+            <tr>
+              <th scope="row">Caché, Rate Limit y DLQ</th>
+              <td><code>redis:7-alpine</code> (<code>visio-redis</code>, AOF)</td>
+              <td><code>Upstash Redis 7</code> (TLS Serverless)</td>
+              <td><code>REDIS_URL</code></td>
+            </tr>
+            <tr>
+              <th scope="row">Object Storage (WORM/WebP)</th>
+              <td><code>MinIO</code> (<code>visio-minio</code> + <code>minio-init</code>)</td>
+              <td><code>Supabase Storage</code> (Protocolo S3)</td>
+              <td><code>STORAGE_BACKEND</code> / <code>S3_ENDPOINT_URL</code></td>
+            </tr>
+            <tr>
+              <th scope="row">Motor de Inferencia VLM</th>
+              <td><code>Ollama</code> (<code>qwen2.5vl:7b</code>) o <code>MockVLMProvider</code></td>
+              <td><code>Google Gemini</code> (<code>gemini-3-flash-preview</code>)</td>
+              <td><code>LLM_BACKEND</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout callout-success avoid-break">
+        <strong>Independencia de Proveedor (Zero Vendor Lock-In):</strong> Conmutar entre nube gestionada, despliegue on-premise corporativo o proveedor VLM exige únicamente modificar variables de entorno 12-Factor (<code>LLM_BACKEND</code>, <code>STORAGE_BACKEND</code>, <code>DATABASE_URL</code>, <code>REDIS_URL</code>), preservando intactos el esquema ACID/RLS y el motor determinístico de liquidación CESVI.
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         SECCIÓN 3 · EVIDENCIA EMPÍRICA DE SILICIO (OBLIGATORIO)
+         ====================================================================== -->
+    <div class="page-break"></div>
+    <section id="seccion-3" aria-labelledby="sec3-heading">
+      <h2 class="section-header" id="sec3-heading">
+        <span>Sección 3 · Evidencia Empírica de Silicio</span>
+        <span class="section-tag">Obligatorio · Producción Live</span>
+      </h2>
+
+      <p class="section-intro">
+        Las evidencias de esta sección fueron recolectadas directamente contra el despliegue en producción (<code>https://visio-peritaje-ia.vercel.app</code> + <code>https://visioperitaje-api.onrender.com</code> + <code>Supabase pgvector/S3</code> + <code>Upstash Redis</code> + <code>gemini-3-flash-preview</code>) el <strong>17/12/2026</strong>, utilizando fotografías vehiculares reales (<code>Peugeot 208</code>, <code>Fiat Cronos</code>, <code>Renault Kangoo</code> y <code>Volkswagen Gol Trend</code>), sin <em>mocks</em> visuales ni placeholders.
+      </p>
+
+      <h3 id="sec3-1-heading">3.1 Capturas de Pantalla del Frontend en Producción (Imágenes Reales)</h3>
+
+      <div class="evidence-grid-2">
+        <figure class="evidence-card">
+          <div class="evidence-card-bar">
+            <span class="evidence-card-title">
+              <span class="evidence-req-pill">Req. 1 · Login</span>
+              <span>Acceso JWT y Perfiles RBAC</span>
+            </span>
+            <span class="evidence-viewport-tag">1440&times;900</span>
+          </div>
+          <img
+            src="../evidencia_entrega_2/phase8_prod_login_desktop.png"
+            alt="Pantalla principal de login JWT en producción con indicador verde Sistema operativo y accesos rápidos por rol RBAC"
+            class="evidence-img"
+            width="1440"
+            height="900"
+            decoding="sync"
+          >
+          <figcaption class="evidence-caption">
+            <strong>Figura 3.1:</strong> Pantalla principal en Vercel verificando salud real del backend en Render (<code>Sistema operativo</code>) y selector RBAC (<code>Perito</code>, <code>Taller</code>, <code>Antifraude</code>).
+          </figcaption>
+        </figure>
+
+        <figure class="evidence-card">
+          <div class="evidence-card-bar">
+            <span class="evidence-card-title">
+              <span class="evidence-req-pill">Operación SLA</span>
+              <span>Bandeja Multi-Tenant (5 Casos)</span>
+            </span>
+            <span class="evidence-viewport-tag">1440&times;900</span>
+          </div>
+          <img
+            src="../evidencia_entrega_2/phase8_prod_bandeja_sla_desktop.png"
+            alt="Bandeja de siniestros en producción mostrando los 5 expedientes con vehículos reales y semáforo SLA Art. 56"
+            class="evidence-img"
+            width="1440"
+            height="900"
+            decoding="sync"
+          >
+          <figcaption class="evidence-caption">
+            <strong>Figura 3.2:</strong> Bandeja SLA Art. 56 con los 4 casos seed de flota real más el expediente E2E verificado (<code>#2026-E2E-PROD-82</code>), alertas <code>DT &ge; 80%</code> y bloqueo antifraude.
+          </figcaption>
+        </figure>
+      </div>
+
+      <figure class="evidence-card evidence-featured">
+        <div class="evidence-card-bar">
+          <span class="evidence-card-title">
+            <span class="evidence-req-pill">Req. 3 · Salida IA</span>
+            <span>Consola del Perito (Wireframe 2) — Caso #2026-088412 (Peugeot 208 2023)</span>
+          </span>
+          <span class="evidence-viewport-tag">1440&times;900 · Foto Real S3</span>
+        </div>
+        <img
+          src="../evidencia_entrega_2/phase8_prod_consola_perito_wf2.png"
+          alt="Consola del Perito en producción sobre el caso #2026-088412 mostrando foto WebP real del Peugeot 208 desde Supabase S3, bounding boxes SVG 94% y 96% y liquidación CESVI"
+          class="evidence-img"
+          width="1440"
+          height="900"
+          decoding="sync"
+        >
+        <figcaption class="evidence-caption">
+          <strong>Figura 3.3:</strong> Fotografía WebP real (<code>1024&times;1024</code>, <code>82.902 B</code>, <code>HTTP 200 image/webp</code>) servida desde Supabase S3 con <em>bounding boxes</em> SVG interactivos (<code>1 &middot; 94%</code>, <code>2 &middot; 96%</code>) y cruce determinístico CESVI: taller <code>$ 1.420.000</code> vs. homologado <code>$ 340.000</code> (ahorro <code>76%</code>, neto <code>$ 220.000,00</code> tras franquicia fija <code>$ 120.000</code>).
+        </figcaption>
+      </figure>
+
+      <div class="page-break"></div>
+
+      <div class="evidence-grid-mobile-split">
+        <figure class="evidence-card">
+          <div class="evidence-card-bar">
+            <span class="evidence-card-title">
+              <span class="evidence-req-pill">Req. 2 · Flujo</span>
+              <span>Asistente Móvil</span>
+            </span>
+            <span class="evidence-viewport-tag">390&times;844</span>
+          </div>
+          <img
+            src="../evidencia_entrega_2/phase8_prod_captura_movil_webp.png"
+            alt="Captura móvil guiada en 390x844 comprimiendo en navegador una foto real de Fiat Cronos de 474.8 KB a 55.8 KB WebP (-88%)"
+            class="evidence-img"
+            width="780"
+            height="1688"
+            decoding="sync"
+          >
+          <figcaption class="evidence-caption">
+            <strong>Figura 3.4:</strong> Compresión WebP en cliente sobre foto JPEG real (<code>cronos_1/frente.jpg</code>): <code>474.8 KB &rarr; 55.8 KB (-88%)</code>, <code>scrollWidth = 390 px</code> (0 desborde).
+          </figcaption>
+        </figure>
+
+        <div class="evidence-stack-col">
+          <figure class="evidence-card">
+            <div class="evidence-card-bar">
+              <span class="evidence-card-title">
+                <span class="evidence-req-pill">FinOps &amp; Riesgo</span>
+                <span>Dashboard FinOps, pgvector y Circuit Breaker</span>
+              </span>
+              <span class="evidence-viewport-tag">1440&times;900</span>
+            </div>
+            <img
+              src="../evidencia_entrega_2/phase8_prod_finops_dashboard.png"
+              alt="Dashboard FinOps y Antifraude en producción mostrando $3.845.000 de ahorro CESVI, 14.513 tokens, 2393.17 ms promedio, pgvector 0.9600 y Circuit Breaker CLOSED"
+              class="evidence-img"
+              width="1440"
+              height="900"
+              decoding="sync"
+            >
+            <figcaption class="evidence-caption">
+              <strong>Figura 3.5:</strong> Telemetría acumulada en vivo: <code>$ 3.845.000</code> de ahorro CESVI (<code>28.17%</code>), <code>14.513</code> tokens en <code>6</code> análisis (<code>USD 0.0203</code> total, latencia media <code>2393.17 ms</code>), <code>pgvector máx: 0.9600</code> y <code>Circuit Breaker: CLOSED</code> (<code>DLQ: 0</code>).
+            </figcaption>
+          </figure>
+
+          <div class="callout callout-info avoid-break" style="margin-bottom: 0;">
+            <strong>Verificación de Navegador en Producción (Playwright · 17/12/2026):</strong> Las 5 capturas fueron auditadas en Chrome/Edge headless sobre desktop (<code>1440&times;900</code>) y móvil (<code>390&times;844</code>, DPR 2x) registrando <strong>0 errores de consola</strong>, <strong>0 excepciones de página</strong>, <strong>0 respuestas HTTP &ge; 400</strong> y carga verificada de los binarios WebP reales desde Supabase S3 (<code>naturalWidth: 1024 px</code>). El rechazo óptico en borde (<code>EXC-01</code>) ante capturas borrosas se documenta en <code>phase8_prod_captura_movil_422_blur.png</code> y en la traza de la subsección 3.2.
+          </div>
+        </div>
+      </div>
+
+      <div class="page-break"></div>
+      <h3 id="sec3-2-heading">3.2 Trazas Reales de Terminal, HTTP 200, Latencias (ms) y Tokens en Producción</h3>
+      <p class="section-intro">
+        Las siguientes trazas corresponden a ejecuciones reales contra <code>https://visioperitaje-api.onrender.com</code> respaldadas íntegramente en <code>docs/evidencia_entrega_2/phase8_prod_api_smoke_http200.json</code> (17/12/2026) y <code>phase8_prod_e2e_vlm_settlement_http200.json</code> (flujo E2E completo sobre <code>208_1/izquierda.webp</code>).
+      </p>
+
+      <div tabindex="0" role="region" aria-labelledby="sec3-2-heading" class="table-wrapper">
+        <table class="data-table" style="--label-1: 'Operación / Endpoint'; --label-2: 'HTTP'; --label-3: 'Latencia'; --label-4: 'Evidencia Real Medida (Tokens / Costo / Bytes / Determinismo)';">
+          <thead>
+            <tr>
+              <th scope="col">Operación / Endpoint</th>
+              <th scope="col">HTTP</th>
+              <th scope="col">Latencia</th>
+              <th scope="col">Evidencia Real Medida (Tokens / Costo / Bytes / Determinismo)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><code>GET /v1/health</code></th>
+              <td><span class="badge badge-success">200</span></td>
+              <td><code>790.60 ms</code></td>
+              <td><code>postgres_pgvector: true</code>, <code>redis: true</code>, <code>llm_backend: "gemini"</code> · <code>X-Request-ID: b762fe25...</code></td>
+            </tr>
+            <tr>
+              <th scope="row"><code>GET /docs</code> &amp; <code>POST /v1/auth/login</code></th>
+              <td><span class="badge badge-success">200</span></td>
+              <td><code>217.92</code> / <code>2521.63 ms</code></td>
+              <td>OpenAPI v1 activo + JWT HS256 (<code>PERITO_AUDITOR</code>, <code>expires_in: 3600</code>) con 7 cabeceras OWASP.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>GET /v1/claims</code> &amp; <code>/{id}</code></th>
+              <td><span class="badge badge-success">200</span></td>
+              <td><code>1202.63</code> / <code>1446.39 ms</code></td>
+              <td><code>5</code> expedientes; <code>#2026-088412</code> (<code>Peugeot 208 2023</code>) con <code>5</code> fotos WebP + <code>5</code> fotos previas reales.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>GET .../evidence/{foto_id}/image</code></th>
+              <td><span class="badge badge-success">200</span></td>
+              <td><code>1441.94 ms</code></td>
+              <td><code>image/webp</code> real desde Supabase S3: <code>82.902 bytes</code>, firma binaria <code>RIFF...WEBP</code> verificada.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>POST .../evidence/upload-pack</code> (borrosa)</th>
+              <td><span class="badge badge-danger">422</span></td>
+              <td><code>1008.26 ms</code></td>
+              <td><code>EXC_01_OPTICAL_QUALITY</code> (<code>Lapl. 0.0</code>, <code>Brillo 20.0</code>); rechazada en CPU a costo VLM <code>USD 0.00</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>POST .../evidence/upload-pack</code> (<code>208_1</code>)</th>
+              <td><span class="badge badge-success">202</span></td>
+              <td><code>1351.33 ms</code> (GET)</td>
+              <td><code>127.294 B &rarr; 102.146 B</code> WebP, <code>Lapl. 745.6420</code>, <code>ELA 4.2973</code>, <code>pii_rostros_difuminados: 1</code>, embedding <code>768d</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>POST .../analyze-damage</code> (<code>gemini</code>)</th>
+              <td><span class="badge badge-success">200</span></td>
+              <td><code>2726.00 ms</code></td>
+              <td><code>2.263 + 255 = 2.518</code> tokens, <code>USD 0.001316</code>, <code>PIEZA_GUARDABARROS_DEL_DER</code> (conf. <code>0.9400</code>), <strong>0 montos</strong>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>POST .../settlement/calculate</code> &amp; <code>/sign-off</code></th>
+              <td><span class="badge badge-success">200</span></td>
+              <td><code>2006.07</code> / <code>1618.32 ms</code></td>
+              <td>Taller <code>ARS 650.000,00</code> &rarr; CESVI <code>190.000,00</code>, neto <code>70.000,00</code>, <code>LIQUIDADO_OFICIAL</code> + <code>sha256_integrity</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>GET /v1/analytics/finops</code></th>
+              <td><span class="badge badge-success">200</span></td>
+              <td><code>1351.64 ms</code></td>
+              <td><code>14.513</code> tokens globales, <code>USD 0.020255</code>, ahorro <code>ARS 3.845.000,00</code> (<code>28.17%</code>), <code>CLOSED</code>, <code>DLQ: 0</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="terminal-card">
+        <div class="terminal-bar">
+          <span class="terminal-title">
+            <span class="terminal-status-ok">HTTP 200</span>
+            <span>Traza 3.1 · Smoke Producción, Fetch WebP Real S3 y FinOps (<code>phase8_prod_api_smoke_http200.json</code>)</span>
+          </span>
+          <span class="terminal-meta">
+            <span>2026-12-17T23:11:51Z</span>
+            <span>X-Request-ID: 0276d6ea...</span>
+          </span>
+        </div>
+        <pre class="terminal-body"><code>$ python smoke_prod.py --base-url https://visioperitaje-api.onrender.com
+GET /v1/health                                   -&gt; HTTP 200 |  790.60 ms | postgres_pgvector=true redis=true llm_backend="gemini"
+GET /docs                                        -&gt; HTTP 200 |  217.92 ms | csp=OK x-frame-options=DENY hsts=max-age=31536000
+POST /v1/auth/login (perito@visioperitaje.ar)    -&gt; HTTP 200 | 2521.63 ms | rol="PERITO_AUDITOR" expires_in=3600
+GET /v1/claims                                   -&gt; HTTP 200 | 1202.63 ms | total=5 (#2026-088412..#2026-088422, #2026-E2E-PROD-82)
+GET /v1/claims/7c372914-.../evidence/ba62.../image -&gt; HTTP 200 | 1441.94 ms | content_type="image/webp" bytes=82902 magic="RIFF...WEBP"
+GET /v1/analytics/finops                         -&gt; HTTP 200 | 1351.64 ms | ai_analyses=6 total_tokens=14513 cost_usd="0.020255" ahorro="28.17%" cb="CLOSED"</code></pre>
+      </div>
+
+      <div class="terminal-grid-2">
+        <div class="terminal-card">
+          <div class="terminal-bar">
+            <span class="terminal-title">
+              <span class="terminal-status-ok">HTTP 200</span>
+              <span>Traza 3.2 · Percepción VLM (<code>analyze-damage</code>)</span>
+            </span>
+            <span class="terminal-meta">
+              <span>2.726 ms</span>
+              <span>2.518 tok · USD 0.001316</span>
+            </span>
+          </div>
+          <pre class="terminal-body"><code>{
+  "claim_numero": "#2026-E2E-PROD-82",
+  "vlm_backend": "gemini",
+  "vlm_model_name": "gemini-3-flash-preview",
+  "latency_ms": 2726,
+  "prompt_tokens": 2263,
+  "completion_tokens": 255,
+  "total_tokens": 2518,
+  "telemetry_estimated_cost_usd": "0.001316",
+  "duplicate_detected": false,
+  "detecciones": [{
+    "codigo_pieza": "PIEZA_GUARDABARROS_DEL_DER",
+    "severidad_fisica": "ABOLLADURA_LEVE_SIN_PLIEGUE",
+    "accion_tecnica_prescrita": "REPARAR_Y_PINTAR",
+    "bounding_box_normalized": [0.532, 0.485, 0.635, 0.592],
+    "presente_en_inspeccion_previa": false,
+    "confianza_perceptual": "0.9400"
+  }]
+}</code></pre>
+        </div>
+
+        <div class="terminal-card">
+          <div class="terminal-bar">
+            <span class="terminal-title">
+              <span class="terminal-status-ok">HTTP 200</span>
+              <span>Traza 3.3 · Liquidación CESVI + Sign-Off ERP</span>
+            </span>
+            <span class="terminal-meta">
+              <span>2.006 / 1.618 ms</span>
+              <span>Decimal ACID</span>
+            </span>
+          </div>
+          <pre class="terminal-body"><code>{
+  "numero_siniestro": "#2026-E2E-PROD-82",
+  "estado_siniestro": "LIQUIDADO_OFICIAL",
+  "estado_liquidacion": "APROBADA_OFICIAL",
+  "total_presupuesto_taller": "650000.00",
+  "total_baremo_cesvi": "190000.00",
+  "ahorro_sobreprecio_detectado": "460000.00",
+  "monto_franquicia_aplicada": "120000.00",
+  "monto_a_indemnizar_neto": "70000.00",
+  "ratio_destruccion_total_pct": "1.46",
+  "sla_art56": { "dias_restantes": 29, "semaforo": "VERDE" },
+  "erp_payload_json": {
+    "tipo_orden": "ORDEN_REPARACION_Y_PAGO",
+    "sha256_integrity": "813ddbb54c979628404e62efac330c171571fbbc2fe68d98afe26a0e56560518"
+  },
+  "audit_log_id": "301f04da-7bfe-478c-9c60-5424aad89a2e"
+}</code></pre>
+        </div>
+      </div>
+
+      <div class="callout callout-success avoid-break" style="margin-bottom: 0;">
+        <strong>Trazabilidad Auditada y Reproducible:</strong> Todos los archivos crudos (capturas PNG de alta resolución y payloads JSON completos con cabeceras OWASP y tiempos medidos) se encuentran versionados en <a href="https://github.com/PedroS2001/VisioPeritaje-IA/tree/main/docs/evidencia_entrega_2" target="_blank" rel="noopener noreferrer"><code>docs/evidencia_entrega_2/</code></a> para contraste directo por el cuerpo docente.
+      </div>
+    </section>
+
+    <!-- SECCIÓN 4 · EVALUACIÓN UX/UI Y HEURÍSTICAS DE NIELSEN -->
+    <!-- SECCIÓN 5 · LOG DE CIBERSEGURIDAD OWASP (MÍNIMO 4 FILAS) -->
+    <!-- SECCIÓN 6 · REGISTRO CRÍTICO DE CO-WORK EN EL DESARROLLO -->
+    <!-- SECCIÓN 7 · PARTE 2: IA LOCAL EN TU PROYECTO (LLMs / SLMs) -->
+    <!-- SECCIÓN 8 · MATRIZ DE EVALUACIÓN FINAL -->
+
+  </main>
+
+</body>
+</html>
