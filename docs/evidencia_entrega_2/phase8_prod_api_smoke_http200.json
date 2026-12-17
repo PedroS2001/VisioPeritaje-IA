@@ -1,0 +1,208 @@
+{
+  "captured_at_utc": "2026-12-17T00:16:59.974368+00:00",
+  "base_url": "https://visioperitaje-api.onrender.com",
+  "endpoints": {
+    "GET /v1/health": {
+      "status": 200,
+      "latency_ms": 768.43,
+      "headers": {
+        "X-Request-ID": "48528b6c5d4b49b8a011209f6936eab1",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+        "Cache-Control": "no-store",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
+      },
+      "body": {
+        "status": "ok",
+        "service": "VisioPeritaje IA",
+        "environment": "production",
+        "version": "0.1.0",
+        "postgres": true,
+        "postgres_pgvector": true,
+        "pgvector_extension_installed": true,
+        "pgvector_extension_available": true,
+        "redis": true,
+        "llm_backend": "gemini",
+        "timestamp_utc": "2026-12-17T00:16:54.659375+00:00"
+      }
+    },
+    "GET /docs": {
+      "status": 200,
+      "latency_ms": 231.24,
+      "headers": {
+        "X-Request-ID": "62c91a1cd53242ed98e9232f56ad4ae9",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data: https://fastapi.tiangolo.com; font-src 'self' https://cdn.jsdelivr.net; frame-ancestors 'none'",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
+      }
+    },
+    "POST /v1/auth/login": {
+      "status": 200,
+      "latency_ms": 2051.91,
+      "headers": {
+        "X-Request-ID": "0b7cc9b7bd8a49539c3a0d3d7782af2b",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+        "Cache-Control": "no-store",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
+      },
+      "token_type": "bearer",
+      "expires_in": 3600,
+      "user": {
+        "rol": "PERITO_AUDITOR",
+        "nombre": null
+      }
+    },
+    "GET /v1/claims": {
+      "status": 200,
+      "latency_ms": 1249.96,
+      "headers": {
+        "X-Request-ID": "13b4bde5e32f4f3c908ba42e62602331",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+        "Cache-Control": "no-store",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
+      },
+      "total": 4,
+      "items_summary": [
+        {
+          "numero_siniestro": "#2026-088412",
+          "estado": "PENDIENTE_AUDITORIA_HUMANA",
+          "patente": "AF-324-KP",
+          "flag_sospecha_fraude": false
+        },
+        {
+          "numero_siniestro": "#2026-088415",
+          "estado": "DESTRUCCION_TOTAL",
+          "patente": "AG-112-TR",
+          "flag_sospecha_fraude": false
+        },
+        {
+          "numero_siniestro": "#2026-088419",
+          "estado": "PENDIENTE_AUDITORIA_HUMANA",
+          "patente": "AF-901-MM",
+          "flag_sospecha_fraude": false
+        },
+        {
+          "numero_siniestro": "#2026-088422",
+          "estado": "BLOQUEADO_ANTIFRAUDE",
+          "patente": "AE-550-ZX",
+          "flag_sospecha_fraude": true
+        }
+      ]
+    },
+    "GET /v1/analytics/finops": {
+      "status": 200,
+      "latency_ms": 1457.19,
+      "headers": {
+        "X-Request-ID": "ca6d084d19c1442c9b55bcae8281531a",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+        "Cache-Control": "no-store",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
+      },
+      "body": {
+        "generated_at_utc": "2026-12-17T00:16:59.006682Z",
+        "active_llm_backend": "gemini",
+        "total_claims": 4,
+        "claims_by_status": {
+          "BLOQUEADO_ANTIFRAUDE": 1,
+          "DESTRUCCION_TOTAL": 1,
+          "PENDIENTE_AUDITORIA_HUMANA": 2
+        },
+        "ai_analyses_count": 4,
+        "total_prompt_tokens": 7560,
+        "total_completion_tokens": 1920,
+        "total_tokens": 9480,
+        "total_ai_cost_usd": "0.017630",
+        "avg_ai_cost_per_analysis_usd": "0.004408",
+        "daily_ai_cost_usd": "0.000000",
+        "daily_budget_usd": "5.000000",
+        "max_cost_per_claim_usd": "0.025000",
+        "avg_latency_ms": "1672.50",
+        "tier_breakdown": [
+          {
+            "vlm_model_tier": "TIER_1_FLASH_V25",
+            "analyses_count": 3,
+            "total_tokens": 6690,
+            "estimated_cost_usd": "0.006230",
+            "avg_latency_ms": "1436.67"
+          },
+          {
+            "vlm_model_tier": "TIER_2_PRO_V25",
+            "analyses_count": 1,
+            "total_tokens": 2790,
+            "estimated_cost_usd": "0.011400",
+            "avg_latency_ms": "2380.00"
+          }
+        ],
+        "circuit_breaker_state": "CLOSED",
+        "dlq_vlm_failed_count": 0,
+        "total_presupuesto_taller_ars": "13000000.00",
+        "total_baremo_cesvi_ars": "9615000.00",
+        "total_ahorro_sobreprecio_ars": "3385000.00",
+        "total_indemnizacion_neta_ars": "10360000.00",
+        "porcentaje_ahorro_promedio": "26.04",
+        "fraud_alerts_count": 1,
+        "exif_alerts_count": 1,
+        "total_loss_claims_count": 1,
+        "max_cosine_similarity_observed": "0.9600",
+        "sla_art56_summary": {
+          "VERDE": 4,
+          "AMARILLO": 0,
+          "ROJO": 0,
+          "VENCIDO": 0
+        },
+        "sla_urgent_claims": [
+          {
+            "claim_id": "99e14ed9-179a-5af9-b0b3-2aadfa0803d8",
+            "numero_siniestro": "#2026-088419",
+            "estado": "PENDIENTE_AUDITORIA_HUMANA",
+            "sla_vencimiento_art56": "2027-01-03T23:53:17.893542Z",
+            "dias_restantes": 17,
+            "semaforo": "VERDE"
+          },
+          {
+            "claim_id": "7c372914-94eb-51b9-bf9f-6132c67f7cd2",
+            "numero_siniestro": "#2026-088412",
+            "estado": "PENDIENTE_AUDITORIA_HUMANA",
+            "sla_vencimiento_art56": "2027-01-08T23:53:17.893542Z",
+            "dias_restantes": 22,
+            "semaforo": "VERDE"
+          },
+          {
+            "claim_id": "389a6365-a9a6-5384-b26a-7a181a10ef39",
+            "numero_siniestro": "#2026-088415",
+            "estado": "DESTRUCCION_TOTAL",
+            "sla_vencimiento_art56": "2027-01-10T23:53:17.893542Z",
+            "dias_restantes": 24,
+            "semaforo": "VERDE"
+          },
+          {
+            "claim_id": "05d56f4a-1152-54cd-ae7d-24a268b2dfd8",
+            "numero_siniestro": "#2026-088422",
+            "estado": "BLOQUEADO_ANTIFRAUDE",
+            "sla_vencimiento_art56": "2027-01-13T23:53:17.893542Z",
+            "dias_restantes": 27,
+            "semaforo": "VERDE"
+          }
+        ]
+      }
+    }
+  }
+}

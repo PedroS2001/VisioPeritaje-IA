@@ -1,0 +1,115 @@
+{
+  "generated_at_utc": "2026-12-17T00:16:53.662074+00:00",
+  "base_url": "https://visioperitaje-api.onrender.com",
+  "skip_live": false,
+  "summary": {
+    "total": 17,
+    "passed": 17,
+    "failed": 0,
+    "ok": true
+  },
+  "checks": [
+    {
+      "category": "API3_HYGIENE",
+      "name": "gitignore_blocks_secrets",
+      "passed": true,
+      "detail": "Reglas .env/.env.*/*.pem/*.key/secrets/ presentes en .gitignore"
+    },
+    {
+      "category": "API3_HYGIENE",
+      "name": "zero_sensitive_tracked_files",
+      "passed": true,
+      "detail": "0 archivos sensibles entre 166 archivos rastreados"
+    },
+    {
+      "category": "API3_HYGIENE",
+      "name": "env_example_placeholders_only",
+      "passed": true,
+      "detail": ".env.example presente con placeholders seguros y sin credenciales reales"
+    },
+    {
+      "category": "API3_HYGIENE",
+      "name": "zero_hardcoded_secrets_in_git",
+      "passed": true,
+      "detail": "0 claves reales detectadas en archivos rastreados"
+    },
+    {
+      "category": "API3_HYGIENE",
+      "name": "frontend_free_of_server_secrets",
+      "passed": true,
+      "detail": "frontend/src no referencia secretos de backend"
+    },
+    {
+      "category": "LLM01",
+      "name": "vlm_prompt_sanitizer_present",
+      "passed": true,
+      "detail": "sanitizer.py encapsula texto externo en <untrusted_document_text>"
+    },
+    {
+      "category": "LLM01",
+      "name": "vision_schema_forbids_extra_and_money",
+      "passed": true,
+      "detail": "vision.py aplica ConfigDict(extra='forbid') con 0 campos monetarios"
+    },
+    {
+      "category": "LLM01",
+      "name": "budget_ocr_uses_sanitizer",
+      "passed": true,
+      "detail": "budget_ocr.py sanitiza y encapsula texto OCR contra LLM01"
+    },
+    {
+      "category": "API3",
+      "name": "main_security_headers_and_safe_500",
+      "passed": true,
+      "detail": "main.py registra handler 500 seguro y las 7 cabeceras OWASP"
+    },
+    {
+      "category": "API3",
+      "name": "alembic_rls_enable_and_force",
+      "passed": true,
+      "detail": "0001_initial_schema.py habilita y fuerza RLS multi-tenant"
+    },
+    {
+      "category": "API3",
+      "name": "settlement_engine_zero_float_ast",
+      "passed": true,
+      "detail": "AST limpio: 0 referencias o literales float en settlement_engine.py"
+    },
+    {
+      "category": "PRIVACY",
+      "name": "pii_masking_and_face_blur_controls",
+      "passed": true,
+      "detail": "logging.py (mask_pii/JsonFormatter) y forensics.py (blur PII) presentes"
+    },
+    {
+      "category": "API4",
+      "name": "rate_limit_lua_payload_and_finops_caps",
+      "passed": true,
+      "detail": "Rate limiter Lua/Redis + fallback memoria + tope 15 MB + USD 0.025 activos"
+    },
+    {
+      "category": "LIVE_HTTP",
+      "name": "health_and_owasp_headers",
+      "passed": true,
+      "detail": "HTTP 200, postgres_pgvector=true, redis=true y headers OWASP completos"
+    },
+    {
+      "category": "LIVE_HTTP",
+      "name": "swagger_docs_headers",
+      "passed": true,
+      "detail": "Swagger /docs HTTP 200 con X-Frame-Options: DENY y CSP frame-ancestors 'none'"
+    },
+    {
+      "category": "LIVE_HTTP",
+      "name": "unauthenticated_claims_401",
+      "passed": true,
+      "detail": "GET /v1/claims sin token -> HTTP 401 con WWW-Authenticate: Bearer y headers OWASP"
+    },
+    {
+      "category": "LIVE_HTTP",
+      "name": "unauthenticated_finops_401",
+      "passed": true,
+      "detail": "GET /v1/analytics/finops sin token -> HTTP 401 y headers OWASP"
+    }
+  ]
+}

@@ -407,10 +407,10 @@ VisioPeritaje-IA/
 
 ### Fase 8 · Despliegue en Producción y Evidencia de Entrega 2
 
-- [ ] **8.1 · Deploy Backend + Persistencia Cloud**
-  - **Entregables:** `render.yaml`, provisión de PostgreSQL + `pgvector` (Supabase/Neon) y Redis (Upstash), deploy de FastAPI en Render, ejecución de migraciones y seed en producción.
-  - **Verificación:** `GET https://<backend>/v1/health` → `200 OK` y Swagger `/docs` accesible en vivo.
-  - **Commit:** `chore(deploy): configuracion Render, Postgres pgvector cloud y Redis`
+- [x] **8.1 · Deploy Backend + Persistencia Cloud**
+  - **Entregables:** `render.yaml`, `backend/start.sh`, provisión de PostgreSQL 17 + `pgvector` + Storage S3 en **Supabase** (`yjctrcxdobgnqocwrnms`, `us-east-1`, 16 tablas + índice HNSW + buckets privados `evidence-raw`/`evidence-webp` + `0` errores Security Advisor) y **Upstash Redis** (`rediss://`), deploy de FastAPI en **Render** (`https://visioperitaje-api.onrender.com`), ejecución de migraciones y seed en producción, más evidencia real en `docs/evidencia_entrega_2/phase8_prod_owasp_audit.json` y `docs/evidencia_entrega_2/phase8_prod_api_smoke_http200.json`.
+  - **Verificación:** `GET https://visioperitaje-api.onrender.com/v1/health` → `200 OK` (`postgres_pgvector: true`, `redis: true`, `llm_backend: "gemini"`, HSTS), `/docs` → `200 OK`, `GET /v1/claims` (`4` casos seed) y `GET /v1/analytics/finops` → `200 OK`, `scripts/security_audit_check.py --base-url https://visioperitaje-api.onrender.com` (`17/17 checks OK`).
+  - **Commit:** `chore(deploy): configuracion Render, Postgres pgvector cloud y Redis` (+ `docs(deploy)` verificación en vivo)
 
 - [ ] **8.2 · Deploy Frontend en Vercel y Verificación E2E en Vivo**
   - **Entregables:** `frontend/vercel.json`, deploy en Vercel apuntando al backend en vivo y validación E2E completa sobre las URLs públicas (login, compresión WebP cliente, `422`, análisis IA, baremo CESVI y sign-off persistido).
