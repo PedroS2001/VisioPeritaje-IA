@@ -417,9 +417,9 @@ VisioPeritaje-IA/
   - **Verificación:** Navegador E2E en vivo (`0` errores consola, `0` CORS, `0` HTTP `>= 400`; compresión WebP cliente `2.09 MB → 30.9 KB (-99%)` y bloqueo local de foto borrosa) + prueba API real en producción (`HTTP 422 EXC_01_OPTICAL_QUALITY`, subida `HTTP 202` a Supabase S3, `gemini-3-flash-preview` en `2726 ms` / `2518` tokens / `USD 0.001316`, baremo CESVI `ARS 190.000,00` / neto `ARS 70.000,00` y `sign-off` ERP `LIQUIDADO_OFICIAL` con `sha256_integrity`).
   - **Commit:** `chore(deploy): configuracion Vercel y validacion E2E en produccion`
 
-- [ ] **8.3 · README Final y Paquete de Evidencias de Silicio**
-  - **Entregables:** Actualización de `README.md` con enlaces en vivo, arquitectura y credenciales demo + carpeta `docs/evidencia_entrega_2/` (logs reales `HTTP 200` con ms/tokens, tabla de 5+ heurísticas de Nielsen, log OWASP y bitácora Co-Work lista para el informe PDF de 15–20 páginas).
-  - **Verificación:** Checklist completo de Entrega 2 y `git log --oneline` con historial progresivo limpio.
+- [x] **8.3 · README Final y Paquete de Evidencias de Silicio**
+  - **Entregables:** Actualización integral de `README.md` (tabla obligatoria de acceso directo en vivo Vercel/Render/Swagger/GitHub, credenciales demo RBAC, 4 siniestros precargados, diagrama Mermaid, stack justificado, arranque local Docker Compose + modo `local_ollama`, y comandos de verificación) + índice maestro `docs/evidencia_entrega_2/README.md` mapeado 1:1 a las Secciones 1–8 de `docs/Entrega_2_N2.docx` consolidando `10` capturas desktop/móvil, `6` trazas JSON `HTTP 200` (`ms`/tokens/USD), auditoría Nielsen, auditoría OWASP, benchmark Ollama local vs. Gemini y bitácora Co-Work (`#1` → `#42`).
+  - **Verificación:** `python scripts/security_audit_check.py --base-url https://visioperitaje-api.onrender.com --timeout 60` (`17/17 checks OK`), `https://visio-peritaje-ia.vercel.app` (`HTTP 200`), verificación de integridad de los `23` archivos en `docs/evidencia_entrega_2/` (`MISSING: []`) y `git log --oneline` con historial progresivo limpio (`> 80` commits atómicos).
   - **Commit:** `docs(entrega2): README final y evidencias de silicio para informe PDF`
 
 ---
