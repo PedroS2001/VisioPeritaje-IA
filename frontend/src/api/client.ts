@@ -1035,7 +1035,7 @@ export async function parseBudgetDocument(
   return apiFetchFormData<ParsedBudgetDraftResponse>(
     "/v1/claims/budgets/parse-document",
     formData,
-    { signal },
+    { signal, timeoutMs: 45000 },
   );
 }
 

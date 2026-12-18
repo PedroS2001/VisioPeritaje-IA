@@ -21,6 +21,7 @@ from app.main import create_app
 from app.seeds.seed_data import seed_demo_data
 from app.services.budget_ocr import (
     BudgetDocumentValidationError,
+    BudgetOcrProviderUnavailableError,
     _prepare_budget_document,
     build_budget_ocr_prompt_bundle,
     parse_budget_document,
@@ -326,3 +327,147 @@ async def test_parse_budget_document_endpoint_rbac_pdf_and_image() -> None:
                 assert r_bad.status_code == 422
     finally:
         await engine.dispose()
+
+
+async def test_budget_ocr_gemini_omits_thinking_budget_and_fails_over_tier1_to_tier2() -> None:
+    """Omite thinkingConfig en Gemini 3.5+, conmuta Tier1->Tier2 ante 503 y normaliza respuesta."""
+    sent_requests: list[tuple[str, dict[str, Any]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        sent_requests.append((str(request.url), body))
+        if "gemini-3.5-flash:" in str(request.url):
+            return httpx.Response(503, json={"error": {"code": 503, "message": "unavailable"}})
+        structured = {
+            "taller_nombre": "Taller Respaldo Sur",
+            "taller_cuit": "",
+            "numero_presupuesto": "PRE-FL-35",
+            "moneda": "$",
+            "items": [
+                {
+                    "codigo_pieza": "PIEZA_CAPOT",
+                    "descripcion_taller": "Reemplazo capot delantero OEM",
+                    "accion_cotizada": "REEMPLAZAR",
+                    "horas_chapa_cotizadas": None,
+                    "subtotal_item_cotizado": 620000.0,
+                }
+            ],
+        }
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {"content": {"parts": [{"text": json.dumps(structured)}]}}
+                ]
+            },
+        )
+
+    pdf_bytes = _make_text_pdf_bytes(
+        ["Taller: Taller Respaldo Sur", "Presupuesto Nro: PRE-FL-35", "Capot OEM $ 620.000,00"]
+    )
+    settings = Settings(
+        llm_backend="gemini",
+        gemini_api_key="test-key",
+        gemini_model_tier1="gemini-3.5-flash",
+        gemini_model_tier2="gemini-3.5-flash-lite",
+    )
+
+    result = await parse_budget_document(
+        raw_bytes=pdf_bytes,
+        filename="failover.pdf",
+        settings=settings,
+        transport=httpx.MockTransport(handler),
+    )
+
+    assert len(sent_requests) == 2
+    assert "gemini-3.5-flash:" in sent_requests[0][0]
+    assert "gemini-3.5-flash-lite:" in sent_requests[1][0]
+    for _, payload in sent_requests:
+        assert "thinkingConfig" not in payload["generationConfig"]
+
+    assert result.model_name == "gemini-3.5-flash-lite"
+    assert result.moneda == "ARS"
+    assert result.taller_cuit is None
+    assert len(result.items) == 1
+    assert result.items[0].horas_chapa_cotizadas == Decimal("0.00")
+    assert result.items[0].costo_repuesto_cotizado == Decimal("620000.00")
+    assert result.items[0].costo_mano_obra_cotizado == Decimal("0.00")
+    assert result.total_presupuestado == Decimal("620000.00")
+
+
+async def test_budget_ocr_gemini_outage_falls_back_to_pdf_text_only() -> None:
+    """Si todos los modelos Gemini fallan (503), PDF digital usa texto real e imagen falla 503."""
+
+    def always_503(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"error": {"code": 503, "message": "down"}})
+
+    settings = Settings(
+        llm_backend="gemini",
+        gemini_api_key="test-key",
+        gemini_model_tier1="gemini-3.5-flash",
+        gemini_model_tier2="gemini-3.5-flash-lite",
+    )
+
+    pdf_bytes = _make_text_pdf_bytes(
+        [
+            "Taller: Taller Digital Respaldo",
+            "Presupuesto Nro: PRE-DIG-77",
+            "Guardabarros delantero izquierdo - reparar y pintar $ 250.000,00",
+        ]
+    )
+    pdf_result = await parse_budget_document(
+        raw_bytes=pdf_bytes,
+        filename="digital.pdf",
+        settings=settings,
+        transport=httpx.MockTransport(always_503),
+    )
+    assert pdf_result.model_name == "visio-pdf-text-fallback-v1"
+    assert pdf_result.taller_nombre == "Taller Digital Respaldo"
+    assert pdf_result.numero_presupuesto == "PRE-DIG-77"
+    assert pdf_result.total_presupuestado == Decimal("250000.00")
+    assert any("texto digital del PDF" in w for w in pdf_result.warnings)
+
+    png_bytes = _make_budget_png_bytes()
+    with pytest.raises(BudgetOcrProviderUnavailableError):
+        await parse_budget_document(
+            raw_bytes=png_bytes,
+            filename="foto.png",
+            settings=settings,
+            transport=httpx.MockTransport(always_503),
+        )
+
+
+async def test_budget_ocr_gemini_empty_items_raises_validation_error() -> None:
+    """Si Gemini devuelve items=[], responde error de validación (422) y no 503."""
+
+    def empty_items_handler(_request: httpx.Request) -> httpx.Response:
+        structured = {
+            "taller_nombre": "Taller Test",
+            "numero_presupuesto": "PRE-000",
+            "moneda": "ARS",
+            "items": [],
+        }
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {"content": {"parts": [{"text": json.dumps(structured)}]}}
+                ]
+            },
+        )
+
+    pdf_bytes = _make_text_pdf_bytes(["Documento sin items de chapa"])
+    settings = Settings(
+        llm_backend="gemini",
+        gemini_api_key="test-key",
+        gemini_model_tier1="gemini-3.5-flash-lite",
+        gemini_model_tier2="gemini-3.5-flash-lite",
+    )
+
+    with pytest.raises(BudgetDocumentValidationError):
+        await parse_budget_document(
+            raw_bytes=pdf_bytes,
+            filename="sin_items.pdf",
+            settings=settings,
+            transport=httpx.MockTransport(empty_items_handler),
+        )

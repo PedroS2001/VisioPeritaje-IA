@@ -69,11 +69,27 @@ const ACTION_OPTIONS: TechnicalAction[] = [
 ];
 
 function toCents(raw: string): number {
-  const cleaned = raw.trim().replace(",", ".");
-  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) {
+  const trimmed = raw.trim().replace(/\$/g, "").replace(/\s+/g, "");
+  if (!trimmed) {
     return 0;
   }
-  const [intPart, fracPart = ""] = cleaned.split(".");
+  let normalized = trimmed;
+  if (normalized.includes(",") && normalized.includes(".")) {
+    normalized =
+      normalized.lastIndexOf(",") > normalized.lastIndexOf(".")
+        ? normalized.replace(/\./g, "").replace(",", ".")
+        : normalized.replace(/,/g, "");
+  } else if (normalized.includes(",")) {
+    normalized = /^\d{1,3}(?:,\d{3})+$/.test(normalized)
+      ? normalized.replace(/,/g, "")
+      : normalized.replace(",", ".");
+  } else if (/^\d{1,3}(?:\.\d{3})+$/.test(normalized)) {
+    normalized = normalized.replace(/\./g, "");
+  }
+  if (!/^\d+(?:\.\d+)?$/.test(normalized)) {
+    return 0;
+  }
+  const [intPart, fracPart = ""] = normalized.split(".");
   return Number(intPart) * 100 + Number(`${fracPart}00`.slice(0, 2));
 }
 
@@ -82,6 +98,10 @@ function centsToDecimalString(cents: number): string {
   const intPart = Math.floor(safe / 100);
   const fracPart = String(safe % 100).padStart(2, "0");
   return `${intPart}.${fracPart}`;
+}
+
+function normalizeDecimalInput(raw: string): string {
+  return centsToDecimalString(toCents(raw));
 }
 
 function defaultOccurrenceLocal(): string {
@@ -123,7 +143,12 @@ export function MobileCapturePage({
   );
 
   const [includeBudget, setIncludeBudget] = useState(true);
+  const [budgetSectionOpen, setBudgetSectionOpen] = useState(true);
   const [tallerNombre, setTallerNombre] = useState("Taller Homologado Central");
+  const [tallerCuit, setTallerCuit] = useState<string | null>(null);
+  const [observacionesTaller, setObservacionesTaller] = useState<string | null>(
+    null,
+  );
   const [numeroPresupuesto, setNumeroPresupuesto] = useState("PRE-2026-901");
   const [budgetItems, setBudgetItems] = useState<BudgetItemCreateRequest[]>([
     {
@@ -345,6 +370,7 @@ export function MobileCapturePage({
       setOcrNotice(null);
       setOcrDraft(null);
       setIncludeBudget(true);
+      setBudgetSectionOpen(true);
 
       try {
         const res = await parseBudgetDocument(file, controller.signal);
@@ -381,7 +407,10 @@ export function MobileCapturePage({
       return;
     }
     setIncludeBudget(true);
+    setBudgetSectionOpen(true);
     setTallerNombre(ocrDraft.taller_nombre);
+    setTallerCuit(ocrDraft.taller_cuit ?? null);
+    setObservacionesTaller(ocrDraft.observaciones_taller ?? null);
     setNumeroPresupuesto(ocrDraft.numero_presupuesto);
     setBudgetItems(
       ocrDraft.items.map((item) => ({
@@ -515,10 +544,33 @@ export function MobileCapturePage({
             presupuesto_taller: includeBudget
               ? {
                   taller_nombre: tallerNombre.trim() || "Taller Homologado",
+                  ...(tallerCuit?.trim()
+                    ? { taller_cuit: tallerCuit.trim() }
+                    : {}),
                   numero_presupuesto:
                     numeroPresupuesto.trim() || `PRE-${Date.now()}`,
                   moneda: "ARS",
-                  items: budgetItems,
+                  ...(observacionesTaller?.trim()
+                    ? { observaciones_taller: observacionesTaller.trim() }
+                    : {}),
+                  items: budgetItems.map((item) => ({
+                    ...item,
+                    horas_chapa_cotizadas: normalizeDecimalInput(
+                      item.horas_chapa_cotizadas,
+                    ),
+                    panos_pintura_cotizados: normalizeDecimalInput(
+                      item.panos_pintura_cotizados,
+                    ),
+                    costo_repuesto_cotizado: normalizeDecimalInput(
+                      item.costo_repuesto_cotizado,
+                    ),
+                    costo_mano_obra_cotizado: normalizeDecimalInput(
+                      item.costo_mano_obra_cotizado,
+                    ),
+                    subtotal_item_cotizado: normalizeDecimalInput(
+                      item.subtotal_item_cotizado,
+                    ),
+                  })),
                 }
               : null,
           },
@@ -846,7 +898,8 @@ export function MobileCapturePage({
               </div>
 
               <details
-                open={includeBudget || Boolean(ocrDraft)}
+                open={budgetSectionOpen}
+                onToggle={(e) => setBudgetSectionOpen(e.currentTarget.open)}
                 className="ui-details rounded-xl border border-slate-800 bg-[#0b1120] p-3.5"
               >
                 <summary className="justify-between text-xs font-semibold text-slate-200">
@@ -1117,12 +1170,30 @@ export function MobileCapturePage({
                               </label>
                               <select
                                 value={item.accion_cotizada}
-                                onChange={(e) =>
-                                  handleUpdateBudgetItem(idx, {
-                                    accion_cotizada: e.target
-                                      .value as TechnicalAction,
-                                  })
-                                }
+                                onChange={(e) => {
+                                  const nextAction = e.target
+                                    .value as TechnicalAction;
+                                  const patch: Partial<BudgetItemCreateRequest> =
+                                    {
+                                      accion_cotizada: nextAction,
+                                    };
+                                  if (
+                                    nextAction === "REEMPLAZAR" &&
+                                    toCents(item.costo_repuesto_cotizado) === 0
+                                  ) {
+                                    patch.costo_repuesto_cotizado =
+                                      item.subtotal_item_cotizado;
+                                    patch.costo_mano_obra_cotizado = "0.00";
+                                  } else if (
+                                    nextAction !== "REEMPLAZAR" &&
+                                    toCents(item.costo_mano_obra_cotizado) === 0
+                                  ) {
+                                    patch.costo_repuesto_cotizado = "0.00";
+                                    patch.costo_mano_obra_cotizado =
+                                      item.subtotal_item_cotizado;
+                                  }
+                                  handleUpdateBudgetItem(idx, patch);
+                                }}
                                 className="w-full rounded border border-slate-700 bg-[#0b1120] px-2 py-1.5 text-xs text-slate-100"
                               >
                                 {ACTION_OPTIONS.map((act) => (
@@ -1143,10 +1214,24 @@ export function MobileCapturePage({
                                   inputMode="decimal"
                                   value={item.subtotal_item_cotizado}
                                   onChange={(e) =>
-                                    handleUpdateBudgetItem(idx, {
-                                      subtotal_item_cotizado: e.target.value,
-                                      costo_mano_obra_cotizado: e.target.value,
-                                    })
+                                    handleUpdateBudgetItem(
+                                      idx,
+                                      item.accion_cotizada === "REEMPLAZAR"
+                                        ? {
+                                            subtotal_item_cotizado:
+                                              e.target.value,
+                                            costo_repuesto_cotizado:
+                                              e.target.value,
+                                            costo_mano_obra_cotizado: "0.00",
+                                          }
+                                        : {
+                                            subtotal_item_cotizado:
+                                              e.target.value,
+                                            costo_repuesto_cotizado: "0.00",
+                                            costo_mano_obra_cotizado:
+                                              e.target.value,
+                                          },
+                                    )
                                   }
                                   className="w-full rounded border border-slate-700 bg-[#0b1120] px-2 py-1.5 font-mono text-xs text-slate-100"
                                 />

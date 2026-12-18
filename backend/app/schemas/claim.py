@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal
 from uuid import UUID
 
@@ -23,6 +24,9 @@ from app.models.enums import (
 )
 
 _QUANT_2 = Decimal("0.01")
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
+_AR_THOUSANDS_DOT_RE = re.compile(r"^\d{1,3}(?:\.\d{3})+$")
+_US_THOUSANDS_COMMA_RE = re.compile(r"^\d{1,3}(?:,\d{3})+$")
 
 
 def _quantize_money(value: Decimal) -> Decimal:
@@ -481,6 +485,14 @@ class ParsedBudgetDraftItem(BaseModel):
         allow_inf_nan=False,
     )
 
+    @field_validator("descripcion_taller", mode="before")
+    @classmethod
+    def _clean_description_before(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        cleaned = _CONTROL_CHARS_RE.sub("", value).strip()
+        return cleaned[:240]
+
     @field_validator("descripcion_taller")
     @classmethod
     def _clean_description(cls, value: str) -> str:
@@ -488,6 +500,40 @@ class ParsedBudgetDraftItem(BaseModel):
         if len(cleaned) < 2:
             raise ValueError("La descripción del ítem debe tener al menos 2 caracteres.")
         return cleaned[:240]
+
+    @field_validator(
+        "horas_chapa_cotizadas",
+        "panos_pintura_cotizados",
+        "costo_repuesto_cotizado",
+        "costo_mano_obra_cotizado",
+        "subtotal_item_cotizado",
+        mode="before",
+    )
+    @classmethod
+    def _coerce_decimal_before(cls, value: Any) -> Any:
+        if value is None:
+            return Decimal("0.00")
+        if isinstance(value, str):
+            cleaned = value.strip().replace("$", "").replace(" ", "")
+            if not cleaned:
+                return Decimal("0.00")
+            if "," in cleaned and "." in cleaned:
+                if cleaned.rfind(",") > cleaned.rfind("."):
+                    cleaned = cleaned.replace(".", "").replace(",", ".")
+                else:
+                    cleaned = cleaned.replace(",", "")
+            elif "," in cleaned:
+                if _US_THOUSANDS_COMMA_RE.fullmatch(cleaned):
+                    cleaned = cleaned.replace(",", "")
+                else:
+                    cleaned = cleaned.replace(",", ".")
+            elif "." in cleaned and _AR_THOUSANDS_DOT_RE.fullmatch(cleaned):
+                cleaned = cleaned.replace(".", "")
+            try:
+                return Decimal(cleaned)
+            except InvalidOperation as exc:
+                raise ValueError(f"Monto o cantidad decimal inválida: {value}") from exc
+        return value
 
     @field_validator(
         "horas_chapa_cotizadas",
@@ -506,6 +552,15 @@ class ParsedBudgetDraftItem(BaseModel):
             component_sum = self.costo_repuesto_cotizado + self.costo_mano_obra_cotizado
             if component_sum > Decimal("0.00"):
                 self.subtotal_item_cotizado = _quantize_money(component_sum)
+        elif (
+            self.subtotal_item_cotizado > Decimal("0.00")
+            and self.costo_repuesto_cotizado == Decimal("0.00")
+            and self.costo_mano_obra_cotizado == Decimal("0.00")
+        ):
+            if self.accion_cotizada == TechnicalAction.REEMPLAZAR:
+                self.costo_repuesto_cotizado = self.subtotal_item_cotizado
+            else:
+                self.costo_mano_obra_cotizado = self.subtotal_item_cotizado
         return self
 
 
