@@ -150,7 +150,7 @@
         decoding="sync"
       >
       <figcaption class="cover-caption-bar">
-        <span><strong>Identidad Visual Co-Work 2027:</strong> Lead Backend Engineer auditando telemetría en vivo, latencias y pipeline CI/CD.</span>
+        <span><strong>Identidad Visual Co-Work:</strong> Lead Backend Engineer auditando telemetría en vivo, latencias y pipeline CI/CD.</span>
         <span class="cover-caption-tag">16:9 · Industrial Tech</span>
       </figcaption>
     </figure>
@@ -950,8 +950,8 @@ classDiagram
             </tr>
             <tr>
               <th scope="row">Modelo de IA</th>
-              <td><code>Google Gemini</code> (<code>gemini-3.5-flash</code> en prod) + <code>Ollama Local</code> (<code>qwen2.5vl:7b</code>) vía <code>VLMProviderInterface</code></td>
-              <td>Se eligió <strong>Gemini</strong> porque ya se contaba con suscripción/API activa y por su bajo costo por token frente a <strong>GPT-4o</strong> o <strong>Claude 3.7 Sonnet</strong>. En las mediciones reales de producción arrojó un costo de apenas <code>USD 0,0013&ndash;0,0015</code> por siniestro (~<code>2.404&ndash;2.518</code> tokens totales; tarifa base Tier 1 de <code>USD 0,30/1M</code> entrada y <code>USD 2,50/1M</code> salida), latencias rápidas de <code>2,7&ndash;3,0 s</code> (muy por debajo del límite de <code>6 s</code>) y soporte nativo de salida JSON estricta para evitar campos monetarios. Además, el diseño permite cambiar a <strong>Ollama local</strong> (<code>USD 0</code>/token) solo tocando la variable <code>LLM_BACKEND</code>.</td>
+              <td><code>Google Gemini</code> (<code>gemini-3.5-flash</code> configurado como Tier 1; mediciones con <code>gemini-3-flash-preview</code>) + <code>Ollama Local</code> (<code>qwen2.5vl:7b</code>) vía <code>VLMProviderInterface</code></td>
+              <td>Se eligió <strong>Gemini</strong> porque ya se contaba con suscripción/API activa y por su bajo costo por token frente a <strong>GPT-4o</strong> o <strong>Claude 3.7 Sonnet</strong>. En las mediciones reales de producción (16&ndash;17/12, con <code>gemini-3-flash-preview</code>, el Tier 1 vigente en esas fechas) arrojó un costo de apenas <code>USD 0,0013&ndash;0,0015</code> por siniestro (~<code>2.404&ndash;2.518</code> tokens totales; tarifa base Tier 1 de <code>USD 0,30/1M</code> entrada y <code>USD 2,50/1M</code> salida), latencias rápidas de <code>2,7&ndash;3,0 s</code> (muy por debajo del límite de <code>6 s</code>) y soporte nativo de salida JSON estricta para evitar campos monetarios. Además, el diseño permite cambiar a <strong>Ollama local</strong> (<code>USD 0</code>/token) solo tocando la variable <code>LLM_BACKEND</code>. <strong>Cambio de modelo durante el desarrollo:</strong> todas las mediciones de este informe (16&ndash;17/12) se hicieron con <code>gemini-3-flash-preview</code>. El 17/12 se actualizó el modelo por defecto a <code>gemini-3.5-flash</code>, una versión más reciente que ya no es <em>preview</em> (commit <code>814a76c</code>). Solo cambió una variable de configuración (<code>GEMINI_MODEL_TIER1</code>), sin tocar contratos ni lógica. Por eso el informe muestra el modelo medido junto a las cifras y el modelo configurado en la arquitectura.</td>
             </tr>
             <tr>
               <th scope="row">Orquestación</th>
@@ -1013,7 +1013,7 @@ classDiagram
         <div class="kpi-card">
           <div class="kpi-label">Costo VLM / Siniestro</div>
           <div class="kpi-value">USD 0,0013&ndash;0,0015</div>
-          <div class="kpi-sub"><code>gemini-3.5-flash</code> (~2,4k&ndash;2,5k tokens)</div>
+          <div class="kpi-sub"><code>gemini-3-flash-preview</code> (~2,4k&ndash;2,5k tokens)</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">Proyección 3.000 Casos</div>
@@ -1082,7 +1082,7 @@ classDiagram
       </h2>
 
       <p class="section-intro">
-        Las evidencias de esta sección fueron recolectadas directamente contra el despliegue en producción (<code>https://visio-peritaje-ia.vercel.app</code> + <code>https://visioperitaje-api.onrender.com</code> + <code>Supabase pgvector/S3</code> + <code>Upstash Redis</code> + <code>gemini-3.5-flash</code>) el <strong>17/12/2026</strong>, utilizando fotografías vehiculares reales (<code>Peugeot 208</code>, <code>Fiat Cronos</code>, <code>Renault Kangoo</code> y <code>Volkswagen Gol Trend</code>), sin <em>mocks</em> visuales ni placeholders.
+        Las evidencias de esta sección fueron recolectadas directamente contra el despliegue en producción (<code>https://visio-peritaje-ia.vercel.app</code> + <code>https://visioperitaje-api.onrender.com</code> + <code>Supabase pgvector/S3</code> + <code>Upstash Redis</code> + <code>gemini-3-flash-preview</code>) el <strong>17/12/2026</strong>, utilizando fotografías vehiculares reales (<code>Peugeot 208</code>, <code>Fiat Cronos</code>, <code>Renault Kangoo</code> y <code>Volkswagen Gol Trend</code>), sin <em>mocks</em> visuales ni placeholders. Las mediciones con Gemini se hicieron con <code>gemini-3-flash-preview</code>, el modelo Tier 1 vigente en esa fecha; después el Tier 1 por defecto se actualizó a <code>gemini-3.5-flash</code> (commit <code>814a76c</code>) sin cambios de contrato ni de lógica de negocio.
       </p>
 
       <h3 id="sec3-1-heading">3.1 Capturas de Pantalla del Frontend en Producción (Imágenes Reales)</h3>
@@ -1299,7 +1299,7 @@ classDiagram
           decoding="sync"
         >
         <figcaption class="evidence-caption">
-          <strong>Traza 3.1 (solo lectura):</strong> <code>GET /v1/health</code> (<code>722.56 ms</code>, <code>pgvector=True</code>, <code>redis=True</code>, <code>llm=gemini</code>), <code>GET /docs</code> (<code>233.93 ms</code>, <code>csp=OK</code>, <code>xfo=DENY</code>, <code>nosniff=True</code>, <code>hsts</code>), <code>POST /v1/auth/login</code> (<code>1993.20 ms</code>, <code>PERITO_AUDITOR</code>), <code>GET .../image</code> (<code>82.902 B</code>, firma <code>RIFF...WEBP</code>) y <code>GET /v1/analytics/finops</code> (<code>14.513</code> tokens, <code>USD 0.020255</code>, ahorro <code>29.46%</code>, <code>cb=CLOSED</code>, <code>dlq=3</code>).
+          <strong>Traza 3.1 (solo lectura):</strong> <code>GET /v1/health</code> (<code>722.56 ms</code>, <code>pgvector=True</code>, <code>redis=True</code>, <code>llm=gemini</code>), <code>GET /docs</code> (<code>233.93 ms</code>, <code>csp=OK</code>, <code>xfo=DENY</code>, <code>nosniff=True</code>, <code>hsts</code>), <code>POST /v1/auth/login</code> (<code>1993.20 ms</code>, <code>PERITO_AUDITOR</code>), <code>GET .../image</code> (<code>82.902 B</code>, firma <code>RIFF...WEBP</code>) y <code>GET /v1/analytics/finops</code> (<code>14.513</code> tokens, <code>USD 0.020255</code>, ahorro <code>29.46%</code>, <code>cb=CLOSED</code>, <code>dlq=3</code>). Estos valores difieren del <em>snapshot</em> del 17/12 (Fig. 3.5 y tabla anterior: ahorro <code>28.17%</code>, <code>DLQ: 0</code>) porque entre ambas fechas se sumó un sexto expediente y <code>3</code> intentos de análisis quedaron derivados a <code>dlq:vlm_failed</code>. Como el total de tokens no cambió (<code>14.513</code>), esos intentos no consumieron cuota VLM: es la degradación controlada hacia la DLQ funcionando en producción.
         </figcaption>
       </figure>
 
@@ -1325,7 +1325,7 @@ classDiagram
           decoding="sync"
         >
         <figcaption class="evidence-caption">
-          <strong>Traza 3.2 (solo lectura · 0 USD extra):</strong> Dictamen VLM real persistido sobre <code>#2026-E2E-PROD-82</code> (<code>gemini</code> / <code>gemini-3-flash-preview</code>, <code>2.263 + 255 = 2.518</code> tokens, <code>USD 0.001316</code>, <code>PIEZA_GUARDABARROS_DEL_DER</code> conf. <code>0.9400</code>). Verificación automática confirmada: <strong>0 campos monetarios</strong> en el contrato VLM.
+          <strong>Traza 3.2 (solo lectura · 0 USD extra):</strong> Dictamen VLM real persistido sobre <code>#2026-E2E-PROD-82</code> (<code>gemini</code> / <code>gemini-3-flash-preview</code>, Tier 1 vigente al 17/12, <code>2.263 + 255 = 2.518</code> tokens, <code>USD 0.001316</code>, <code>PIEZA_GUARDABARROS_DEL_DER</code> conf. <code>0.9400</code>). Verificación automática confirmada: <strong>0 campos monetarios</strong> en el contrato VLM.
         </figcaption>
       </figure>
 
@@ -1369,7 +1369,7 @@ classDiagram
       </h2>
 
       <p class="section-intro">
-        La calidad de experiencia de usuario de <strong>VisioPeritaje IA</strong> fue evaluada mediante dos ejes complementarios sobre el despliegue en producción (<code>https://visio-peritaje-ia.vercel.app</code>, en escritorio <code>1440&times;900</code> y móvil <code>390&times;844</code> con <code>0</code> errores de consola, <code>0</code> fallos CORS y <code>0</code> desborde horizontal): (1) auditoría sistemática contra las <strong>5 heurísticas de Nielsen</strong> exigidas en la rúbrica, y (2) pruebas moderadas con usuarios reales operando los tres perfiles RBAC (<code>TALLER</code>, <code>PERITO_AUDITOR</code> y <code>GERENTE_ANTIFRAUDE</code>), cuyas observaciones originaron iteraciones directas de rediseño documentadas en la bitácora de Co-Work.
+        La calidad de experiencia de usuario de <strong>VisioPeritaje IA</strong> fue evaluada mediante dos ejes complementarios sobre el despliegue en producción (<code>https://visio-peritaje-ia.vercel.app</code>, en escritorio <code>1440&times;900</code> y móvil <code>390&times;844</code> con <code>0</code> errores de consola, <code>0</code> fallos CORS y <code>0</code> desborde horizontal): (1) auditoría sistemática contra las <strong>5 heurísticas de Nielsen</strong> exigidas en la rúbrica, y (2) pruebas exploratorias del propio desarrollador operando los tres perfiles RBAC (<code>TALLER</code>, <code>PERITO_AUDITOR</code> y <code>GERENTE_ANTIFRAUDE</code>) sobre fotos y casos reales, cuyos hallazgos originaron iteraciones de rediseño documentadas en la bitácora de Co-Work.
       </p>
 
       <h3 id="sec4-1-heading">4.1 Matriz Obligatoria de Evaluación — 5 Heurísticas de Nielsen</h3>
@@ -1503,16 +1503,16 @@ classDiagram
         </div>
       </div>
 
-      <h3 id="sec4-3-heading">4.3 Prueba de Usabilidad con Usuarios Reales e Iteraciones Correctivas</h3>
+      <h3 id="sec4-3-heading">4.3 Pruebas Exploratorias del Desarrollador e Iteraciones Correctivas</h3>
       <p class="section-intro">
-        Se realizaron sesiones moderadas en vivo con usuarios de prueba operando los tres perfiles del flujo real (captura de campo en móvil <code>390&times;844</code> como <code>TALLER</code> y auditoría/resolución antifraude en escritorio <code>1440&times;900</code> como <code>PERITO_AUDITOR</code> y <code>GERENTE_ANTIFRAUDE</code>). Los cuatro hallazgos críticos observados derivaron en mejoras concretas verificadas en producción:
+        El desarrollador recorrió el flujo completo con los tres perfiles (captura de campo en móvil <code>390&times;844</code> como <code>TALLER</code> y auditoría/resolución antifraude en escritorio <code>1440&times;900</code> como <code>PERITO_AUDITOR</code> y <code>GERENTE_ANTIFRAUDE</code>), poniéndose en el lugar de cada rol. <strong>Limitación declarada:</strong> no se hicieron sesiones con usuarios externos (peritos o talleres reales); los hallazgos surgen de esa auto-evaluación. Los cuatro hallazgos críticos derivaron en mejoras concretas verificadas en producción:
       </p>
 
       <div tabindex="0" role="region" aria-labelledby="sec4-3-heading" class="table-wrapper">
-        <table class="data-table ux-usertest-table" style="--label-1: 'Hallazgo en Prueba Real'; --label-2: 'Perfil / Iteración'; --label-3: 'Rediseño Aplicado en UI/Código'; --label-4: 'Resultado Verificado';">
+        <table class="data-table ux-usertest-table" style="--label-1: 'Hallazgo en Prueba'; --label-2: 'Perfil / Iteración'; --label-3: 'Rediseño Aplicado en UI/Código'; --label-4: 'Resultado Verificado';">
           <thead>
             <tr>
-              <th scope="col">Hallazgo en Prueba Real</th>
+              <th scope="col">Hallazgo en Prueba</th>
               <th scope="col">Perfil / Iteración</th>
               <th scope="col">Rediseño Aplicado en UI/Código</th>
               <th scope="col">Resultado Verificado</th>
@@ -1563,7 +1563,7 @@ classDiagram
       </h2>
 
       <p class="section-intro">
-        <strong>VisioPeritaje IA</strong> implementa defensa en profundidad verificable en código sobre los cuatro vectores críticos exigidos (<code>OWASP LLM01</code>, <code>OWASP API3</code>, <code>Ley 25.326 / Privacidad</code> y <code>OWASP API4</code>) más aislamiento multi-tenant (<code>OWASP API1/API5</code>). Todos los controles fueron validados de forma reproducible mediante la suite dedicada <code>pytest tests/test_security_owasp.py</code> (<code>14 passed</code> en <code>4.10 s</code>) y la auditoría CLI en vivo <code>scripts/security_audit_check.py</code> (<code>17/17 checks OK</code> tanto en entorno local como contra <code>https://visioperitaje-api.onrender.com</code>).
+        <strong>VisioPeritaje IA</strong> implementa defensa en profundidad verificable en código sobre los cuatro vectores críticos exigidos (<code>OWASP LLM01</code>, <code>OWASP API3</code>, <code>Ley 25.326 / Privacidad</code> y <code>OWASP API4</code>) más aislamiento multi-tenant (<code>OWASP API1/API5</code>). Todos los controles fueron validados de forma reproducible mediante la suite dedicada <code>pytest tests/test_security_owasp.py</code> (<code>14 passed</code> en <code>5.58 s</code>) y la auditoría CLI en vivo <code>scripts/security_audit_check.py</code> (<code>17/17 checks OK</code> tanto en entorno local como contra <code>https://visioperitaje-api.onrender.com</code>).
       </p>
 
       <h3 id="sec5-1-heading">5.1 Matriz Obligatoria de Riesgos Mitigados en Código</h3>
@@ -1610,7 +1610,7 @@ classDiagram
         <div class="kpi-card">
           <div class="kpi-label">Suite OWASP Pytest</div>
           <div class="kpi-value">14 / 14 PASS</div>
-          <div class="kpi-sub"><code>test_security_owasp.py</code> &middot; <code>4.10 s</code></div>
+          <div class="kpi-sub"><code>test_security_owasp.py</code> &middot; <code>5.58 s</code></div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">Auditoría Live Prod</div>
@@ -1770,7 +1770,7 @@ classDiagram
       </h2>
 
       <p class="section-intro">
-        El desarrollo de <strong>VisioPeritaje IA</strong> se ejecutó bajo un protocolo verificable de ingeniería en Co-Work —con la IA como co-razonadora sujeta a invariantes globales (<code>AGENTS.md</code>), <code>7</code> <em>skills</em> de dominio y auditoría adversarial independiente— trazable en <strong>commits progresivos y atómicos</strong> distribuidos en distintas categorías (<em>Conventional Commits</em> desde el <code>08/12/2026</code>), <strong>46/46 sub-tareas</strong> cerradas en <code>docs/PLAN_FASE_2.md</code> y <strong>43 iteraciones cronológicas</strong> documentadas en <code>docs/bitacora_cowork_fase2.md</code>.
+        El desarrollo de <strong>VisioPeritaje IA</strong> se ejecutó bajo un protocolo verificable de ingeniería en Co-Work —con la IA como co-razonadora sujeta a invariantes globales (<code>AGENTS.md</code>), <code>7</code> <em>skills</em> de dominio y auditoría adversarial independiente— trazable en <strong>commits progresivos y atómicos</strong> distribuidos en distintas categorías (<em>Conventional Commits</em> desde el <code>08/12/2026</code>), <strong>46/46 sub-tareas</strong> cerradas en <code>docs/PLAN_FASE_2.md</code> y <strong>46 iteraciones cronológicas</strong> documentadas en <code>docs/bitacora_cowork_fase2.md</code>.
       </p>
 
       <h3 id="sec6-1-heading">6.1 Matriz Obligatoria de Herramientas IA en Co-Work</h3>
@@ -1790,7 +1790,7 @@ classDiagram
               <td>Aceleró drásticamente el <em>scaffolding</em> y la paridad de contratos entre backend y SPA; requirió intervención humana ante <code>SET LOCAL</code> incompatible con parámetros bind en <code>asyncpg</code> (Iter. #5), 3 identificadores &gt;63 bytes en Alembic (Iter. #6), <code>Laplacian().var()</code> superando el límite de <code>800 ms</code> en 4K (Iter. #10), <code>create_access_token</code> bloqueando tests de expiración (Iter. #7) y el auto-bloqueo búmeran de <code>pgvector</code> en el Caso 1 (Iter. #43).</td>
             </tr>
             <tr>
-              <th scope="row"><code>Google Gemini</code><br>(<code>gemini-3.5-flash</code> en VLM y modelos Gemini en Co-Work)</th>
+              <th scope="row"><code>Google Gemini</code><br>(<code>gemini-3-flash-preview</code> / <code>gemini-3.5-flash</code> en VLM y modelos Gemini en Co-Work)</th>
               <td>Co-razonamiento sobre el expediente completo (<code>97 KB</code>), redacción técnica, sanitización de prompts <code>LLM01</code> y motor VLM productivo con Structured Outputs JSON cerrados.</td>
               <td>Gran comprensión de contexto extenso y desempeño productivo medido (<code>2.726&ndash;2.970 ms</code>, <code>USD 0,0013&ndash;0,0015</code>/caso); en pruebas multifoto iniciales devolvía <em>bounding boxes</em> desasociados de su fotografía (corregido inyectando manifiesto + <code>enum</code> obligatorio de <code>foto_siniestro_id</code> en <code>responseSchema</code>, Iter. #22) y exigió fijar <code>thinkingBudget=0</code> y <code>maxOutputTokens=2048</code> para blindar cuotas FinOps (Iter. #16).</td>
             </tr>
@@ -1821,7 +1821,7 @@ classDiagram
         </div>
         <div class="kpi-card">
           <div class="kpi-label">Bitácora Co-Work</div>
-          <div class="kpi-value">43 iteraciones</div>
+          <div class="kpi-value">46 iteraciones</div>
           <div class="kpi-sub"><code>docs/bitacora_cowork_fase2.md</code></div>
         </div>
         <div class="kpi-card">
@@ -1913,7 +1913,7 @@ classDiagram
               </li>
               <li>
                 <span class="sec-kv-key"><code>Evidencia Viva</code></span>
-                <span class="sec-kv-val"><code>43</code> iteraciones en <code>docs/bitacora_cowork_fase2.md</code> bajo esquema del Punto 7.</span>
+                <span class="sec-kv-val"><code>46</code> iteraciones en <code>docs/bitacora_cowork_fase2.md</code> bajo esquema del Punto 7.</span>
               </li>
             </ul>
           </div>
@@ -1962,7 +1962,7 @@ classDiagram
       </h2>
 
       <p class="section-intro">
-        <strong>VisioPeritaje IA</strong> implementa una arquitectura <strong>Local-Ready</strong> real mediante el patrón <em>Strategy</em> (<code>VLMProviderInterface</code>): conmutar <code>LLM_BACKEND=local_ollama</code> activa <code>OllamaLocalVLMProvider</code> (<code>backend/app/services/vlm/ollama_provider.py</code>) sin alterar rutas, contratos Pydantic ni el motor determinístico CESVI (<code>settlement_engine.py</code>). El <code>16/12/2026</code> se ejecutó un benchmark empírico 1:1 en vivo con <code>scripts/benchmark_local_ollama.py</code> comparando <code>qwen2.5vl:7b</code> (<code>Q4_K_M</code>, <code>8.3B</code>) en CPU local frente a <code>gemini-3.5-flash</code> (con Tier 2 <code>gemini-3.5-flash-lite</code> en producción) sobre la fotografía real <code>docs/images_test/208_1/izquierda.webp</code>.
+        <strong>VisioPeritaje IA</strong> implementa una arquitectura <strong>Local-Ready</strong> real mediante el patrón <em>Strategy</em> (<code>VLMProviderInterface</code>): conmutar <code>LLM_BACKEND=local_ollama</code> activa <code>OllamaLocalVLMProvider</code> (<code>backend/app/services/vlm/ollama_provider.py</code>) sin alterar rutas, contratos Pydantic ni el motor determinístico CESVI (<code>settlement_engine.py</code>). El <code>16/12/2026</code> se ejecutó un benchmark empírico 1:1 en vivo con <code>scripts/benchmark_local_ollama.py</code> comparando <code>qwen2.5vl:7b</code> (<code>Q4_K_M</code>, <code>8.3B</code>) en CPU local frente a <code>gemini-3-flash-preview</code> (Tier 1 cloud vigente al momento del benchmark; hoy el Tier 1 configurado es <code>gemini-3.5-flash</code>, con Tier 2 <code>gemini-3.5-flash-lite</code>) sobre la fotografía real <code>docs/images_test/208_1/izquierda.webp</code>.
       </p>
 
       <div class="kpi-strip avoid-break" aria-label="Indicadores del Benchmark IA Local vs Cloud">
@@ -2019,7 +2019,7 @@ classDiagram
               <td><code>USD 0,000000</code></td>
             </tr>
             <tr>
-              <th scope="row"><strong>VLM Gemini Cloud</strong><br><code>gemini-3.5-flash</code> (SO)</th>
+              <th scope="row"><strong>VLM Gemini Cloud</strong><br><code>gemini-3-flash-preview</code> (SO)</th>
               <td><span class="badge badge-success">OK</span></td>
               <td><code>2.970 ms</code><br>SLA: <strong>SÍ (27,2&times;)</strong></td>
               <td><code>2.064 / 340 tok</code><br>Cloud Managed</td>
@@ -2035,7 +2035,7 @@ classDiagram
               <td><code>USD 0,000000</code></td>
             </tr>
             <tr>
-              <th scope="row"><strong>OCR PDF Cloud</strong><br><code>gemini-3.5-flash</code> (PDF + LLM01)</th>
+              <th scope="row"><strong>OCR PDF Cloud</strong><br><code>gemini-3-flash-preview</code> (PDF + LLM01)</th>
               <td><span class="badge badge-success">OK</span></td>
               <td><code>2.660 ms</code><br>SLA: <strong>SÍ</strong></td>
               <td>2 ítems PDF<br>Cloud Managed</td>
@@ -2124,7 +2124,7 @@ classDiagram
           </div>
           <div class="local-qa-body">
             <p>
-              En <strong>VisioPeritaje IA</strong>, tres capas críticas ya operan de forma nativa a <strong>USD 0 por token</strong> sin invocar ningún modelo generativo: la compresión WebP en cliente (<code>imageCompressor.ts</code>), la barrera forense en CPU (<code>forensics.py</code>: OpenCV Laplaciano, brillo, ELA, SHA-256 y difuminado facial Haar), los embeddings perceptuales de 768 dimensiones en <code>pgvector</code> HNSW y el 100% del motor determinístico CESVI en <code>Decimal</code>. Sobre el plano estrictamente semántico que hoy consulta a la nube, las llamadas candidatas a migrar a SLMs locales (<code>Llama 3.2 3B</code>, <code>Phi-3.5 / Phi-4-mini</code>, <code>Gemma 3</code> o <code>Qwen2.5 7B</code> vía <code>local_ollama</code>) son aquellas tolerantes a procesamiento asíncrono y de menor ambigüedad visual: (a) <strong>triaje y clasificación de relatos textuales</strong> de denuncia administrativa, (b) <strong>normalización y parseo OCR de presupuestos PDF</strong> de talleres (<code>budget_ocr.py</code>, extendiendo <code>ollama_structured_outputs=True</code> al extractor documental) y (c) <strong>pre-etiquetado batch nocturno</strong> de lotes masivos de inspección previa de póliza.
+              En <strong>VisioPeritaje IA</strong>, cuatro capas críticas ya operan de forma nativa a <strong>USD 0 por token</strong> sin invocar ningún modelo generativo: la compresión WebP en cliente (<code>imageCompressor.ts</code>), la barrera forense en CPU (<code>forensics.py</code>: OpenCV Laplaciano, brillo, ELA, SHA-256 y difuminado facial Haar), los embeddings perceptuales de 768 dimensiones en <code>pgvector</code> HNSW y el 100% del motor determinístico CESVI en <code>Decimal</code>. Sobre el plano estrictamente semántico que hoy consulta a la nube, las llamadas candidatas a migrar a SLMs locales (<code>Llama 3.2 3B</code>, <code>Phi-3.5 / Phi-4-mini</code>, <code>Gemma 3</code> o <code>Qwen2.5 7B</code> vía <code>local_ollama</code>) son aquellas tolerantes a procesamiento asíncrono y de menor ambigüedad visual: (a) <strong>triaje y clasificación de relatos textuales</strong> de denuncia administrativa, (b) <strong>normalización y parseo OCR de presupuestos PDF</strong> de talleres (<code>budget_ocr.py</code>, extendiendo <code>ollama_structured_outputs=True</code> al extractor documental) y (c) <strong>pre-etiquetado batch nocturno</strong> de lotes masivos de inspección previa de póliza.
             </p>
             <p>
               Por el contrario, la auditoría visual síncrona de siniestros con pliegues sutiles, baja iluminación o multifoto (<code>POST /v1/claims/{id}/analyze-damage</code>) debe permanecer en Tier 1/Tier 2 cloud (<code>gemini-3.5-flash</code> / <code>gemini-3.5-flash-lite</code>) mientras no exista GPU dedicada local, dado que el consumo observado es marginal (<code>USD 0,001469</code>/caso &rarr; <code>USD 4,41/mes</code> para 3.000 siniestros) frente a ahorros CESVI de cientos de miles de pesos por expediente.
@@ -2178,7 +2178,7 @@ classDiagram
           </div>
           <div class="local-qa-body">
             <p>
-              Las mediciones sobre hardware estándar sin GPU dedicada (<code>Intel Core i5-1135G7</code>, <code>15,74 GB RAM</code>) evidencian tres límites duros: (1) <strong>Latencia incompatible con UX síncrona</strong>: <code>qwen2.5vl:7b</code> tardó <code>80.665 ms</code> (<code>79.361 ms</code> de decodificación a <code>3,0 tok/s</code>), <strong>27,2&times; más lento</strong> que <code>gemini-3.5-flash</code> (<code>2.970 ms</code>), excediendo en más de 13&times; el SLA productivo de <code>6.000 ms</code>; (2) <strong>Cuello de memoria y concurrencia</strong>: consumir <code>5,28 GiB</code> para una sola instancia impide atender peticiones paralelas o cohabitar en contenedores cloud free-tier (<code>512 MB</code> RAM), exigiendo servidores dedicados con GPU (&ge; <code>12&ndash;24 GB</code> VRAM) cuyo CAPEX supera ampliamente el costo variable cloud para 3.000 siniestros/mes.
+              Las mediciones sobre hardware estándar sin GPU dedicada (<code>Intel Core i5-1135G7</code>, <code>15,74 GB RAM</code>) evidencian tres límites duros: (1) <strong>Latencia incompatible con UX síncrona</strong>: <code>qwen2.5vl:7b</code> tardó <code>80.665 ms</code> (<code>79.361 ms</code> de decodificación a <code>3,0 tok/s</code>), <strong>27,2&times; más lento</strong> que <code>gemini-3-flash-preview</code> (<code>2.970 ms</code>), excediendo en más de 13&times; el SLA productivo de <code>6.000 ms</code>; (2) <strong>Cuello de memoria y concurrencia</strong>: consumir <code>5,28 GiB</code> para una sola instancia impide atender peticiones paralelas o cohabitar en contenedores cloud free-tier (<code>512 MB</code> RAM), exigiendo servidores dedicados con GPU (&ge; <code>12&ndash;24 GB</code> VRAM) cuyo CAPEX supera ampliamente el costo variable cloud para 3.000 siniestros/mes.
             </p>
             <p>
               (3) <strong>Degradación de precisión semántica y documental</strong>: en la misma imagen <code>208_1/izquierda.webp</code>, el SLM local subestimó la abolladura del guardabarros como <code>ABOLLADURA_LEVE_SIN_PLIEGUE</code> (prescribiendo <code>PULIR_Y_ABRILLANTAR</code> y omitiendo confianza, <code>confidence=null</code>), frente a <code>ABOLLADURA_MEDIA_SIN_PLIEGUE_ESTRUCTURAL</code> (<code>REPARAR_Y_PINTAR</code>, <code>0,92</code>) detectada por Gemini, generando un desvío de <strong>-24% en baremo</strong> (<code>ARS 190.000</code> vs. <code>ARS 250.000</code>) y demostrando la necesidad del <em>Sign-off Human-in-the-Loop</em>; además, el OCR PDF local sin JSON Schema falló tras <code>63.246 ms</code>.
@@ -2266,7 +2266,7 @@ timings: load=25.9 ms | prompt_eval=301.41 ms | eval=79361.09 ms | rate=3.0 tok/
               <th scope="row">Antifraude Duplicados</th>
               <td>Embeddings <code>768d</code> + <code>pgvector</code> HNSW</td>
               <td><code>USD 0,00</code></td>
-              <td><code>&lt; 30 ms</code><br>PostgreSQL + CPU</td>
+              <td><code>&lt; 500 ms</code> (tope <code>statement_timeout</code>)<br>PostgreSQL + CPU</td>
               <td>Detecta reciclaje/recorte de fotos entre siniestros (coseno <code>&ge; 0,88</code>) sin llamadas externas ni riesgo de OOM.</td>
             </tr>
             <tr>
@@ -2281,13 +2281,13 @@ timings: load=25.9 ms | prompt_eval=301.41 ms | eval=79361.09 ms | rate=3.0 tok/
               <td><strong>Gemini 3.5 Flash / Flash-Lite</strong> (Structured Outputs)</td>
               <td><code>USD 0,0013&ndash;0,0015</code></td>
               <td><code>2,7&ndash;3,0 s</code><br>Cloud Managed</td>
-              <td>Cumple SLA <code>&le; 6 s</code> (<code>27,2&times;</code> vs. CPU local), distingue severidad media vs. leve y escala sin CAPEX de GPUs.</td>
+              <td>Cifras medidas con <code>gemini-3-flash-preview</code>, antecesor directo del modelo configurado hoy. Cumple SLA <code>&le; 6 s</code> (<code>27,2&times;</code> vs. CPU local), distingue severidad media vs. leve y escala sin CAPEX de GPUs.</td>
             </tr>
             <tr>
               <th scope="row">Contingencia / <em>On-Premise</em></th>
               <td><code>OllamaLocalVLMProvider</code> (<code>LLM_BACKEND=local_ollama</code>)</td>
               <td><code>USD 0,00</code></td>
-              <td><code>~2&ndash;5 s</code> en GPU<br>(<code>80,7 s</code> CPU)</td>
+              <td><code>~2&ndash;5 s</code> en GPU (estimado, no medido)<br>(<code>80,7 s</code> CPU medido)</td>
               <td>Garantiza soberanía total de datos y continuidad del SLA Art. 56 ante redes aisladas o failover sin cambiar código.</td>
             </tr>
             <tr>
