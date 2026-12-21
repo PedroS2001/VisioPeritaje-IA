@@ -1207,7 +1207,7 @@ classDiagram
       <div class="page-break"></div>
       <h3 id="sec3-2-heading">3.2 Trazas Reales de Terminal, HTTP 200, Latencias (ms) y Tokens en Producción</h3>
       <p class="section-intro">
-        Las siguientes trazas corresponden a ejecuciones reales contra <code>https://visioperitaje-api.onrender.com</code> respaldadas íntegramente en <code>docs/evidencia_entrega_2/phase8_prod_api_smoke_http200.json</code> (17/12/2026) y <code>phase8_prod_e2e_vlm_settlement_http200.json</code> (flujo E2E completo sobre <code>208_1/izquierda.webp</code>).
+        La tabla consolida las ejecuciones E2E contra <code>https://visioperitaje-api.onrender.com</code> respaldadas en <code>docs/evidencia_entrega_2/phase8_prod_api_smoke_http200.json</code> y <code>phase8_prod_e2e_vlm_settlement_http200.json</code> (<strong>17/12/2026</strong>, flujo sobre <code>208_1/izquierda.webp</code>). A continuación, las <strong>Trazas 3.1, 3.2 y 3.3</strong> presentan <strong>capturas reales de consola Windows Terminal</strong> ejecutadas en vivo contra producción mediante <code>scripts/capture_traces.py</code> (<strong>21/12/2026</strong>, modo solo lectura).
       </p>
 
       <div tabindex="0" role="region" aria-labelledby="sec3-2-heading" class="table-wrapper">
@@ -1279,92 +1279,82 @@ classDiagram
         </table>
       </div>
 
-      <div class="terminal-card">
+      <figure class="terminal-card">
         <div class="terminal-bar">
           <span class="terminal-title">
             <span class="terminal-status-ok">HTTP 200</span>
-            <span>Traza 3.1 · Smoke Producción, Fetch WebP Real S3 y FinOps (<code>phase8_prod_api_smoke_http200.json</code>)</span>
+            <span>Traza 3.1 · Smoke Producción, WebP S3 y FinOps</span>
           </span>
           <span class="terminal-meta">
-            <span>2026-12-17T23:11:51Z</span>
-            <span>X-Request-ID: 0276d6ea...</span>
+            <span>2026-12-21T03:50:20Z</span>
+            <span>X-Request-ID: 3b1a5279...</span>
           </span>
         </div>
-        <pre class="terminal-body"><code>$ python smoke_prod.py --base-url https://visioperitaje-api.onrender.com
-GET /v1/health                                   -&gt; HTTP 200 |  790.60 ms | postgres_pgvector=true redis=true llm_backend="gemini"
-GET /docs                                        -&gt; HTTP 200 |  217.92 ms | csp=OK x-frame-options=DENY hsts=max-age=31536000
-POST /v1/auth/login (perito@visioperitaje.ar)    -&gt; HTTP 200 | 2521.63 ms | rol="PERITO_AUDITOR" expires_in=3600
-GET /v1/claims                                   -&gt; HTTP 200 | 1202.63 ms | total=5 (#2026-088412..#2026-088422, #2026-E2E-PROD-82)
-GET /v1/claims/7c372914-.../evidence/ba62.../image -&gt; HTTP 200 | 1441.94 ms | content_type="image/webp" bytes=82902 magic="RIFF...WEBP"
-GET /v1/analytics/finops                         -&gt; HTTP 200 | 1351.64 ms | ai_analyses=6 total_tokens=14513 cost_usd="0.020255" ahorro="28.17%" cb="CLOSED"</code></pre>
-      </div>
+        <img
+          src="../evidencia_entrega_2/traza_3_1_smoke_prod_consola.png"
+          alt="Captura real de consola Windows Terminal ejecutando scripts/capture_traces.py --traza 3.1 --warmup contra Render en producción con HTTP 200 en health, docs, login, claims, WebP S3 de 82.902 bytes y FinOps"
+          class="terminal-screenshot"
+          width="1195"
+          height="298"
+          decoding="sync"
+        >
+        <figcaption class="evidence-caption">
+          <strong>Traza 3.1 (solo lectura):</strong> <code>GET /v1/health</code> (<code>722.56 ms</code>, <code>pgvector=True</code>, <code>redis=True</code>, <code>llm=gemini</code>), <code>GET /docs</code> (<code>233.93 ms</code>, <code>csp=OK</code>, <code>xfo=DENY</code>, <code>nosniff=True</code>, <code>hsts</code>), <code>POST /v1/auth/login</code> (<code>1993.20 ms</code>, <code>PERITO_AUDITOR</code>), <code>GET .../image</code> (<code>82.902 B</code>, firma <code>RIFF...WEBP</code>) y <code>GET /v1/analytics/finops</code> (<code>14.513</code> tokens, <code>USD 0.020255</code>, ahorro <code>29.46%</code>, <code>cb=CLOSED</code>, <code>dlq=3</code>).
+        </figcaption>
+      </figure>
 
-      <div class="terminal-grid-2">
-        <div class="terminal-card">
-          <div class="terminal-bar">
-            <span class="terminal-title">
-              <span class="terminal-status-ok">HTTP 200</span>
-              <span>Traza 3.2 · Percepción VLM (<code>analyze-damage</code>)</span>
-            </span>
-            <span class="terminal-meta">
-              <span>2.726 ms</span>
-              <span>2.518 tok · USD 0.001316</span>
-            </span>
-          </div>
-          <pre class="terminal-body"><code>{
-  "claim_numero": "#2026-E2E-PROD-82",
-  "vlm_backend": "gemini",
-  "vlm_model_name": "gemini-3.5-flash",
-  "latency_ms": 2726,
-  "prompt_tokens": 2263,
-  "completion_tokens": 255,
-  "total_tokens": 2518,
-  "telemetry_estimated_cost_usd": "0.001316",
-  "duplicate_detected": false,
-  "detecciones": [{
-    "codigo_pieza": "PIEZA_GUARDABARROS_DEL_DER",
-    "severidad_fisica": "ABOLLADURA_LEVE_SIN_PLIEGUE",
-    "accion_tecnica_prescrita": "REPARAR_Y_PINTAR",
-    "bounding_box_normalized": [0.532, 0.485, 0.635, 0.592],
-    "presente_en_inspeccion_previa": false,
-    "confianza_perceptual": "0.9400"
-  }]
-}</code></pre>
-        </div>
+      <div class="page-break"></div>
 
-        <div class="terminal-card">
-          <div class="terminal-bar">
-            <span class="terminal-title">
-              <span class="terminal-status-ok">HTTP 200</span>
-              <span>Traza 3.3 · Liquidación CESVI + Sign-Off ERP</span>
-            </span>
-            <span class="terminal-meta">
-              <span>2.006 / 1.618 ms</span>
-              <span>Decimal ACID</span>
-            </span>
-          </div>
-          <pre class="terminal-body"><code>{
-  "numero_siniestro": "#2026-E2E-PROD-82",
-  "estado_siniestro": "LIQUIDADO_OFICIAL",
-  "estado_liquidacion": "APROBADA_OFICIAL",
-  "total_presupuesto_taller": "650000.00",
-  "total_baremo_cesvi": "190000.00",
-  "ahorro_sobreprecio_detectado": "460000.00",
-  "monto_franquicia_aplicada": "120000.00",
-  "monto_a_indemnizar_neto": "70000.00",
-  "ratio_destruccion_total_pct": "1.46",
-  "sla_art56": { "dias_restantes": 29, "semaforo": "VERDE" },
-  "erp_payload_json": {
-    "tipo_orden": "ORDEN_REPARACION_Y_PAGO",
-    "sha256_integrity": "813ddbb54c979628404e62efac330c171571fbbc2fe68d98afe26a0e56560518"
-  },
-  "audit_log_id": "301f04da-7bfe-478c-9c60-5424aad89a2e"
-}</code></pre>
+      <figure class="terminal-card">
+        <div class="terminal-bar">
+          <span class="terminal-title">
+            <span class="terminal-status-ok">HTTP 200</span>
+            <span>Traza 3.2 · Percepción VLM (<code>analyze-damage</code>)</span>
+          </span>
+          <span class="terminal-meta">
+            <span>2.726 ms · 2.518 tok · USD 0.001316</span>
+            <span>2026-12-21T03:55:24Z</span>
+          </span>
         </div>
-      </div>
+        <img
+          src="../evidencia_entrega_2/traza_3_2_vlm_analyze_consola.png"
+          alt="Captura real de consola Windows Terminal ejecutando scripts/capture_traces.py --traza 3.2 contra producción mostrando dictamen VLM Gemini de #2026-E2E-PROD-82 con 2.518 tokens, USD 0.001316 y 0 campos monetarios"
+          class="terminal-screenshot"
+          width="1272"
+          height="700"
+          decoding="sync"
+        >
+        <figcaption class="evidence-caption">
+          <strong>Traza 3.2 (solo lectura · 0 USD extra):</strong> Dictamen VLM real persistido sobre <code>#2026-E2E-PROD-82</code> (<code>gemini</code> / <code>gemini-3-flash-preview</code>, <code>2.263 + 255 = 2.518</code> tokens, <code>USD 0.001316</code>, <code>PIEZA_GUARDABARROS_DEL_DER</code> conf. <code>0.9400</code>). Verificación automática confirmada: <strong>0 campos monetarios</strong> en el contrato VLM.
+        </figcaption>
+      </figure>
+
+      <figure class="terminal-card">
+        <div class="terminal-bar">
+          <span class="terminal-title">
+            <span class="terminal-status-ok">HTTP 200</span>
+            <span>Traza 3.3 · Liquidación CESVI + AuditLog ERP</span>
+          </span>
+          <span class="terminal-meta">
+            <span>Decimal ACID · 1.525 / 989 ms</span>
+            <span>2026-12-21T03:57:58Z</span>
+          </span>
+        </div>
+        <img
+          src="../evidencia_entrega_2/traza_3_3_settlement_erp_consola.png"
+          alt="Captura real de consola Windows Terminal ejecutando scripts/capture_traces.py --traza 3.3 contra producción mostrando liquidación oficial CESVI de #2026-E2E-PROD-82 y registro AuditLog SETTLEMENT_SIGN_OFF"
+          class="terminal-screenshot"
+          width="1158"
+          height="595"
+          decoding="sync"
+        >
+        <figcaption class="evidence-caption">
+          <strong>Traza 3.3 (solo lectura · Decimal ACID):</strong> Liquidación oficial de <code>#2026-E2E-PROD-82</code> (<code>LIQUIDADO_OFICIAL</code> / <code>APROBADA_OFICIAL</code>): taller <code>ARS 650.000,00</code> &rarr; baremo CESVI <code>ARS 190.000,00</code>, ahorro <code>ARS 460.000,00</code>, franquicia <code>ARS 120.000,00</code>, neto <code>ARS 70.000,00</code>, <code>sla_dias_restantes: 25</code> y registro inmutable <code>AuditLog SETTLEMENT_SIGN_OFF</code> (<code>301f04da-...</code>).
+        </figcaption>
+      </figure>
 
       <div class="callout callout-success avoid-break" style="margin-bottom: 0;">
-        <strong>Trazabilidad Auditada y Reproducible:</strong> Todos los archivos crudos (capturas PNG de alta resolución y payloads JSON completos con cabeceras OWASP y tiempos medidos) se encuentran versionados en <a href="https://github.com/PedroS2001/VisioPeritaje-IA/tree/main/docs/evidencia_entrega_2" target="_blank" rel="noopener noreferrer"><code>docs/evidencia_entrega_2/</code></a> para contraste directo por el cuerpo docente.
+        <strong>Trazabilidad Auditada y Reproducible:</strong> Todos los archivos crudos (capturas PNG reales de Windows Terminal, capturas del frontend en producción y payloads JSON completos con cabeceras OWASP) están versionados en <a href="https://github.com/PedroS2001/VisioPeritaje-IA/tree/main/docs/evidencia_entrega_2" target="_blank" rel="noopener noreferrer"><code>docs/evidencia_entrega_2/</code></a> junto con el script reproducible <a href="https://github.com/PedroS2001/VisioPeritaje-IA/blob/main/scripts/capture_traces.py" target="_blank" rel="noopener noreferrer"><code>scripts/capture_traces.py</code></a> (solo biblioteca estándar de Python) para contraste directo por el cuerpo docente.
       </div>
     </section>
 
@@ -1722,60 +1712,50 @@ GET /v1/analytics/finops                         -&gt; HTTP 200 | 1351.64 ms | a
 
       <h3 id="sec5-3-heading">5.3 Evidencia de Auditoría Automatizada (Producción Live en Render + Suite Pytest)</h3>
 
-      <div class="terminal-card">
+      <figure class="terminal-card">
         <div class="terminal-bar">
           <span class="terminal-title">
             <span class="terminal-status-ok">17/17 PASS</span>
-            <span>Traza 5.1 · Auditoría OWASP en Vivo contra Render (<code>phase8_prod_owasp_audit.json</code>)</span>
+            <span>Traza 5.1 · Auditoría OWASP Live en Render (<code>security_audit_check.py</code>)</span>
           </span>
           <span class="terminal-meta">
-            <span>2026-12-17T00:16:53Z</span>
+            <span>2026-12-21T04:22:21Z</span>
             <span>Render HTTPS</span>
           </span>
         </div>
-        <pre class="terminal-body"><code>$ python scripts/security_audit_check.py --base-url https://visioperitaje-api.onrender.com
-[PASS] [API3_HYGIENE] gitignore_blocks_secrets · zero_sensitive_tracked_files (0/166) · env_example_placeholders_only
-[PASS] [API3_HYGIENE] zero_hardcoded_secrets_in_git (0 claves) · frontend_free_of_server_secrets
-[PASS] [LLM01]        vlm_prompt_sanitizer_present · vision_schema_forbids_extra_and_money · budget_ocr_uses_sanitizer
-[PASS] [API3]         main_security_headers_and_safe_500 · alembic_rls_enable_and_force · settlement_engine_zero_float_ast
-[PASS] [PRIVACY]      pii_masking_and_face_blur_controls (mask_pii/JsonFormatter + Haar blur PII)
-[PASS] [API4]         rate_limit_lua_payload_and_finops_caps (Redis Lua + fallback memoria + 15 MB + USD 0.025)
-[PASS] [LIVE_HTTP]    health_and_owasp_headers (HTTP 200, pgvector=true, redis=true, 7 headers OWASP)
-[PASS] [LIVE_HTTP]    swagger_docs_headers (HTTP 200, X-Frame-Options: DENY, CSP frame-ancestors 'none')
-[PASS] [LIVE_HTTP]    unauthenticated_claims_401 &amp; unauthenticated_finops_401 (HTTP 401 + Bearer + headers OWASP)
-Resumen: 17/17 checks OK (0 fallos) · https://visioperitaje-api.onrender.com</code></pre>
-      </div>
+        <img
+          src="../evidencia_entrega_2/traza_5_1_owasp_prod_consola.png"
+          alt="Captura real de consola Windows Terminal ejecutando scripts/security_audit_check.py contra producción en Render con 17/17 checks OWASP PASS y 0 fallos"
+          class="terminal-screenshot"
+          width="1364"
+          height="427"
+          decoding="sync"
+        >
+      </figure>
 
-      <div class="terminal-card">
+      <figure class="terminal-card">
         <div class="terminal-bar">
           <span class="terminal-title">
             <span class="terminal-status-ok">14/14 PASS</span>
-            <span>Traza 5.2 · Suite de Seguridad OWASP (<code>pytest tests/test_security_owasp.py -v</code>)</span>
+            <span>Traza 5.2 · Suite OWASP Pytest (<code>tests/test_security_owasp.py</code>)</span>
           </span>
           <span class="terminal-meta">
-            <span>4.10 s</span>
-            <span>Python 3.12</span>
+            <span>5.58 s · 0 warnings</span>
+            <span>Python 3.12 · Docker</span>
           </span>
         </div>
-        <pre class="terminal-body"><code>tests/test_security_owasp.py::test_owasp_llm01_sanitizer_neutralizes_delimiters_roles_and_semantic_injections PASSED
-tests/test_security_owasp.py::test_owasp_llm01_vlm_bundle_and_budget_ocr_encapsulate_untrusted_text            PASSED
-tests/test_security_owasp.py::test_owasp_llm01_closed_pydantic_contract_blocks_monetary_and_invalid_fields     PASSED
-tests/test_security_owasp.py::test_owasp_api3_production_rejects_weak_secrets_and_backend_has_no_hardcoded_keys PASSED
-tests/test_security_owasp.py::test_owasp_api3_unhandled_500_hides_stack_trace_and_preserves_security_headers   PASSED
-tests/test_security_owasp.py::test_owasp_api3_jwt_forgery_expiration_tampering_and_alg_none_rejected           PASSED
-tests/test_security_owasp.py::test_owasp_api3_rbac_taller_isolation_and_neutral_antifraud_masking              PASSED
-tests/test_security_owasp.py::test_owasp_api3_multitenant_rls_isolates_claims_via_api_and_non_superuser_db     PASSED
-tests/test_security_owasp.py::test_owasp_privacy_pii_masking_across_logs_prompts_and_validation_errors         PASSED
-tests/test_security_owasp.py::test_owasp_privacy_face_blur_and_exif_stripping_before_vlm                       PASSED
-tests/test_security_owasp.py::test_owasp_privacy_workshops_endpoint_hides_emails_and_credentials               PASSED
-tests/test_security_owasp.py::test_owasp_api4_rate_limit_429_retry_after_and_memory_fallback                   PASSED
-tests/test_security_owasp.py::test_owasp_api4_payload_size_limit_and_zero_cost_forensic_barrier                PASSED
-tests/test_security_owasp.py::test_owasp_api4_finops_cost_cap_0025_and_daily_budget_enforced                   PASSED
-======================== 14 passed, 2 warnings in 4.10s ========================</code></pre>
-      </div>
+        <img
+          src="../evidencia_entrega_2/traza_5_2_pytest_owasp_consola.png"
+          alt="Captura real de consola Windows Terminal ejecutando pytest tests/test_security_owasp.py -v dentro del contenedor visio-backend con 14 passed en 5.58s"
+          class="terminal-screenshot"
+          width="1392"
+          height="508"
+          decoding="sync"
+        >
+      </figure>
 
       <div class="callout callout-success avoid-break" style="margin-bottom: 0;">
-        <strong>Reproducibilidad y Verificación en Silicio:</strong> Tanto la batería de pruebas automatizadas (<code>pytest tests/test_security_owasp.py</code>) como el verificador de postura en producción (<code>scripts/security_audit_check.py</code>) se ejecutan en CI/CD y cuentan con salidas crudas auditables en <a href="https://github.com/PedroS2001/VisioPeritaje-IA/tree/main/docs/evidencia_entrega_2" target="_blank" rel="noopener noreferrer"><code>docs/evidencia_entrega_2/</code></a> (<code>phase7_owasp_audit.md</code>, <code>phase7_owasp_audit.json</code> y <code>phase8_prod_owasp_audit.json</code>).
+        <strong>Reproducibilidad y Verificación en Silicio:</strong> Tanto la batería de pruebas automatizadas (<code>pytest tests/test_security_owasp.py</code>) como el verificador de postura en producción (<code>scripts/security_audit_check.py</code>) se ejecutan en CI/CD y cuentan con capturas PNG reales de consola (<code>traza_5_1_owasp_prod_consola.png</code> y <code>traza_5_2_pytest_owasp_consola.png</code>) y salidas crudas auditables en <a href="https://github.com/PedroS2001/VisioPeritaje-IA/tree/main/docs/evidencia_entrega_2" target="_blank" rel="noopener noreferrer"><code>docs/evidencia_entrega_2/</code></a> (<code>phase7_owasp_audit.md</code>, <code>phase7_owasp_audit.json</code> y <code>phase8_prod_owasp_audit.json</code>).
       </div>
     </section>
 

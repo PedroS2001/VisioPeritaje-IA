@@ -1095,6 +1095,13 @@ pre code {
   background: #0f172a;
 }
 
+.terminal-screenshot {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  background: #0c0c0c;
+}
+
 /* ==========================================================================
    Section 4: UX/UI & Nielsen Heuristics
    ========================================================================== */
@@ -1922,6 +1929,12 @@ pre code {
   #seccion-3 .terminal-body {
     padding: 6px 9px;
     font-size: 6.7pt;
+    line-height: 1.28;
+  }
+
+  #seccion-3 .terminal-card .evidence-caption {
+    padding: 4.5px 8px;
+    font-size: 6.9pt;
     line-height: 1.28;
   }
 

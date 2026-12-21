@@ -53,6 +53,16 @@
 
 ### 3.2 Trazas Reales de Terminal, HTTP `200`, Latencias (`ms`) y Tokens
 
+#### Capturas Reales de Consola Windows Terminal (`21/12/2026` · `scripts/capture_traces.py`)
+
+| Captura PNG | Comando Reproducible | Alcance (Producción · Solo Lectura) |
+| :--- | :--- | :--- |
+| [`traza_3_1_smoke_prod_consola.png`](traza_3_1_smoke_prod_consola.png) | `python scripts/capture_traces.py --traza 3.1 --warmup` | Smoke completo contra Render: `health`, `docs` (OWASP), `login`, `claims` (`6` casos), WebP real S3 (`82.902 B` `RIFF...WEBP`) y FinOps (`14.513` tok, `USD 0.020255`, ahorro `29.46%`, `cb=CLOSED`, `dlq=3`) |
+| [`traza_3_2_vlm_analyze_consola.png`](traza_3_2_vlm_analyze_consola.png) | `python scripts/capture_traces.py --traza 3.2` | Dictamen VLM persistido de `#2026-E2E-PROD-82` (`gemini-3-flash-preview`, `2.518` tok, `USD 0.001316`, `PIEZA_GUARDABARROS_DEL_DER`, `0` campos monetarios) |
+| [`traza_3_3_settlement_erp_consola.png`](traza_3_3_settlement_erp_consola.png) | `python scripts/capture_traces.py --traza 3.3` | Liquidación determinística CESVI (`ARS 650.000,00 → 190.000,00`, neto `70.000,00`) y registro `AuditLog SETTLEMENT_SIGN_OFF` (`301f04da-...`) |
+
+#### Payloads JSON Crudos
+
 | Archivo JSON | Entorno | Endpoints / Flujo Verificado | Métricas Clave Observadas |
 | :--- | :--- | :--- | :--- |
 | [`phase8_prod_api_smoke_http200.json`](phase8_prod_api_smoke_http200.json) | Producción (Render + Supabase + Upstash) | `GET /v1/health`, `GET /docs`, `POST /v1/auth/login`, `GET /v1/claims`, `GET /v1/claims/{id}`, `GET .../image` (WebP S3), `GET /v1/analytics/finops` | Todos `HTTP 200` (`790.60 ms` health, `217.92 ms` docs, `2521.63 ms` login, `1202.63 ms` claims, `1446.39 ms` detalle `#2026-088412`, `1441.94 ms` WebP real S3 `82.902 B` `RIFF...WEBP`, `1351.64 ms` finops), `llm_backend: "gemini"`, `5` casos |
@@ -80,7 +90,7 @@ Documento detallado: [`phase5_nielsen_audit.md`](phase5_nielsen_audit.md) (compl
 
 ## Sección 5 · Log de Ciberseguridad OWASP (4 Vectores Verificados)
 
-Evidencias: [`phase7_owasp_audit.md`](phase7_owasp_audit.md), [`phase7_owasp_audit.json`](phase7_owasp_audit.json) y [`phase8_prod_owasp_audit.json`](phase8_prod_owasp_audit.json). Suite dedicada: `backend/tests/test_security_owasp.py` (`14 passed`) + CLI `scripts/security_audit_check.py` (`17/17 checks OK` tanto en local como contra `https://visioperitaje-api.onrender.com`).
+Evidencias: [`phase7_owasp_audit.md`](phase7_owasp_audit.md), [`phase7_owasp_audit.json`](phase7_owasp_audit.json), [`phase8_prod_owasp_audit.json`](phase8_prod_owasp_audit.json) y capturas reales de consola Windows Terminal [`traza_5_1_owasp_prod_consola.png`](traza_5_1_owasp_prod_consola.png) (`17/17 checks OK` en vivo contra Render, `21/12/2026`) y [`traza_5_2_pytest_owasp_consola.png`](traza_5_2_pytest_owasp_consola.png) (`14 passed in 5.58s` en Docker `visio-backend`). Suite dedicada: `backend/tests/test_security_owasp.py` (`14 passed`) + CLI `scripts/security_audit_check.py` (`17/17 checks OK` tanto en local como contra `https://visioperitaje-api.onrender.com`).
 
 | Vector / Estándar | Riesgo Mitigado | Implementación en Código y Verificación Real |
 | :--- | :--- | :--- |
