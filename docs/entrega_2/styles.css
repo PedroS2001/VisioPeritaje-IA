@@ -2224,6 +2224,34 @@ pre code {
     margin-top: 2px;
   }
 
+  #seccion-8 .rubric-table th,
+  #seccion-8 .rubric-table td {
+    padding: 5.5px 8px;
+    line-height: 1.32;
+    font-size: 7.45pt;
+  }
+
+  #seccion-8 .sec-grid-2 {
+    gap: 10px;
+    margin: 8px 0 10px 0;
+  }
+
+  #seccion-8 .ux-info-card-body {
+    padding: 7px 9px;
+    font-size: 7.3pt;
+    line-height: 1.34;
+  }
+
+  #seccion-8 .sec-kv-list {
+    gap: 4px;
+  }
+
+  #seccion-8 .sec-kv-list li {
+    font-size: 7.05pt;
+    line-height: 1.28;
+    padding-bottom: 3px;
+  }
+
   .kpi-strip {
     gap: 6px;
     margin: 6px 0 9px 0;

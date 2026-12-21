@@ -80,7 +80,7 @@ flowchart TD
 ```text
 VisioPeritaje-IA/
 ├── .agents/
-│   ├── skills/                           # 6 skills nativas Antigravity (visio-*)
+│   ├── skills/                           # 7 skills nativas Antigravity (visio-*)
 │   └── subagents/                        # Perfiles red-team-auditor y edge-test-engineer
 ├── .github/workflows/ci.yml              # Ruff + Pytest + Vite build en cada push
 ├── .gitignore                            # Blindado contra .env, venv, node_modules, binarios
@@ -173,11 +173,11 @@ VisioPeritaje-IA/
   - **Commit:** `feat(auth): autenticacion JWT, RBAC por rol y contexto multi-tenant RLS`
 
 - [x] **1.3 · Dataset Seed Realista (CESVI, VIN y 4 Casos Demo)**
-  - **Entregables:** `backend/app/seeds/seed_data.py` idempotente: 3 usuarios demo (`perito@visioperitaje.ar`, `taller@redhomologada.ar`, `fraude@visioperitaje.ar`), 48 reglas de **Baremo CESVI** (12 piezas × 4 severidades), catálogo OEM por VIN (Peugeot 208 Feline 2023, Toyota Hilux SRX 2024, VW Cronos Precision 2022) y **4 siniestros precargados**:
+  - **Entregables:** `backend/app/seeds/seed_data.py` idempotente: 3 usuarios demo (`perito@visioperitaje.ar`, `taller@redhomologada.ar`, `fraude@visioperitaje.ar`), 48 reglas de **Baremo CESVI** (12 piezas × 4 severidades), catálogo OEM por VIN (Peugeot 208 Feline 2023, Fiat Cronos 2022, Renault Kangoo 2024 y Volkswagen Gol Trend 2021 — actualizado con fotos reales en Iter. #43) y **4 siniestros precargados**:
     1. `#2026-088412` — Peugeot 208 (`AF-324-KP`): réplica del Wireframe 2 (Presupuesto `\$1.420.000` vs. CESVI `\$340.000`, franquicia `\$120.000`, neto `\$220.000`).
-    2. `#2026-088415` — VW Cronos (`AG-112-TR`): caso de Destrucción Total ≥ 80% (`EXC-07`).
-    3. `#2026-088419` — Toyota Hilux (`AF-901-MM`): caso con daño preexistente en fotos de alta de póliza.
-    4. `#2026-088422` — Peugeot 208 (`AE-550-ZX`): caso con alerta de fraude `pgvector` (`>= 0.88`, `EXC-03`).
+    2. `#2026-088415` — Fiat Cronos (`AG-112-TR`): caso de Destrucción Total ≥ 80% (`EXC-07`).
+    3. `#2026-088419` — Renault Kangoo (`AF-901-MM`): caso con daño preexistente en fotos de alta de póliza.
+    4. `#2026-088422` — Volkswagen Gol Trend (`AE-550-ZX`): caso con alerta de fraude `pgvector` (`>= 0.88`, `EXC-03`).
   - **Verificación:** Ejecutar el seed 2 veces sin duplicados y listar los 4 casos por API.
   - **Commit:** `feat(seed): baremo CESVI, catalogo repuestos VIN y 4 escenarios demo`
 

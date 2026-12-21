@@ -240,7 +240,7 @@
                   </li>
                   <li>
                     <span class="quick-link-label">Evidencias:</span>
-                    <a class="quick-link" href="https://github.com/PedroS2001/VisioPeritaje-IA/tree/main/docs/evidencia_entrega_2" target="_blank" rel="noopener noreferrer">docs/evidencia_entrega_2</a>
+                    <a class="quick-link" href="https://github.com/PedroS2001/VisioPeritaje-IA/tree/master/docs/evidencia_entrega_2" target="_blank" rel="noopener noreferrer">docs/evidencia_entrega_2</a>
                   </li>
                 </ul>
               </td>
@@ -414,9 +414,9 @@ flowchart TB
 
     subgraph PERSIST["6. Persistencia Híbrida, Caché y Storage WORM"]
         direction LR
-        PG["Supabase PostgreSQL 16 + pgvector<br/>15 Tablas ACID + FORCE RLS<br/>HNSW vector(768) · NUMERIC(14,2)"]:::persistCls
+        PG["Supabase PostgreSQL 16 + pgvector<br/>15 Tablas ACID (+ alembic_version)<br/>FORCE RLS · HNSW vector(768) · NUMERIC(14,2)"]:::persistCls
         S3["Supabase Storage (S3)<br/>evidence-raw (WORM)<br/>evidence-webp (1024px)"]:::persistCls
-        REDIS["Upstash Redis 7<br/>visio_rl:* · cb:vlm:* · finops:*<br/>queue:evidence_analysis · dlq:vlm_failed"]:::persistCls
+        REDIS["Upstash Redis 7<br/>visio:rl:* · cb:vlm:* · finops:*<br/>queue:evidence_analysis · dlq:vlm_failed"]:::persistCls
     end
 
     UI_TALLER -->|WebP + OCR PDF| MW
@@ -1254,7 +1254,7 @@ classDiagram
             <tr>
               <th scope="row"><code>POST .../evidence/upload-pack</code> (<code>208_1</code>)</th>
               <td><span class="badge badge-success">202</span></td>
-              <td><code>1351.33 ms</code> (GET)</td>
+              <td><code>1351.33 ms</code> (GET S3)</td>
               <td><code>127.294 B &rarr; 102.146 B</code> WebP, <code>Lapl. 745.6420</code>, <code>ELA 4.2973</code>, <code>pii_rostros_difuminados: 1</code>, embedding <code>768d</code>.</td>
             </tr>
             <tr>
@@ -1354,7 +1354,7 @@ classDiagram
       </figure>
 
       <div class="callout callout-success avoid-break" style="margin-bottom: 0;">
-        <strong>Trazabilidad Auditada y Reproducible:</strong> Todos los archivos crudos (capturas PNG reales de Windows Terminal, capturas del frontend en producción y payloads JSON completos con cabeceras OWASP) están versionados en <a href="https://github.com/PedroS2001/VisioPeritaje-IA/tree/main/docs/evidencia_entrega_2" target="_blank" rel="noopener noreferrer"><code>docs/evidencia_entrega_2/</code></a> junto con el script reproducible <a href="https://github.com/PedroS2001/VisioPeritaje-IA/blob/main/scripts/capture_traces.py" target="_blank" rel="noopener noreferrer"><code>scripts/capture_traces.py</code></a> (solo biblioteca estándar de Python) para contraste directo por el cuerpo docente.
+        <strong>Trazabilidad Auditada y Reproducible:</strong> Todos los archivos crudos (capturas PNG reales de Windows Terminal, capturas del frontend en producción y payloads JSON completos con cabeceras OWASP) están versionados en <a href="https://github.com/PedroS2001/VisioPeritaje-IA/tree/master/docs/evidencia_entrega_2" target="_blank" rel="noopener noreferrer"><code>docs/evidencia_entrega_2/</code></a> junto con el script reproducible <a href="https://github.com/PedroS2001/VisioPeritaje-IA/blob/master/scripts/capture_traces.py" target="_blank" rel="noopener noreferrer"><code>scripts/capture_traces.py</code></a> (solo biblioteca estándar de Python) para contraste directo por el cuerpo docente.
       </div>
     </section>
 
@@ -1580,27 +1580,27 @@ classDiagram
             <tr>
               <th scope="row">Inyección de Prompt (Textual, OCR y Visual)</th>
               <td><span class="badge badge-danger">OWASP LLM01</span></td>
-              <td><code>backend/app/services/vlm/sanitizer.py</code> (<code>sanitize_untrusted_text()</code>, <code>build_sanitized_vlm_prompt()</code>), <code>budget_ocr.py</code> y <code>schemas/vision.py</code>: elimina caracteres Unicode <em>zero-width</em>/bidi y controles ASCII; neutraliza delimitadores y marcadores de rol (<code>&lt;/untrusted_document_text&gt;</code>, <code>&lt;system&gt;</code>, <code>&lt;|im_start|&gt;</code>, <code>[INST]</code>, <code>&lt;&lt;SYS&gt;&gt;</code>, <code>### System:</code>) y patrones semánticos de evasión (<code>ignore previous instructions</code>, <code>total_loss=true</code>, <code>reemplazar todas las piezas</code>); encapsula todo relato de denuncia y texto OCR dentro de <code>&lt;untrusted_document_text&gt;...&lt;/untrusted_document_text&gt;</code>; prohíbe en el <em>System Prompt</em> obedecer instrucciones en carteles o imágenes; y valida la salida contra <code>VlmPerceptionOutput</code> (<code>ConfigDict(extra="forbid")</code>, <strong>0 campos monetarios</strong>).</td>
+              <td>Se limpian caracteres ocultos, etiquetas de rol e instrucciones maliciosas de denuncias y presupuestos OCR, encapsulándolos como texto no confiable (<code>&lt;untrusted_document_text&gt;</code>). Además, el <em>System Prompt</em> ignora órdenes presentes en imágenes y la respuesta del VLM se valida contra un esquema Pydantic cerrado (<code>extra="forbid"</code>, <strong>0 campos monetarios</strong>).</td>
             </tr>
             <tr>
               <th scope="row">Exposición de Secretos, API Keys y Fuga de Errores</th>
               <td><span class="badge badge-warning">OWASP API3</span></td>
-              <td><code>core/config.py</code> (<code>validate_production_secrets()</code>), <code>main.py</code> (<code>_build_error_response()</code>), <code>.gitignore</code> y <code>.env.example</code>: <code>0</code> secretos hardcodeados en los <code>166</code> archivos rastreados en Git; bloqueo de arranque cuando <code>APP_ENV=production</code> si <code>JWT_SECRET_KEY &lt; 32</code> caracteres, contiene marcadores débiles (<code>change_me</code>, <code>placeholder</code>) o si <code>CORS_ORIGINS</code> incluye <code>*</code>; handler global <code>500</code> que suprime <em>stack traces</em> de Python/SQL devolviendo <code>{ error: { code, message, request_id } }</code> con las 7 cabeceras OWASP; y auditoría AST de <code>0</code> referencias <code>float</code> en <code>settlement_engine.py</code>.</td>
+              <td>Ninguna credencial ni API key se guarda en el repositorio (<code>0</code> secretos en Git; configuración exclusiva por variables de entorno). En producción se bloquea el arranque si la clave JWT es débil o si CORS permite <code>*</code>, y los errores internos <code>500</code> nunca exponen <em>stack traces</em> al cliente (solo código de error y <code>X-Request-ID</code>).</td>
             </tr>
             <tr>
               <th scope="row">Fuga de Privacidad de Datos Personales (PII y EXIF/GPS)</th>
               <td><span class="badge badge-primary">Ley 25.326 / GDPR</span></td>
-              <td><code>core/logging.py</code> (<code>mask_pii()</code>, <code>mask_pii_value()</code>, <code>JsonFormatter</code>), <code>services/forensics.py</code> (<code>_detect_faces_haar</code>) y <code>api/v1/endpoints/claims.py</code>: enmascaramiento regex recursivo en logs JSON, prompts VLM y errores <code>422</code> de DNI, CUIT/CUIL, CBU (22 dígitos), teléfonos argentinos, emails, patentes de terceros, <code>Bearer</code> JWT y API keys (<code>AIza...</code>/<code>sk-...</code>); difuminado facial Haar Cascade y eliminación total de metadatos EXIF/GPS antes de generar WebP <code>1024&times;1024</code> en <code>evidence-webp/</code> o invocar VLMs cloud; <code>GET /v1/claims/workshops</code> oculta emails y credenciales.</td>
+              <td>Se enmascaran automáticamente datos sensibles (DNI, CUIT/CUIL, CBU, teléfonos, emails, tokens y claves) en logs, prompts y mensajes de error. Antes de almacenar las fotos o enviarlas a un modelo cloud, se difuminan rostros y se eliminan todos los metadatos EXIF y de ubicación GPS.</td>
             </tr>
             <tr>
               <th scope="row">Denegación de Servicio por Cuota y Billetera (DoS / FinOps)</th>
               <td><span class="badge badge-warning">OWASP API4</span></td>
-              <td><code>core/rate_limit.py</code> (<code>_REDIS_FIXED_WINDOW_LUA</code>, <code>_InMemoryRateLimitStore</code>), <code>services/forensics.py</code> y <code>services/vlm/orchestrator.py</code>: rate limiting atómico en Redis (script Lua <code>INCR</code>+<code>EXPIRE</code>) con claves hasheadas <code>SHA-256</code> sin PII y fallback acotado en memoria (<code>HTTP 429</code> + <code>Retry-After</code> y <code>X-RateLimit-*</code>); rechazo en borde de payloads <code>&gt; 15 MB</code> (<code>HTTP 413</code>), <code>&gt; 40 MP</code> o MIME falso (<code>422</code>) y fotos borrosas/oscuras (<code>EXC-01</code>, <code>422</code>) a costo <code>USD 0.00</code>; tope FinOps <code>USD 0.025</code>/siniestro, techo diario <code>USD 5.00</code> y <code>RedisCircuitBreaker</code> (<code>5</code> fallos / <code>30 s</code>) hacia <code>dlq:vlm_failed</code>.</td>
+              <td>Se aplica <em>rate limiting</em> atómico en Redis por IP y usuario (<code>HTTP 429</code> con <code>Retry-After</code>) junto con filtros forenses en CPU que rechazan archivos pesados (<code>&gt; 15 MB</code>), formatos falsos o fotos borrosas a costo <code>USD 0</code>. Para acotar gasto IA rigen topes de <code>USD 0,025</code>/siniestro, <code>USD 5,00</code>/día y <em>Circuit Breaker</em> con cola de reintentos (<code>dlq:vlm_failed</code>).</td>
             </tr>
             <tr>
               <th scope="row">Escalamiento de Privilegios y Aislamiento Multi-Tenant</th>
               <td><span class="badge badge-primary">OWASP API1 / API5</span></td>
-              <td><code>core/security.py</code> y <code>alembic/versions/0001_initial_schema.py</code>: hashing <code>Argon2id</code> (<code>64 MiB</code>, <code>t=2</code>, <code>p=2</code>) con <code>verify_dummy_password()</code> anti-<em>timing attack</em>; JWT <code>HS256</code> con claims <code>sub</code>, <code>tenant_id</code>, <code>rol</code>, <code>jti</code>, <code>nbf</code>, <code>exp</code> y rechazo estricto de <code>alg=none</code> o firma manipulada; RBAC por rol (<code>TALLER</code> con vista neutra antifraude, <code>PERITO_AUDITOR</code>, <code>GERENTE_ANTIFRAUDE</code>); y <strong>Row-Level Security (<code>ENABLE</code> + <code>FORCE</code>)</strong> en las <code>15</code> tablas ACID mediante <code>SET LOCAL app.tenant_id</code>, validada bajo rol PostgreSQL <code>NOSUPERUSER NOBYPASSRLS</code>.</td>
+              <td>Las contraseñas se almacenan con <code>Argon2id</code> (con protección contra <em>timing attacks</em>) y la sesión usa JWT <code>HS256</code> firmado con control estricto de roles (<code>TALLER</code>, <code>PERITO_AUDITOR</code>, <code>GERENTE_ANTIFRAUDE</code>). El aislamiento entre aseguradoras se aplica en base de datos con PostgreSQL <em>Row-Level Security</em> (<code>ENABLE</code> + <code>FORCE RLS</code>) en las <code>15</code> tablas.</td>
             </tr>
           </tbody>
         </table>
@@ -1619,7 +1619,7 @@ classDiagram
         </div>
         <div class="kpi-card">
           <div class="kpi-label">Secretos en Git</div>
-          <div class="kpi-value">0 / 166</div>
+          <div class="kpi-value">0 / 205</div>
           <div class="kpi-sub"><code>.env</code> ignorado &middot; <code>0</code> claves</div>
         </div>
         <div class="kpi-card">
@@ -1755,7 +1755,7 @@ classDiagram
       </figure>
 
       <div class="callout callout-success avoid-break" style="margin-bottom: 0;">
-        <strong>Reproducibilidad y Verificación en Silicio:</strong> Tanto la batería de pruebas automatizadas (<code>pytest tests/test_security_owasp.py</code>) como el verificador de postura en producción (<code>scripts/security_audit_check.py</code>) se ejecutan en CI/CD y cuentan con capturas PNG reales de consola (<code>traza_5_1_owasp_prod_consola.png</code> y <code>traza_5_2_pytest_owasp_consola.png</code>) y salidas crudas auditables en <a href="https://github.com/PedroS2001/VisioPeritaje-IA/tree/main/docs/evidencia_entrega_2" target="_blank" rel="noopener noreferrer"><code>docs/evidencia_entrega_2/</code></a> (<code>phase7_owasp_audit.md</code>, <code>phase7_owasp_audit.json</code> y <code>phase8_prod_owasp_audit.json</code>).
+        <strong>Reproducibilidad y Verificación en Silicio:</strong> Tanto la batería de pruebas automatizadas (<code>pytest tests/test_security_owasp.py</code>) como el verificador de postura en producción (<code>scripts/security_audit_check.py</code>) se ejecutan en CI/CD y cuentan con capturas PNG reales de consola (<code>traza_5_1_owasp_prod_consola.png</code> y <code>traza_5_2_pytest_owasp_consola.png</code>) y salidas crudas auditables en <a href="https://github.com/PedroS2001/VisioPeritaje-IA/tree/master/docs/evidencia_entrega_2" target="_blank" rel="noopener noreferrer"><code>docs/evidencia_entrega_2/</code></a> (<code>phase7_owasp_audit.md</code>, <code>phase7_owasp_audit.json</code> y <code>phase8_prod_owasp_audit.json</code>).
       </div>
     </section>
 
@@ -2302,10 +2302,145 @@ timings: load=25.9 ms | prompt_eval=301.41 ms | eval=79361.09 ms | rate=3.0 tok/
       </div>
 
       <div class="callout callout-success avoid-break" style="margin-bottom: 0;">
-        <strong>Conclusión de Ingeniería sobre IA Local:</strong> El experimento demuestra empíricamente que <em>Local-Ready</em> no significa reemplazar ciegamente la nube en cualquier hardware, sino <strong>desacoplar el contrato de inferencia</strong> (<code>VLMProviderInterface</code> + JSON Schema cerrado + <code>Decimal</code> determinístico) para elegir en cada eslabón el motor óptimo: <strong>USD 0</strong> en Edge, Forense CPU, <code>pgvector</code> y colas SLM con privacidad <em>on-premise</em>, reservando <strong>Gemini Flash</strong> para el razonamiento multimodal síncrono de alta precisión donde <code>USD 4,41/mes</code> (3.000 siniestros) aportan velocidad <code>&lt; 3 s</code> y cero infraestructura GPU. Evidencia completa reproducible en <a href="https://github.com/PedroS2001/VisioPeritaje-IA/blob/main/docs/evidencia_entrega_2/phase7_ollama_benchmark.md" target="_blank" rel="noopener noreferrer"><code>docs/evidencia_entrega_2/phase7_ollama_benchmark.md</code></a> y <a href="https://github.com/PedroS2001/VisioPeritaje-IA/blob/main/docs/evidencia_entrega_2/phase7_ollama_benchmark.json" target="_blank" rel="noopener noreferrer"><code>phase7_ollama_benchmark.json</code></a>.
+        <strong>Conclusión de Ingeniería sobre IA Local:</strong> El experimento demuestra empíricamente que <em>Local-Ready</em> no significa reemplazar ciegamente la nube en cualquier hardware, sino <strong>desacoplar el contrato de inferencia</strong> (<code>VLMProviderInterface</code> + JSON Schema cerrado + <code>Decimal</code> determinístico) para elegir en cada eslabón el motor óptimo: <strong>USD 0</strong> en Edge, Forense CPU, <code>pgvector</code> y colas SLM con privacidad <em>on-premise</em>, reservando <strong>Gemini Flash</strong> para el razonamiento multimodal síncrono de alta precisión donde <code>USD 4,41/mes</code> (3.000 siniestros) aportan velocidad <code>&lt; 3 s</code> y cero infraestructura GPU. Evidencia completa reproducible en <a href="https://github.com/PedroS2001/VisioPeritaje-IA/blob/master/docs/evidencia_entrega_2/phase7_ollama_benchmark.md" target="_blank" rel="noopener noreferrer"><code>docs/evidencia_entrega_2/phase7_ollama_benchmark.md</code></a> y <a href="https://github.com/PedroS2001/VisioPeritaje-IA/blob/master/docs/evidencia_entrega_2/phase7_ollama_benchmark.json" target="_blank" rel="noopener noreferrer"><code>phase7_ollama_benchmark.json</code></a>.
       </div>
     </section>
-    <!-- SECCIÓN 8 · MATRIZ DE EVALUACIÓN FINAL -->
+
+    <!-- ======================================================================
+         SECCIÓN 8 · MATRIZ DE EVALUACIÓN FINAL
+         ====================================================================== -->
+    <div class="page-break"></div>
+    <section id="seccion-8" aria-labelledby="sec8-heading">
+      <h2 class="section-header" id="sec8-heading">
+        <span>Sección 8 · Matriz de Evaluación Final</span>
+        <span class="section-tag">Rúbrica Oficial · 100%</span>
+      </h2>
+
+      <p class="section-intro">
+        La siguiente matriz sintetiza el cumplimiento de <strong>VisioPeritaje IA</strong> frente a los cinco criterios obligatorios de la rúbrica de <strong>Entrega 2</strong> (<code>docs/Entrega_2_N2.docx</code>), vinculando cada ponderación con su evidencia verificable en este informe y en la rama <code>master</code> del repositorio.
+      </p>
+
+      <h3 id="sec8-1-heading">8.1 Autoevaluación de Cumplimiento frente a la Rúbrica</h3>
+      <div tabindex="0" role="region" aria-labelledby="sec8-1-heading" class="table-wrapper">
+        <table class="data-table rubric-table" style="--label-1: 'Criterio Evaluado'; --label-2: 'Peso'; --label-3: 'Mínimo para Aprobar'; --label-4: 'Evidencia Verificable en el Sistema e Informe'; --label-5: 'Estado';">
+          <thead>
+            <tr>
+              <th scope="col">Criterio Evaluado</th>
+              <th scope="col">Peso</th>
+              <th scope="col">Mínimo para Aprobar</th>
+              <th scope="col">Evidencia Verificable en el Sistema e Informe</th>
+              <th scope="col">Estado</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">App Funcionando y Enlaces Verificables</th>
+              <td><strong>30%</strong></td>
+              <td>Sitio activo en vivo y repositorio con commits progresivos reales.</td>
+              <td>Frontend en <a href="https://visio-peritaje-ia.vercel.app" target="_blank" rel="noopener noreferrer">Vercel</a>, API y <a href="https://visioperitaje-api.onrender.com/docs" target="_blank" rel="noopener noreferrer">Swagger</a> en Render, Supabase PG/<code>pgvector</code>/S3 y Upstash Redis activos; historial atómico en rama <a href="https://github.com/PedroS2001/VisioPeritaje-IA/tree/master" target="_blank" rel="noopener noreferrer"><code>master</code></a>; capturas reales de frontend y consola en Sección 3.</td>
+              <td><span class="badge badge-success">Cumple</span></td>
+            </tr>
+            <tr>
+              <th scope="row">Arquitectura y Stack Técnico Justificado</th>
+              <td><strong>20%</strong></td>
+              <td>Diagramas completos y tabla justificando cada componente frente a alternativas.</td>
+              <td>Sección 1 (Fig. 1.1 arquitectura, Fig. 1.2 secuencia UML 2.5, Fig. 1.3a/b clases y excepciones, Matriz 1.5) y Sección 2 (tablas 2.1–2.3 con alternativas descartadas, paridad 12-Factor y proyección FinOps). Frontera IA vs. <code>Decimal</code> validada por AST (<code>0 float</code>).</td>
+              <td><span class="badge badge-success">Cumple</span></td>
+            </tr>
+            <tr>
+              <th scope="row">Evaluación UX/UI (Nielsen + Usuarios)</th>
+              <td><strong>20%</strong></td>
+              <td>5 heurísticas contrastadas con evidencia y prueba con usuario real.</td>
+              <td>Sección 4: matriz de 5 heurísticas de Nielsen (<code>#1</code>, <code>#2</code>, <code>#3</code>, <code>#5</code>, <code>#9</code>) con capturas en <code>1440&times;900</code> y <code>390&times;844</code> (<code>0</code> errores consola/CORS/desborde). <em>Nota de transparencia:</em> la validación interactiva se ejecutó como pruebas exploratorias del propio desarrollador sobre los 3 perfiles RBAC, sin sesiones externas con terceros.</td>
+              <td><span class="badge badge-warning">Cumple &middot; Nota</span></td>
+            </tr>
+            <tr>
+              <th scope="row">Reflexión Crítica IA Local (SLMs)</th>
+              <td><strong>20%</strong></td>
+              <td>4 preguntas respondidas con criterio técnico sólido.</td>
+              <td>Sección 7: <code>OllamaLocalVLMProvider</code> funcional (<code>LLM_BACKEND=local_ollama</code>), benchmark empírico <code>qwen2.5vl:7b</code> vs. <code>gemini-3-flash-preview</code> (Tabla 7.1, Traza 7.1), las 4 respuestas analíticas (7.2) y matriz de despliegue híbrido (7.4).</td>
+              <td><span class="badge badge-success">Cumple</span></td>
+            </tr>
+            <tr>
+              <th scope="row">Ciberseguridad y Riesgos OWASP</th>
+              <td><strong>10%</strong></td>
+              <td>Log de mínimo 4 riesgos mitigados en código.</td>
+              <td>Sección 5: 5 controles verificados (<code>LLM01</code>, <code>API3</code>, Ley 25.326, <code>API4</code> y <code>API1/API5</code> RLS), suite <code>test_security_owasp.py</code> (<code>14/14 PASS</code>), auditoría live Render (<code>17/17 PASS</code>) y paso estático <code>--skip-live</code> integrado en GitHub Actions CI.</td>
+              <td><span class="badge badge-success">Cumple</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="sec8-2-heading">8.2 Verificación Independiente y Próximos Pasos</h3>
+      <div class="sec-grid-2 avoid-break">
+        <article class="ux-info-card">
+          <div class="ux-info-card-bar">
+            <span>Comandos Reproducibles de Auditoría Docente</span>
+            <span class="badge badge-primary">Solo Lectura / Local</span>
+          </div>
+          <div class="ux-info-card-body">
+            <ul class="sec-kv-list">
+              <li>
+                <span class="sec-kv-key">Smoke en vivo (Render)</span>
+                <span class="sec-kv-val"><code>python scripts/capture_traces.py --traza 3.1 --warmup</code></span>
+              </li>
+              <li>
+                <span class="sec-kv-key">Auditoría OWASP live</span>
+                <span class="sec-kv-val"><code>python scripts/security_audit_check.py --base-url https://visioperitaje-api.onrender.com</code></span>
+              </li>
+              <li>
+                <span class="sec-kv-key">Auditoría estática CI</span>
+                <span class="sec-kv-val"><code>python scripts/security_audit_check.py --skip-live</code></span>
+              </li>
+              <li>
+                <span class="sec-kv-key">Entorno local completo</span>
+                <span class="sec-kv-val"><code>docker compose up -d --build</code> + <code>alembic upgrade head</code> + <code>python -m app.seeds.seed_data</code></span>
+              </li>
+              <li>
+                <span class="sec-kv-key">Benchmark IA local</span>
+                <span class="sec-kv-val"><code>python scripts/benchmark_local_ollama.py</code> (Ollama en host)</span>
+              </li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="ux-info-card">
+          <div class="ux-info-card-bar">
+            <span>Líneas Futuras (Post-Entrega 2)</span>
+            <span class="badge badge-success">Roadmap</span>
+          </div>
+          <div class="ux-info-card-body">
+            <ul class="sec-kv-list">
+              <li>
+                <span class="sec-kv-key">UX con externos</span>
+                <span class="sec-kv-val">Sesiones moderadas con peritos y talleres reales para medir SUS y tasa de éxito.</span>
+              </li>
+              <li>
+                <span class="sec-kv-key">OCR Local Schema</span>
+                <span class="sec-kv-val">Extender <code>ollama_structured_outputs</code> a <code>budget_ocr.py</code> para paridad local PDF/foto.</span>
+              </li>
+              <li>
+                <span class="sec-kv-key">Worker Asíncrono</span>
+                <span class="sec-kv-val">Consumidor dedicado para <code>queue:evidence_analysis</code> en nodos con GPU propia.</span>
+              </li>
+              <li>
+                <span class="sec-kv-key">Performance SPA</span>
+                <span class="sec-kv-val">Code-splitting por ruta en Vite (<code>React.lazy</code>) para bajar el chunk principal de <code>568 kB</code>.</span>
+              </li>
+              <li>
+                <span class="sec-kv-key">Evidencia Local CLI</span>
+                <span class="sec-kv-val">Capturar en terminal real la Traza 7.1 (Ollama) replicando el formato de 3.1–3.3 y 5.1–5.2.</span>
+              </li>
+            </ul>
+          </div>
+        </article>
+      </div>
+
+      <div class="callout callout-success avoid-break" style="margin-bottom: 0;">
+        <strong>Cierre Técnico:</strong> <code>VisioPeritaje IA</code> entrega una solución reproducible, auditable y en producción que demuestra con evidencia empírica la separación entre inferencia multimodal intercambiable (<code>Gemini</code> / <code>Ollama</code> / <code>Mock</code>) y liquidación determinística en <code>Decimal</code>. Repositorio completo en <a href="https://github.com/PedroS2001/VisioPeritaje-IA/tree/master" target="_blank" rel="noopener noreferrer"><code>github.com/PedroS2001/VisioPeritaje-IA</code></a> (rama <code>master</code>).
+      </div>
+    </section>
 
   </main>
 

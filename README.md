@@ -34,9 +34,9 @@ La base de datos productiva y el seed local (`backend/app/seeds/seed_data.py`) i
 | Siniestro | Vehículo / Patente | Escenario Demostrativo | Métricas Clave Verificadas |
 | :--- | :--- | :--- | :--- |
 | **`#2026-088412`** | Peugeot 208 (`AF-324-KP`) | Réplica 1:1 del Wireframe 2 (sobreprecio en chapa/pintura y óptica intacta) | Presupuesto `ARS 1.420.000,00` vs. Baremo CESVI `ARS 340.000,00` · Ahorro `ARS 1.080.000,00` (`76%`) · Franquicia `ARS 120.000,00` · Neto `ARS 220.000,00` |
-| **`#2026-088415`** | VW Cronos (`AG-112-TR`) | Regla de Destrucción Total `>= 80.00%` (`EXC-07`) | Ratio `89.85%` respecto a suma asegurada · Requiere confirmación explícita `CONFIRMAR_DESTRUCCION_TOTAL` |
-| **`#2026-088419`** | Toyota Hilux (`AF-901-MM`) | Detección de daño preexistente contra inspección previa de póliza | Exclusión determinística automática de pieza marcada en alta de póliza |
-| **`#2026-088422`** | Peugeot 208 (`AE-550-ZX`) | Alerta antifraude `pgvector` por foto reciclada/recortada (`EXC-03`) | Similitud coseno `0.9600 >= 0.88` + alerta EXIF · Liquidación bloqueada hasta resolución de `GERENTE_ANTIFRAUDE` |
+| **`#2026-088415`** | Fiat Cronos (`AG-112-TR`) | Regla de Destrucción Total `>= 80.00%` (`EXC-07`) | Ratio `89.85%` respecto a suma asegurada · Requiere confirmación explícita `CONFIRMAR_DESTRUCCION_TOTAL` |
+| **`#2026-088419`** | Renault Kangoo (`AF-901-MM`) | Detección de daño preexistente contra inspección previa de póliza | Exclusión determinística automática de pieza marcada en alta de póliza |
+| **`#2026-088422`** | Volkswagen Gol Trend (`AE-550-ZX`) | Alerta antifraude `pgvector` por foto reciclada/recortada (`EXC-03`) | Similitud coseno `0.9600 >= 0.88` + alerta EXIF · Liquidación bloqueada hasta resolución de `GERENTE_ANTIFRAUDE` |
 
 ---
 
@@ -64,7 +64,7 @@ flowchart TD
     end
 
     subgraph DATA["Persistencia Cloud / Local"]
-        PG["PostgreSQL + pgvector<br/>• 16 Tablas ACID + RLS forzada<br/>• Índice HNSW Coseno >= 0.88"]
+        PG["PostgreSQL + pgvector<br/>• 15 Tablas ACID (+ alembic_version) + RLS forzada<br/>• Índice HNSW Coseno >= 0.88"]
         RED["Redis 7 / Upstash<br/>• Rate Limit, Circuit Breaker y DLQ"]
         OBJ["StorageAdapter (Supabase S3 / MinIO)<br/>• evidence-raw/ + evidence-webp/"]
     end

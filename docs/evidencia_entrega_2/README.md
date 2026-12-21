@@ -103,7 +103,7 @@ Evidencias: [`phase7_owasp_audit.md`](phase7_owasp_audit.md), [`phase7_owasp_aud
 
 ## Sección 6 · Registro Crítico de Co-Work (`Punto 7`)
 
-- **Bitácora cronológica completa (`#1` → `#42`):** [`docs/bitacora_cowork_fase2.md`](../bitacora_cowork_fase2.md)
+- **Bitácora cronológica completa (`#1` → `#47`):** [`docs/bitacora_cowork_fase2.md`](../bitacora_cowork_fase2.md)
 - **Arquitectura de reglas, skills y subagentes:** [`docs/skills/README.md`](../skills/README.md) (`AGENTS.md` + 7 skills `.agents/skills/visio-*` + `red-team-auditor` y `edge-test-engineer`).
 
 ### Síntesis de Intervenciones Humanas y Correcciones Críticas Documentadas
