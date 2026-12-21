@@ -1269,12 +1269,45 @@ pre code {
 }
 
 .cowork-fixes-table tbody th {
-  width: 20%;
+  width: 21%;
 }
 
 .cowork-fixes-table tbody td:nth-child(2) {
-  width: 15%;
-  font-size: 7.4pt;
+  width: 39%;
+}
+
+.cowork-reflection-card {
+  border: 1.5px solid var(--primary);
+  border-left: 5px solid var(--primary);
+  border-radius: 6px;
+  background: linear-gradient(135deg, #f8fbff 0%, #ffffff 100%);
+  overflow: hidden;
+  margin-top: 6px;
+}
+
+.cowork-reflection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  background: #eff6ff;
+  border-bottom: 1px solid #bfdbfe;
+  font-size: 8.5pt;
+  font-weight: 700;
+  color: var(--primary-dark);
+}
+
+.cowork-reflection-body {
+  padding: 13px 16px;
+  font-size: 8.6pt;
+  line-height: 1.56;
+  color: var(--text-main);
+  text-align: justify;
+}
+
+.cowork-reflection-body p {
+  margin: 0;
 }
 
 .cowork-reflection {
@@ -2063,51 +2096,69 @@ pre code {
 
   #sec6-2-heading {
     margin-top: 0;
+    margin-bottom: 4px;
   }
 
   #sec6-3-heading {
-    margin-top: 7px;
-    margin-bottom: 4px;
+    margin-top: 12px;
+    margin-bottom: 5px;
   }
 
   #seccion-6 .data-table th,
   #seccion-6 .data-table td {
-    padding: 4.4px 8px;
-    line-height: 1.29;
-    font-size: 7.35pt;
+    padding: 5.5px 8.5px;
+    line-height: 1.35;
+    font-size: 7.45pt;
   }
 
   #seccion-6 .cowork-fixes-table th,
   #seccion-6 .cowork-fixes-table td {
-    padding: 3.8px 7px;
-    line-height: 1.25;
-    font-size: 7pt;
+    padding: 5px 8px;
+    line-height: 1.33;
+    font-size: 7.35pt;
   }
 
   #seccion-6 .sec-grid-2 {
     gap: 8px;
-    margin: 4px 0 7px 0;
+    margin: 6px 0 4px 0;
   }
 
   #seccion-6 .ux-info-card-bar {
-    padding: 4px 8px;
-    font-size: 7.1pt;
+    padding: 4.5px 8.5px;
+    font-size: 7.2pt;
   }
 
   #seccion-6 .ux-info-card-body {
-    padding: 5.5px 8px;
-    font-size: 7pt;
-    line-height: 1.28;
+    padding: 6px 8.5px;
+    font-size: 7.15pt;
+    line-height: 1.32;
   }
 
   #seccion-6 .sec-kv-list {
-    gap: 2.5px;
+    gap: 3px;
   }
 
   #seccion-6 .sec-kv-list li {
-    font-size: 6.75pt;
-    line-height: 1.24;
-    padding-bottom: 2px;
+    font-size: 6.95pt;
+    line-height: 1.28;
+    padding-bottom: 2.5px;
+  }
+
+  #seccion-6 .cowork-reflection-card {
+    margin-top: 4px;
+    border-width: 1.2px;
+    border-left-width: 4.5px;
+  }
+
+  #seccion-6 .cowork-reflection-bar {
+    padding: 6.5px 11px;
+    font-size: 7.9pt;
+  }
+
+  #seccion-6 .cowork-reflection-body {
+    padding: 10px 13px;
+    font-size: 7.9pt;
+    line-height: 1.48;
   }
 
   #seccion-6 .cowork-reflection {

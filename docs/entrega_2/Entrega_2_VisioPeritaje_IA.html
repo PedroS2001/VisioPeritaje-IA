@@ -1770,7 +1770,7 @@ classDiagram
       </h2>
 
       <p class="section-intro">
-        El desarrollo de <strong>VisioPeritaje IA</strong> se ejecutó bajo un protocolo verificable de ingeniería en Co-Work —con la IA como co-razonadora sujeta a invariantes globales (<code>AGENTS.md</code>), <code>7</code> <em>skills</em> de dominio y auditoría adversarial independiente— trazable en <strong>commits progresivos y atómicos</strong> distribuidos en distintas categorías (<em>Conventional Commits</em> desde el <code>08/12/2026</code>), <strong>46/46 sub-tareas</strong> cerradas en <code>docs/PLAN_FASE_2.md</code> y <strong>46 iteraciones cronológicas</strong> documentadas en <code>docs/bitacora_cowork_fase2.md</code>.
+        Todo el desarrollo de <strong>VisioPeritaje IA</strong> se realizó trabajando en Co-Work desde <strong>Antigravity IDE</strong> con <strong>Gemini</strong> como asistente principal, organizando el trabajo en <strong>chats separados por etapa</strong> (planificación, backend, pantallas, seguridad, despliegue y documentación) bajo reglas fijas (<code>AGENTS.md</code>). El historial completo de decisiones —qué pedí, qué propuso la IA y qué corregí— quedó trazado en commits progresivos en GitHub y en la bitácora <a href="https://github.com/PedroS2001/VisioPeritaje-IA/blob/master/docs/bitacora_cowork_fase2.md" target="_blank" rel="noopener noreferrer"><code>docs/bitacora_cowork_fase2.md</code></a>.
       </p>
 
       <h3 id="sec6-1-heading">6.1 Matriz Obligatoria de Herramientas IA en Co-Work</h3>
@@ -1785,171 +1785,153 @@ classDiagram
           </thead>
           <tbody>
             <tr>
-              <th scope="row"><code>Antigravity IDE</code><br>(<code>AGENTS.md</code> + 7 Skills <code>.agents/skills/</code>)</th>
-              <td>Planificación incremental (<code>0.1</code> &rarr; <code>8.3</code>), generación de modelos SQLAlchemy 2/Alembic/RLS, contratos Pydantic v2 &harr; TypeScript, pipeline forense OpenCV, motor CESVI <code>Decimal</code> y frontend React 19/Tailwind.</td>
-              <td>Aceleró drásticamente el <em>scaffolding</em> y la paridad de contratos entre backend y SPA; requirió intervención humana ante <code>SET LOCAL</code> incompatible con parámetros bind en <code>asyncpg</code> (Iter. #5), 3 identificadores &gt;63 bytes en Alembic (Iter. #6), <code>Laplacian().var()</code> superando el límite de <code>800 ms</code> en 4K (Iter. #10), <code>create_access_token</code> bloqueando tests de expiración (Iter. #7) y el auto-bloqueo búmeran de <code>pgvector</code> en el Caso 1 (Iter. #43).</td>
+              <th scope="row"><code>Antigravity IDE</code><br><small>Chats por etapa, <code>AGENTS.md</code> y 7 skills</small></th>
+              <td>Fue el entorno central donde llevé todo el proyecto de principio a fin. Abría un chat distinto para cada objetivo —base de datos, lógica, interfaz, seguridad, pruebas o informe— apoyado en reglas fijas y guías temáticas para no repetir el contexto en cada conversación.</td>
+              <td>Me dio mucho orden y coherencia entre backend, frontend y documentación, evitando perder decisiones previas. Como contra, cuando no acotaba bien el pedido tendía a avanzar con bloques demasiado grandes o a recargar las pantallas; tuve que pedirle partir las entregas en pasos chicos y validar cada cambio en vivo.</td>
             </tr>
             <tr>
-              <th scope="row"><code>Google Gemini</code><br>(<code>gemini-3-flash-preview</code> / <code>gemini-3.5-flash</code> en VLM y modelos Gemini en Co-Work)</th>
-              <td>Co-razonamiento sobre el expediente completo (<code>97 KB</code>), redacción técnica, sanitización de prompts <code>LLM01</code> y motor VLM productivo con Structured Outputs JSON cerrados.</td>
-              <td>Gran comprensión de contexto extenso y desempeño productivo medido (<code>2.726&ndash;2.970 ms</code>, <code>USD 0,0013&ndash;0,0015</code>/caso); en pruebas multifoto iniciales devolvía <em>bounding boxes</em> desasociados de su fotografía (corregido inyectando manifiesto + <code>enum</code> obligatorio de <code>foto_siniestro_id</code> en <code>responseSchema</code>, Iter. #22) y exigió fijar <code>thinkingBudget=0</code> y <code>maxOutputTokens=2048</code> para blindar cuotas FinOps (Iter. #16).</td>
+              <th scope="row"><code>Google Gemini</code><br><small>Modelo principal dentro de Antigravity</small></th>
+              <td>Lo usé como co-programador y compañero de análisis para leer el expediente completo, bajar ideas de negocio a diseño, escribir código, investigar logs, armar pruebas y redactar la documentación técnica del proyecto.</td>
+              <td>Destacó por entender documentos extensos y convertir rápido una especificación clara en código funcionando. Aun así, cometió errores que solo aparecían al probar la app de verdad —como mezclar recuadros entre fotos, armar pantallas poco claras o dejar permisos que no cerraban con el negocio— y necesitó mis pruebas e indicaciones concretas para quedar bien.</td>
             </tr>
             <tr>
-              <th scope="row">Subagentes Especializados<br>(<code>red-team-auditor</code>, <code>edge-test-engineer</code>, <code>browser</code>)</th>
-              <td>Auditorías adversariales independientes al cierre de Fases 3 y 4, construcción de suites <code>pytest</code> de casos borde (<code>79.995%</code>, <code>pgvector 0.88</code>, <code>LLM01</code>, <code>API4</code>) y verificación visual E2E (<code>1440&times;900</code> / <code>390&times;844</code>).</td>
-              <td>Detectaron vulnerabilidades silenciosas de alto impacto antes de producción (bypass en ajustes manuales, fuga cross-tenant en conteo <code>dlq:vlm_failed</code>, <code>Infinity</code>/<code>NaN</code> generando <code>500</code>, TOCTOU FinOps y <code>statement_timeout</code> sin <code>SAVEPOINT</code>, Iter. #16 y #19); requirieron criterio humano para filtrar hallazgos diferidos por plan y diagnosticar <em>bundles</em> desactualizados en Docker sin <em>bind mount</em> durante auditorías <code>browser</code> (Iter. #24).</td>
-            </tr>
-            <tr>
-              <th scope="row"><code>Ollama Local</code><br>(<code>qwen2.5vl:7b</code> cuantizado <code>Q4_K_M</code>)</th>
-              <td>Validación empírica del patrón Strategy <em>Local-Ready</em> (<code>LLM_BACKEND=local_ollama</code>) en inferencia multimodal sobre fotos reales y OCR de presupuestos a costo <code>USD 0</code>/token.</td>
-              <td>Probó la portabilidad sin tocar el motor determinístico; en modo <code>format="json"</code> libre devolvió <code>VLM_INVALID_RESPONSE</code> (3 errores Pydantic en <code>33.105 ms</code>), obligando a implementar <code>ollama_structured_outputs=True</code> con JSON Schema cerrado y <code>num_ctx=4096</code> para lograr 100% de conformidad en CPU (<code>80.665 ms</code> a <code>3.0 tok/s</code>, Iter. #41).</td>
-            </tr>
-            <tr>
-              <th scope="row"><code>Modern Web Guidance</code><br>(Catálogo de Estándares Web)</th>
-              <td>Patrones nativos de accesibilidad y <em>layout responsive</em> (<code>&lt;dialog&gt;</code> con <code>showModal()</code>, <code>@container</code>, <code>role="tablist"</code>, <code>&lt;details&gt;</code>, <em>drawer</em> lateral móvil y tablas adaptativas).</td>
-              <td>Eliminó librerías UI pesadas y antipatrones heredados en la SPA y en el informe HTML/PDF; exigió ajustar el punto de quiebre <code>@container</code> de <code>.responsive-table</code> (<code>640px &rarr; 480px</code>) para evitar apilamiento prematuro en FinOps y desactivar el apilado bajo <code>@media print</code> en A4 (Iter. #20).</td>
+              <th scope="row">Subagentes en Antigravity<br><small>Auditoría, casos borde y navegador E2E</small></th>
+              <td>Los lancé desde los mismos chats al cerrar etapas importantes para hacer una segunda revisión independiente: buscar fallas de seguridad, probar casos límite y recorrer la aplicación real en pantalla de escritorio y móvil.</td>
+              <td>Sirvieron para descubrir errores silenciosos antes de publicar —como problemas con peticiones simultáneas, datos mezclados entre aseguradoras en la cola de reintentos y casos borde de cálculo—. Requirió mi criterio filtrar observaciones que estaban fuera de alcance y detectar cuando el navegador estaba probando un contenedor Docker sin reconstruir.</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <div class="kpi-strip avoid-break" aria-label="Métricas Verificadas del Proceso Co-Work">
+      <div class="kpi-strip avoid-break" aria-label="Resumen del Proceso de Co-Work">
         <div class="kpi-card">
-          <div class="kpi-label">Commits Progresivos</div>
-          <div class="kpi-value">Atómicos</div>
-          <div class="kpi-sub"><code>feat &middot; docs &middot; fix &middot; chore &middot; test</code></div>
+          <div class="kpi-label">Entorno Co-Work</div>
+          <div class="kpi-value">Antigravity + Gemini</div>
+          <div class="kpi-sub">Chats enfocados por etapa</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">Bitácora Co-Work</div>
-          <div class="kpi-value">46 iteraciones</div>
+          <div class="kpi-label">Historial Git</div>
+          <div class="kpi-value">Commits Atómicos</div>
+          <div class="kpi-sub">Progresivos desde <code>08/12/2026</code></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Bitácora Viva</div>
+          <div class="kpi-value">Registro Cronológico</div>
           <div class="kpi-sub"><code>docs/bitacora_cowork_fase2.md</code></div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">Gobierno Co-Work</div>
-          <div class="kpi-value">1 + 7 + 2</div>
-          <div class="kpi-sub"><code>AGENTS.md</code> &middot; 7 Skills &middot; 2 Subagentes</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Suite Automatizada</div>
+          <div class="kpi-label">Verificación Real</div>
           <div class="kpi-value">182+ tests</div>
-          <div class="kpi-sub"><code>ruff 0 errores</code> &middot; <code>17/17 OWASP</code></div>
+          <div class="kpi-sub"><code>OWASP 17/17</code> &middot; Pruebas E2E</div>
         </div>
+      </div>
+
+      <div class="sec-grid-2 avoid-break">
+        <article class="ux-info-card">
+          <div class="ux-info-card-bar">
+            <span>Cómo organicé los chats y las reglas</span>
+            <span class="badge badge-primary">Flujo de Trabajo</span>
+          </div>
+          <div class="ux-info-card-body">
+            <ul class="sec-kv-list">
+              <li>
+                <span class="sec-kv-key">Chats separados</span>
+                <span class="sec-kv-val">Un chat por objetivo o módulo para no mezclar contexto ni arrastrar decisiones viejas.</span>
+              </li>
+              <li>
+                <span class="sec-kv-key">Reglas fijas</span>
+                <span class="sec-kv-val"><code>AGENTS.md</code> definió los límites innegociables del proyecto (sin montos desde IA, cálculo exacto, seguridad).</span>
+              </li>
+              <li>
+                <span class="sec-kv-key">7 skills guía</span>
+                <span class="sec-kv-val">Guías cortas bajo demanda (contratos, forense, VLM, OWASP, UX, entrega y bitácora) para mantener criterio parejo.</span>
+              </li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="ux-info-card">
+          <div class="ux-info-card-bar">
+            <span>Trazabilidad en Git y Bitácora</span>
+            <span class="badge badge-success">Evidencia Verificable</span>
+          </div>
+          <div class="ux-info-card-body">
+            <ul class="sec-kv-list">
+              <li>
+                <span class="sec-kv-key">Commits chicos</span>
+                <span class="sec-kv-val">Entregas graduales (<code>feat</code>, <code>fix</code>, <code>docs</code>, <code>test</code>, <code>chore</code>) desde el <code>08/12/2026</code>, evitando el commit único final.</span>
+              </li>
+              <li>
+                <span class="sec-kv-key">Bitácora honesta</span>
+                <span class="sec-kv-val">En <a href="https://github.com/PedroS2001/VisioPeritaje-IA/blob/master/docs/bitacora_cowork_fase2.md" target="_blank" rel="noopener noreferrer"><code>bitacora_cowork_fase2.md</code></a> quedó registrado qué pedí, qué propuso la IA y qué tuve que corregir.</span>
+              </li>
+              <li>
+                <span class="sec-kv-key">Cierre verificado</span>
+                <span class="sec-kv-val">Cada iteración importante se cerró con pruebas automatizadas o recorridos reales antes de pasar a la siguiente.</span>
+              </li>
+            </ul>
+          </div>
+        </article>
       </div>
 
       <div class="page-break"></div>
 
-      <h3 id="sec6-2-heading">6.2 Fallos Graves, Bugs Silenciosos e Intervenciones Humanas Críticas</h3>
+      <h3 id="sec6-2-heading">6.2 Registro de Iteraciones Clave de la Bitácora</h3>
+      <p class="section-intro">
+        Síntesis de los momentos más representativos extraídos de <a href="https://github.com/PedroS2001/VisioPeritaje-IA/blob/master/docs/bitacora_cowork_fase2.md" target="_blank" rel="noopener noreferrer"><code>docs/bitacora_cowork_fase2.md</code></a>, mostrando el ida y vuelta real: qué le pedí a la IA, qué resolvió y qué correcciones le hice para llegar a un resultado sólido.
+      </p>
+
       <div tabindex="0" role="region" aria-labelledby="sec6-2-heading" class="table-wrapper">
-        <table class="data-table cowork-fixes-table" style="--label-1: 'Fallo / Bug Silencioso'; --label-2: 'Iter. / Commit'; --label-3: 'Causa Raíz Detectada'; --label-4: 'Intervención Humana y Blindaje';">
+        <table class="data-table cowork-fixes-table" style="--label-1: 'Momento / Bitácora'; --label-2: 'Qué le pedí y qué hizo la IA'; --label-3: 'Qué detecté y qué tuve que corregir';">
           <thead>
             <tr>
-              <th scope="col">Fallo / Bug Silencioso</th>
-              <th scope="col">Iter. / Commit</th>
-              <th scope="col">Causa Raíz Detectada</th>
-              <th scope="col">Intervención Humana y Blindaje</th>
+              <th scope="col">Momento / Bitácora</th>
+              <th scope="col">Qué le pedí y qué hizo la IA</th>
+              <th scope="col">Qué detecté y qué tuve que corregir</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <th scope="row">Concurrencia TOCTOU y <code>SAVEPOINT</code> en <code>pgvector</code></th>
-              <td><code>Iter. #16, #19</code><br><code>5e84541</code> &middot; <code>295a60b</code></td>
-              <td>Peticiones simultáneas podían rebasar el tope FinOps <code>USD 0,025</code> o duplicar liquidaciones; <code>statement_timeout='500ms'</code> abortaba toda la sesión SQL.</td>
-              <td>Bloqueo pesimista <code>SELECT ... FOR UPDATE</code>, aislamiento HNSW en <code>db.begin_nested()</code>, contadores Redis enteros en microdólares (<code>INCRBY</code>) y prueba <code>asyncio.gather</code>.</td>
+              <th scope="row">Ritmo de trabajo y entregas chicas<br><small><code>Iter. #1, #5, #17, #20</code></small></th>
+              <td>Le pedí avanzar por fases desde la base de datos hasta la interfaz. La IA propuso armar bloques completos en un solo paso y apoyarse en archivos sueltos de instrucciones.</td>
+              <td>Preferí dividir cada etapa en entregas chicas (una pantalla o capacidad por commit) para revisar mejor cada cambio, y pasé las guías al formato nativo de Antigravity para que se aplicaran solas.</td>
             </tr>
             <tr>
-              <th scope="row">Bypass de exclusiones CESVI, <code>Infinity</code> y fuga DLQ</th>
-              <td><code>Iter. #19</code><br><code>295a60b</code></td>
-              <td><code>apply_manual_adjustments</code> admitía horas sobre piezas preexistentes/intactas; <code>"Infinity"</code> causaba <code>500</code> en <code>Decimal</code>; <code>LLEN dlq:vlm_failed</code> mezclaba tenants.</td>
-              <td>Rechazo <code>HTTP 409</code>, <code>allow_inf_nan=False</code> (<code>422</code>), hidratación determinística desde dictámenes/catálogos y conteo DLQ filtrado por <code>tenant_id</code>.</td>
+              <th scope="row">Pantallas sobrecargadas y siluetas de captura<br><small><code>Iter. #23&ndash;#25</code></small></th>
+              <td>Le pedí armar la app completa y el asistente móvil de fotos. La IA generó vistas cargadas de datos técnicos simultáneos y siluetas geométricas simples para encuadrar el auto.</td>
+              <td>Al probarla como usuario resultó confusa y recargada. Le pasé una referencia visual para rehacer las guías de captura, le pedí limpiar las pantallas operativas y dejar lo técnico separado en <em>FinOps</em> y <em>Sistema</em>, más un menú móvil cómodo.</td>
             </tr>
             <tr>
-              <th scope="row">Auto-bloqueo antifraude &ldquo;búmeran&rdquo; en <code>pgvector</code></th>
-              <td><code>Iter. #43</code><br><code>cd1d55c</code></td>
-              <td>Al reanalizar el Caso 1 (<code>#2026-088412</code>), la consulta HNSW lo cruzaba contra su clon derivado Caso 4 (coseno <code>0.96</code>, <code>twin_claim_id == CASE_1_ID</code>) y lo auto-bloqueaba.</td>
-              <td>Filtro en <code>embeddings.py</code> excluyendo siniestros candidatos cuyo <code>twin_claim_id == claim_id</code> y test de regresión anti-búmeran (<code>6/6 passed</code>).</td>
+              <th scope="row">Permisos por rol y circuito antifraude<br><small><code>Iter. #36&ndash;#38</code></small></th>
+              <td>Le pedí revisar que el funcionamiento reflejara una aseguradora real. En el primer diseño, el taller todavía podía lanzar análisis IA y ver alertas internas de fraude, y el gerente no podía cerrar un caso por rechazo.</td>
+              <td>Corregí la matriz de permisos junto con la IA: el taller quedó solo con seguimiento neutro hasta la liquidación oficial, el gerente sumó decisión explícita de aprobar o rechazar fraude y se agregó selector de talleres.</td>
             </tr>
             <tr>
-              <th scope="row">BBoxes multifoto cruzados y estado <code>isAnalyzing</code></th>
-              <td><code>Iter. #22</code><br><code>49daa36</code> &middot; <code>67ecfa8</code></td>
-              <td>En siniestros con varias fotos, el VLM superponía cajas en tomas ajenas y la recarga posterior cancelaba el reset de <code>isAnalyzing</code>.</td>
-              <td>Manifiesto multifoto + <code>enum</code> estricto de <code>foto_siniestro_id</code> en Gemini, filtrado por foto en <code>DamageCanvas.tsx</code> y desacople de <code>AbortController</code>s.</td>
+              <th scope="row">Pruebas con fotos reales y presupuestos PDF<br><small><code>Iter. #22, #43, #44</code></small></th>
+              <td>Le pedí cargar casos con fotos reales y sumar prellenado desde presupuestos en PDF/foto. La IA integró la lectura multimodal y la detección de duplicados.</td>
+              <td>Probando con varios archivos saltaron fallas concretas: recuadros de daño superpuestos en la foto equivocada, un caso principal bloqueado contra su propio clon y un prellenado que hubo que depurar y probar de punta a punta con archivos reales.</td>
             </tr>
             <tr>
-              <th scope="row">Fricción local &rarr; nube (<code>asyncpg</code>, S3, CPU y cold-start)</th>
-              <td><code>Iter. #5, #10, #42</code><br><code>ee6c9df</code> &middot; <code>6a5f1d8</code> &middot; <code>34a94a9</code></td>
-              <td><code>SET LOCAL</code> fallaba con binds en <code>asyncpg</code>; en Render/Supabase fallaban SSL/PgBouncer, auto-creación de buckets S3, timeout forense (<code>800 ms</code>) y <em>cold start</em> SPA.</td>
-              <td><code>set_config(..., true)</code>, <code>statement_cache_size=0</code> + SSL, <code>S3_AUTO_CREATE_BUCKETS=false</code>, <code>cv2.meanStdDev</code> SIMD + <code>FORENSICS_TIMEOUT_MS=2500</code> y reintentos <em>cold-start</em>.</td>
-            </tr>
-            <tr>
-              <th scope="row">Rediseño UX, confidencialidad RBAC y guías AR HUD</th>
-              <td><code>Iter. #23&ndash;#24, #36&ndash;#38</code><br><code>1053e61</code> &middot; <code>502ade1</code> &middot; <code>b7244d8</code> &middot; <code>8e6fc3c</code></td>
-              <td>La UI inicial saturaba al perito con jerga interna (<code>SHA-256</code>, <code>EXC-xx</code>), usaba SVG geométricos y permitía al <code>TALLER</code> invocar IA o ver alertas de fraude.</td>
-              <td>6 guías PNG AR HUD, separación operativa/técnica, vista neutra <code>TALLER</code>, decisión antifraude binaria (<code>fraud/clear</code> vs. <code>fraud/reject</code>) y combobox de talleres.</td>
+              <th scope="row">Seguridad, paso a producción e informe final<br><small><code>Iter. #16, #19, #42, #46&ndash;#47</code></small></th>
+              <td>Le pedí endurecer la app, desplegarla en la nube y preparar el informe de Entrega 2. La IA corrió auditorías, configuró el entorno y redactó borradores con trazas HTML.</td>
+              <td>Hubo que blindar peticiones simultáneas y datos entre aseguradoras en reintentos, ajustar el despliegue en Render/Supabase, reemplazar las trazas simuladas por capturas reales de mi terminal y simplificar secciones demasiado recargadas del informe.</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <h3 id="sec6-3-heading">6.3 Gobierno de Co-Work, Disciplina Git y Reflexión Obligatoria</h3>
-      <div class="sec-grid-2 avoid-break">
-        <article class="ux-info-card">
-          <div class="ux-info-card-bar">
-            <span>Arquitectura Co-Work &middot; <code>docs/skills/README.md</code></span>
-            <span class="badge badge-primary">Progressive Disclosure</span>
-          </div>
-          <div class="ux-info-card-body">
-            <ul class="sec-kv-list">
-              <li>
-                <span class="sec-kv-key"><code>AGENTS.md</code></span>
-                <span class="sec-kv-val">Invariantes siempre activos (0 montos VLM, <code>Decimal</code>, USD 0, OWASP, Git).</span>
-              </li>
-              <li>
-                <span class="sec-kv-key"><code>7 Skills Dominio</code></span>
-                <span class="sec-kv-val">Evolución desde 3 guías de cátedra a <code>.agents/skills/visio-*</code> (contratos, forense, VLM, OWASP, UX, delivery, bitácora).</span>
-              </li>
-              <li>
-                <span class="sec-kv-key"><code>2 Subagentes</code></span>
-                <span class="sec-kv-val"><code>red-team-auditor</code> (solo lectura) y <code>edge-test-engineer</code> (casos borde) + <code>browser</code> E2E.</span>
-              </li>
-              <li>
-                <span class="sec-kv-key"><code>Evidencia Viva</code></span>
-                <span class="sec-kv-val"><code>46</code> iteraciones en <code>docs/bitacora_cowork_fase2.md</code> bajo esquema del Punto 7.</span>
-              </li>
-            </ul>
-          </div>
-        </article>
-
-        <article class="ux-info-card">
-          <div class="ux-info-card-bar">
-            <span>Historial Progresivo Git &middot; Anti-Commit Único</span>
-            <span class="badge badge-success">Conventional Commits</span>
-          </div>
-          <div class="ux-info-card-body">
-            <ul class="sec-kv-list">
-              <li>
-                <span class="sec-kv-key">Ventana Real</span>
-                <span class="sec-kv-val">Desde <code>08/12/2026</code> en adelante (<code>9</code> fases, <code>46/46</code> sub-tareas + refinamientos continuos).</span>
-              </li>
-              <li>
-                <span class="sec-kv-key">Categorías</span>
-                <span class="sec-kv-val">Commits atómicos distribuidos en <code>feat</code>, <code>docs</code>, <code>fix</code>, <code>chore</code>, <code>test</code>, <code>refactor</code> y <code>style</code>.</span>
-              </li>
-              <li>
-                <span class="sec-kv-key">Granularidad</span>
-                <span class="sec-kv-val">1 pantalla o capacidad verificada por commit (desdoblamiento Fases 1, 4, 5 y 6).</span>
-              </li>
-              <li>
-                <span class="sec-kv-key">Higiene Repo</span>
-                <span class="sec-kv-val"><code>0</code> secretos en árbol rastreado; <code>.env</code> y binarios pesados en <code>.gitignore</code>.</span>
-              </li>
-            </ul>
-          </div>
-        </article>
-      </div>
-
-      <div class="callout callout-info cowork-reflection avoid-break" style="margin-bottom: 0;">
-        <strong>Reflexión Obligatoria de Co-Work:</strong> Sin asistencia de IA, construir de punta a punta una plataforma con <code>15</code> entidades ACID bajo Row-Level Security, pipeline forense OpenCV, detección vectorial <code>pgvector</code>, orquestador multimodal intercambiable, motor CESVI en <code>Decimal</code>, <code>182+</code> pruebas automatizadas y una SPA completa en React/Tailwind habría demandado <strong>mucho más que el triple del tiempo</strong> (semanas o meses de trabajo individual en lugar de nueve días); su velocidad para materializar contratos, endpoints y componentes a partir de especificaciones claras fue el mayor acelerador del proyecto. Sin embargo, para no romper producción resultó clave <strong>mi intervención directa</strong>: probando los flujos reales con fotos y roles, revisando logs y base de datos para acotar el origen de cada falla, rediseñando permisos y pantallas cuando el comportamiento no cerraba con el negocio, y exigiendo pruebas de regresión y auditorías antes de dar cada cambio por válido. Así se interceptaron bugs silenciosos que la IA no advertía sola: el <strong>auto-bloqueo antifraude &ldquo;búmeran&rdquo;</strong> en <code>pgvector</code> al reanalizar el Caso 1 contra su clon derivado (Caso 4), el flujo incompleto de auditoría antifraude y la filtración de alertas al rol <code>TALLER</code>, <em>bounding boxes</em> multifoto desalineados con <code>isAnalyzing</code> trabado, condiciones de carrera TOCTOU y sesiones abortadas por falta de <code>SELECT ... FOR UPDATE</code> y <code>SAVEPOINT</code>, la fuga cross-tenant en <code>dlq:vlm_failed</code>, y las incompatibilidades de <code>asyncpg</code>/PgBouncer/SSL y <em>timeouts</em> de CPU al desplegar en Render y Supabase.
-      </div>
+      <h3 id="sec6-3-heading">6.3 Reflexión Obligatoria de Co-Work</h3>
+      <article class="cowork-reflection-card avoid-break" aria-labelledby="sec6-3-heading">
+        <div class="cowork-reflection-bar">
+          <span>Reflexión en Primera Persona &middot; Evaluación del Proceso Co-Work</span>
+          <span class="badge badge-primary">Requerimiento Principal</span>
+        </div>
+        <div class="cowork-reflection-body">
+          <p>
+            <strong>¿Qué parte del desarrollo hubiera demorado más del triple sin IA?</strong> Construir solo y desde cero toda la plataforma —la base multi-aseguradora, los filtros de calidad de imagen, la integración con visión artificial, el motor determinístico de liquidación, las pruebas automatizadas y la interfaz completa en React— me habría llevado semanas o meses en lugar de unos pocos días. Trabajar desde Antigravity con Gemini en chats enfocados por etapa me permitió bajar ideas rápido a código funcional y llegar a un sistema desplegado en producción. <strong>¿En qué fallos graves tuve que intervenir para no romper producción?</strong> La IA aceleró mucho la escritura, pero no alcanzó con aceptar lo primero que entregaba: tuve que probar la aplicación como usuario real, revisar logs y cuestionar decisiones de negocio para frenar errores serios que pasaban desapercibidos. Entre los más importantes estuve encima del auto-bloqueo antifraude del caso principal contra su propio clon, los permisos mal planteados que dejaban al taller lanzar análisis IA o ver alertas internas, los recuadros de daño cruzados entre distintas fotos, fallas de concurrencia en los topes de gasto, la mezcla de datos entre aseguradoras en la cola de reintentos y varios problemas de compatibilidad al pasar a Render y Supabase. La conclusión que me deja esta experiencia es clara: la IA multiplica muchísimo la velocidad, pero la calidad y la responsabilidad del producto siguen dependiendo de saber qué pedir, verificarlo de verdad y corregirlo cada vez que no cierra.
+          </p>
+        </div>
+      </article>
     </section>
     <!-- ======================================================================
          SECCIÓN 7 · PARTE 2: IA LOCAL EN TU PROYECTO (LLMs / SLMs)
