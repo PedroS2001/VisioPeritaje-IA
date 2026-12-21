@@ -97,7 +97,7 @@ class Settings(BaseSettings):
     ollama_structured_outputs: bool = False
     ollama_num_ctx: int | None = None
     vlm_connect_timeout_ms: int = 2000
-    vlm_read_timeout_ms: int = 6000
+    vlm_read_timeout_ms: int = 25000
     vlm_max_cost_per_claim_usd: Decimal = Decimal("0.025")
     vlm_daily_budget_usd: Decimal = Decimal("5.00")
     vlm_circuit_breaker_failures: int = 5

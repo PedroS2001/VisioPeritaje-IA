@@ -209,7 +209,7 @@ async def test_gemini_tier1_and_tier2_structured_output_and_cost() -> None:
     sent_payload = json.loads(req_t1.content.decode("utf-8"))
     assert sent_payload["generationConfig"]["temperature"] == 0.0
     assert sent_payload["generationConfig"]["maxOutputTokens"] == 2048
-    assert sent_payload["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 0}
+    assert "thinkingConfig" not in sent_payload["generationConfig"]
     assert sent_payload["generationConfig"]["responseMimeType"] == "application/json"
     schema = sent_payload["generationConfig"]["responseSchema"]
     assert not _has_forbidden_schema_keys(schema)
@@ -227,11 +227,55 @@ async def test_gemini_tier1_and_tier2_structured_output_and_cost() -> None:
     res_t2 = await provider.analyze_damage(_sample_request(tier="TIER_2"))
     assert res_t2.vlm_model_tier == VlmModelTier.TIER_2_PRO_V25
     assert res_t2.vlm_model_name == "gemini-3.5-flash-lite"
-    # Pro: (2000 * 1.25 + 500 * 10.00) / 1_000_000 = (2500 + 5000) / 1_000_000 = 0.007500
-    assert res_t2.estimated_cost_usd == Decimal("0.007500")
+    # Flash-Lite: (2000 * 0.10 + 500 * 0.40) / 1_000_000 = (200 + 200) / 1_000_000 = 0.000400
+    assert res_t2.estimated_cost_usd == Decimal("0.000400")
     assert captured_requests[1].url.path.endswith(
         "/v1beta/models/gemini-3.5-flash-lite:generateContent"
     )
+    sent_payload_t2 = json.loads(captured_requests[1].content.decode("utf-8"))
+    assert "thinkingConfig" not in sent_payload_t2["generationConfig"]
+
+
+async def test_gemini_25_includes_thinking_config_and_pro_pricing() -> None:
+    """Incluye thinkingConfig solo en Gemini 2.5 y tarifa Pro cuando el modelo es pro."""
+    captured_requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_requests.append(request)
+        body = {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [{"text": json.dumps(_valid_perception_dict())}],
+                    }
+                }
+            ],
+            "usageMetadata": {
+                "promptTokenCount": 2000,
+                "candidatesTokenCount": 500,
+                "totalTokenCount": 2500,
+            },
+        }
+        return httpx.Response(200, json=body)
+
+    settings = Settings(
+        llm_backend="gemini",
+        gemini_api_key="test-gemini-key",
+        gemini_model_tier1="gemini-2.5-flash",
+        gemini_model_tier2="gemini-2.5-pro",
+    )
+    provider = GeminiVLMProvider(settings=settings, transport=httpx.MockTransport(handler))
+
+    res_flash = await provider.analyze_damage(_sample_request(tier="TIER_1"))
+    assert res_flash.estimated_cost_usd == Decimal("0.001850")
+    payload_flash = json.loads(captured_requests[0].content.decode("utf-8"))
+    assert payload_flash["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 0}
+
+    res_pro = await provider.analyze_damage(_sample_request(tier="TIER_2"))
+    # Pro: (2000 * 1.25 + 500 * 10.00) / 1_000_000 = (2500 + 5000) / 1_000_000 = 0.007500
+    assert res_pro.estimated_cost_usd == Decimal("0.007500")
+    payload_pro = json.loads(captured_requests[1].content.decode("utf-8"))
+    assert payload_pro["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 0}
 
 
 async def test_gemini_counts_thoughts_tokens_in_completion_and_cost() -> None:

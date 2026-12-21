@@ -33,6 +33,21 @@ _GEMINI_PRICING_PER_1M: dict[VlmModelTier, tuple[Decimal, Decimal]] = {
     VlmModelTier.TIER_2_PRO_V25: (Decimal("1.25"), Decimal("10.00")),
 }
 
+
+def _resolve_pricing_per_1m(
+    model_name: str,
+    model_tier: VlmModelTier,
+) -> tuple[Decimal, Decimal]:
+    """Determina tarifas por 1M tokens según el nombre real del modelo Gemini."""
+    lowered = model_name.lower()
+    if "lite" in lowered:
+        return (Decimal("0.10"), Decimal("0.40"))
+    if "pro" in lowered:
+        return (Decimal("1.25"), Decimal("10.00"))
+    if "flash" in lowered:
+        return (Decimal("0.30"), Decimal("2.50"))
+    return _GEMINI_PRICING_PER_1M[model_tier]
+
 _GEMINI_RESPONSE_SCHEMA: dict[str, Any] = {
     "type": "OBJECT",
     "properties": {
@@ -125,14 +140,30 @@ class GeminiVLMProvider(VLMProviderInterface):
         completion_tokens: int,
         tier: Literal["TIER_1", "TIER_2"] | VlmModelTier = "TIER_1",
     ) -> Decimal:
-        """Calcula el costo FinOps en USD según tarifas Gemini Flash/Pro."""
-        _, model_tier = self._resolve_model(tier)
-        input_rate, output_rate = _GEMINI_PRICING_PER_1M[model_tier]
+        """Calcula el costo FinOps en USD según el modelo Gemini efectivo."""
+        model_name, model_tier = self._resolve_model(tier)
+        input_rate, output_rate = _resolve_pricing_per_1m(model_name, model_tier)
         raw_cost = (
             Decimal(max(0, prompt_tokens)) * input_rate
             + Decimal(max(0, completion_tokens)) * output_rate
         ) / _ONE_MILLION
         return quantize_usd(raw_cost)
+
+    def _build_generation_config(
+        self,
+        request: VLMAnalysisRequest,
+        model_name: str,
+    ) -> dict[str, Any]:
+        """Construye generationConfig compatible con Gemini 2.5 y 3.5+."""
+        config: dict[str, Any] = {
+            "temperature": 0.0,
+            "maxOutputTokens": 2048,
+            "responseMimeType": "application/json",
+            "responseSchema": self._build_response_schema(request),
+        }
+        if "2.5" in model_name.lower():
+            config["thinkingConfig"] = {"thinkingBudget": 0}
+        return config
 
     def _build_response_schema(self, request: VLMAnalysisRequest) -> dict[str, Any]:
         schema = copy.deepcopy(_GEMINI_RESPONSE_SCHEMA)
@@ -151,7 +182,12 @@ class GeminiVLMProvider(VLMProviderInterface):
                 items_schema["required"].append("foto_siniestro_id")
         return schema
 
-    def _build_payload(self, request: VLMAnalysisRequest) -> dict[str, Any]:
+    def _build_payload(
+        self,
+        request: VLMAnalysisRequest,
+        *,
+        model_name: str,
+    ) -> dict[str, Any]:
         parts: list[dict[str, Any]] = [{"text": request.prompt_bundle.user_prompt}]
         total_images = len(request.images)
         for idx, image in enumerate(request.images, start=1):
@@ -183,13 +219,7 @@ class GeminiVLMProvider(VLMProviderInterface):
                     "parts": parts,
                 }
             ],
-            "generationConfig": {
-                "temperature": 0.0,
-                "maxOutputTokens": 2048,
-                "thinkingConfig": {"thinkingBudget": 0},
-                "responseMimeType": "application/json",
-                "responseSchema": self._build_response_schema(request),
-            },
+            "generationConfig": self._build_generation_config(request, model_name),
         }
 
     def _extract_candidate_text(self, data: dict[str, Any]) -> str:
@@ -256,7 +286,7 @@ class GeminiVLMProvider(VLMProviderInterface):
             "x-goog-api-key": self._api_key,
             "Content-Type": "application/json",
         }
-        payload = self._build_payload(request)
+        payload = self._build_payload(request, model_name=model_name)
 
         started = time.perf_counter()
         response = await post_vlm_json(
