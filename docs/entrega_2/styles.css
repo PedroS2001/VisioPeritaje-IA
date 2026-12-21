@@ -862,6 +862,17 @@ pre code {
 .callout-warning { border-color: #f59e0b; background: #fffbeb; color: #78350f; }
 .callout-danger { border-color: #dc2626; background: #fef2f2; color: #7f1d1d; }
 
+.sandbox-owasp-note {
+  margin: 6px 0 0 0;
+  padding: 5px 10px;
+  border-left: 3px solid var(--primary-light);
+  background: #f8fafc;
+  border-radius: 0 5px 5px 0;
+  font-size: 7.6pt;
+  line-height: 1.35;
+  color: var(--text-body);
+}
+
 .diagram-card {
   background: #ffffff;
   border: 1px solid var(--border-color);
@@ -1085,6 +1096,322 @@ pre code {
 }
 
 /* ==========================================================================
+   Section 4: UX/UI & Nielsen Heuristics
+   ========================================================================== */
+.nielsen-table tbody th {
+  width: 22%;
+}
+
+.nielsen-table tbody td:nth-child(2) {
+  width: 10%;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.ux-split-grid {
+  display: grid;
+  grid-template-columns: 0.33fr 1fr;
+  gap: 12px;
+  align-items: start;
+  margin: 8px 0 12px 0;
+}
+
+.ux-info-card {
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #ffffff;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+.ux-info-card-bar {
+  background: #f1f5f9;
+  border-bottom: 1px solid var(--border-color);
+  padding: 6px 10px;
+  font-size: 8pt;
+  font-weight: 800;
+  color: var(--primary-dark);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.ux-info-card-body {
+  padding: 8px 10px;
+  font-size: 7.9pt;
+  line-height: 1.4;
+  color: var(--text-body);
+}
+
+.ux-check-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ux-error-map {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.ux-error-item {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-left: 3px solid var(--primary-light);
+  border-radius: 5px;
+  padding: 5px 7px;
+  font-size: 7.3pt;
+  line-height: 1.32;
+}
+
+.ux-error-item--warn {
+  border-left-color: var(--accent);
+}
+
+.ux-error-item--danger {
+  border-left-color: var(--danger);
+}
+
+.ux-error-item--info {
+  border-left-color: var(--secondary);
+}
+
+.ux-usertest-table tbody th {
+  width: 21%;
+}
+
+.ux-usertest-table tbody td:nth-child(2) {
+  width: 15%;
+}
+
+/* ==========================================================================
+   Section 5: OWASP Cybersecurity Log
+   ========================================================================== */
+.owasp-table tbody th {
+  width: 21%;
+}
+
+.owasp-table tbody td:nth-child(2) {
+  width: 15%;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.sec-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin: 8px 0 12px 0;
+  align-items: stretch;
+}
+
+.sec-kv-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4.5px;
+}
+
+.sec-kv-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  border-bottom: 1px dotted var(--border-light);
+  padding-bottom: 3.5px;
+  font-size: 7.4pt;
+  line-height: 1.32;
+}
+
+.sec-kv-list li:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.sec-kv-key {
+  font-weight: 700;
+  color: var(--primary-dark);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sec-kv-val {
+  text-align: right;
+  color: var(--text-body);
+  min-inline-size: 0;
+}
+
+/* ==========================================================================
+   Section 6: Co-Work Critical Log
+   ========================================================================== */
+.cowork-table tbody th {
+  width: 22%;
+}
+
+.cowork-table tbody td:nth-child(2) {
+  width: 29%;
+}
+
+.cowork-fixes-table tbody th {
+  width: 20%;
+}
+
+.cowork-fixes-table tbody td:nth-child(2) {
+  width: 15%;
+  font-size: 7.4pt;
+}
+
+.cowork-reflection {
+  text-align: justify;
+}
+
+/* ==========================================================================
+   Section 7: Local AI (LLMs / SLMs)
+   ========================================================================== */
+.bench-table {
+  font-size: 7.5pt;
+}
+
+.bench-table thead th:nth-child(1),
+.bench-table tbody th {
+  width: 18%;
+}
+
+.bench-table thead th:nth-child(2),
+.bench-table tbody td:nth-child(2) {
+  width: 12%;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.bench-table thead th:nth-child(3),
+.bench-table tbody td:nth-child(3) {
+  width: 13%;
+  text-align: center;
+}
+
+.bench-table thead th:nth-child(4),
+.bench-table tbody td:nth-child(4) {
+  width: 16%;
+}
+
+.bench-table thead th:nth-child(5),
+.bench-table tbody td:nth-child(5) {
+  width: 29%;
+}
+
+.bench-table thead th:nth-child(6),
+.bench-table tbody td:nth-child(6) {
+  width: 12%;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.local-qa-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0 10px 0;
+}
+
+.local-qa-card {
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #ffffff;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+.local-qa-bar {
+  background: #f1f5f9;
+  border-bottom: 1px solid var(--border-color);
+  padding: 6px 10px;
+  font-size: 8.1pt;
+  font-weight: 800;
+  color: var(--primary-dark);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.local-qa-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-inline-size: 0;
+}
+
+.local-qa-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 6.8pt;
+  font-weight: 700;
+  background: #1e3a8a;
+  color: #ffffff;
+  padding: 1.5px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.local-qa-body {
+  padding: 7px 10px;
+  font-size: 8pt;
+  line-height: 1.42;
+  color: var(--text-body);
+  text-align: justify;
+}
+
+.local-qa-body p {
+  margin: 0 0 4.5px 0;
+}
+
+.local-qa-body p:last-child {
+  margin-bottom: 0;
+}
+
+.hybrid-table {
+  font-size: 7.5pt;
+}
+
+.hybrid-table thead th:nth-child(1),
+.hybrid-table tbody th {
+  width: 22%;
+}
+
+.hybrid-table thead th:nth-child(2),
+.hybrid-table tbody td:nth-child(2) {
+  width: 20%;
+}
+
+.hybrid-table thead th:nth-child(3),
+.hybrid-table tbody td:nth-child(3) {
+  width: 11%;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.hybrid-table thead th:nth-child(4),
+.hybrid-table tbody td:nth-child(4) {
+  width: 19%;
+}
+
+.hybrid-table thead th:nth-child(5),
+.hybrid-table tbody td:nth-child(5) {
+  width: 28%;
+}
+
+/* ==========================================================================
    Modern Web Guidance: Responsive Container Stacked Tables (Screen Only)
    ========================================================================== */
 @media screen {
@@ -1176,6 +1503,26 @@ pre code {
       color: var(--primary);
       margin-bottom: 2px;
     }
+
+    .data-table tbody td:nth-child(5)::before {
+      content: var(--label-5) ": ";
+      display: block;
+      font-size: 6.8pt;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: var(--primary);
+      margin-bottom: 2px;
+    }
+
+    .data-table tbody td:nth-child(6)::before {
+      content: var(--label-6) ": ";
+      display: block;
+      font-size: 6.8pt;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: var(--primary);
+      margin-bottom: 2px;
+    }
   }
 }
 
@@ -1184,7 +1531,10 @@ pre code {
   .arch-pillars-grid,
   .evidence-grid-2,
   .evidence-grid-mobile-split,
-  .terminal-grid-2 {
+  .terminal-grid-2,
+  .ux-split-grid,
+  .ux-error-map,
+  .sec-grid-2 {
     grid-template-columns: 1fr;
   }
 
@@ -1417,6 +1767,58 @@ pre code {
     max-width: 100% !important;
   }
 
+  .diagram-card--tall .mermaid svg {
+    max-height: 205mm !important;
+    width: auto !important;
+    max-width: 100% !important;
+  }
+
+  .diagram-card--compact {
+    padding: 5px 8px;
+    margin: 4px 0 6px 0;
+  }
+
+  .diagram-card--compact .mermaid svg {
+    max-height: 112mm !important;
+    width: auto !important;
+    max-width: 100% !important;
+  }
+
+  .diagram-card--compact .diagram-caption {
+    font-size: 6.8pt;
+    margin-top: 3px;
+    padding-top: 3px;
+  }
+
+  .diagram-card--classes-b {
+    padding: 5px 8px;
+    margin: 4px 0 4px 0;
+  }
+
+  .diagram-card--classes-b > .mermaid svg {
+    max-height: 92mm !important;
+    width: auto !important;
+    max-width: 100% !important;
+  }
+
+  .diagram-card--classes-b .exceptions-grid {
+    margin-top: 5px !important;
+    padding-top: 5px !important;
+    gap: 6px !important;
+  }
+
+  .diagram-card--classes-b .exceptions-grid .mermaid svg {
+    max-height: 54mm !important;
+    width: auto !important;
+    max-width: 100% !important;
+  }
+
+  .diagram-card--classes-b .diagram-caption {
+    font-size: 6.8pt;
+    margin-top: 3px;
+    padding-top: 3px;
+  }
+
   .diagram-caption {
     font-size: 7pt;
     margin-top: 5px;
@@ -1428,6 +1830,21 @@ pre code {
     margin-bottom: 6px;
     font-size: 7.7pt;
     line-height: 1.34;
+  }
+
+  .sandbox-owasp-note {
+    margin: 4px 0 0 0;
+    padding: 3.5px 8px;
+    font-size: 6.7pt;
+    line-height: 1.25;
+  }
+
+  .demo-access-section .table-wrapper {
+    margin-bottom: 4px;
+  }
+
+  #seccion-5 .kpi-strip {
+    margin-bottom: 5px;
   }
 
   #sec1-4-heading {
@@ -1506,6 +1923,292 @@ pre code {
     padding: 6px 9px;
     font-size: 6.7pt;
     line-height: 1.28;
+  }
+
+  #sec4-2-heading {
+    margin-top: 0;
+  }
+
+  #sec4-3-heading {
+    margin-top: 8px;
+    margin-bottom: 5px;
+  }
+
+  #seccion-4 .data-table th,
+  #seccion-4 .data-table td {
+    padding: 4.5px 8px;
+    line-height: 1.3;
+    font-size: 7.4pt;
+  }
+
+  #seccion-4 .ux-split-grid {
+    grid-template-columns: 0.30fr 1fr;
+    gap: 10px;
+    margin: 5px 0 8px 0;
+  }
+
+  #seccion-4 .evidence-card-bar {
+    padding: 4.5px 8px;
+    font-size: 6.8pt;
+  }
+
+  #seccion-4 .evidence-caption {
+    padding: 5px 8px;
+    font-size: 6.9pt;
+    line-height: 1.3;
+  }
+
+  #seccion-4 .ux-info-card-bar {
+    padding: 4.5px 8px;
+    font-size: 7.3pt;
+  }
+
+  #seccion-4 .ux-info-card-body {
+    padding: 6px 8px;
+    font-size: 7.2pt;
+    line-height: 1.32;
+  }
+
+  #seccion-4 .ux-check-list {
+    gap: 3.5px;
+  }
+
+  #seccion-4 .ux-error-map {
+    gap: 4.5px;
+    margin-top: 4px;
+  }
+
+  #seccion-4 .ux-error-item {
+    padding: 4px 6px;
+    font-size: 6.8pt;
+    line-height: 1.26;
+  }
+
+  #seccion-4 .ux-usertest-table th,
+  #seccion-4 .ux-usertest-table td {
+    padding: 4px 7px;
+    font-size: 7.1pt;
+    line-height: 1.27;
+  }
+
+  #sec5-2-heading {
+    margin-top: 0;
+  }
+
+  #sec5-3-heading {
+    margin-top: 8px;
+    margin-bottom: 5px;
+  }
+
+  #seccion-5 .data-table th,
+  #seccion-5 .data-table td {
+    padding: 4.5px 8px;
+    line-height: 1.3;
+    font-size: 7.4pt;
+  }
+
+  #seccion-5 .sec-grid-2 {
+    gap: 8px;
+    margin: 5px 0 8px 0;
+  }
+
+  #seccion-5 .ux-info-card-bar {
+    padding: 4.5px 8px;
+    font-size: 7.2pt;
+  }
+
+  #seccion-5 .ux-info-card-body {
+    padding: 6px 8px;
+    font-size: 7.1pt;
+    line-height: 1.3;
+  }
+
+  #seccion-5 .sec-kv-list {
+    gap: 3px;
+  }
+
+  #seccion-5 .sec-kv-list li {
+    font-size: 6.85pt;
+    line-height: 1.25;
+    padding-bottom: 2.5px;
+  }
+
+  #seccion-5 .terminal-card {
+    margin: 5px 0 7px 0;
+  }
+
+  #seccion-5 .terminal-bar {
+    padding: 4px 8px;
+    font-size: 6.6pt;
+  }
+
+  #seccion-5 .terminal-body {
+    padding: 5px 8px;
+    font-size: 6.35pt;
+    line-height: 1.24;
+  }
+
+  #sec6-2-heading {
+    margin-top: 0;
+  }
+
+  #sec6-3-heading {
+    margin-top: 7px;
+    margin-bottom: 4px;
+  }
+
+  #seccion-6 .data-table th,
+  #seccion-6 .data-table td {
+    padding: 4.4px 8px;
+    line-height: 1.29;
+    font-size: 7.35pt;
+  }
+
+  #seccion-6 .cowork-fixes-table th,
+  #seccion-6 .cowork-fixes-table td {
+    padding: 3.8px 7px;
+    line-height: 1.25;
+    font-size: 7pt;
+  }
+
+  #seccion-6 .sec-grid-2 {
+    gap: 8px;
+    margin: 4px 0 7px 0;
+  }
+
+  #seccion-6 .ux-info-card-bar {
+    padding: 4px 8px;
+    font-size: 7.1pt;
+  }
+
+  #seccion-6 .ux-info-card-body {
+    padding: 5.5px 8px;
+    font-size: 7pt;
+    line-height: 1.28;
+  }
+
+  #seccion-6 .sec-kv-list {
+    gap: 2.5px;
+  }
+
+  #seccion-6 .sec-kv-list li {
+    font-size: 6.75pt;
+    line-height: 1.24;
+    padding-bottom: 2px;
+  }
+
+  #seccion-6 .cowork-reflection {
+    padding: 6.5px 9px;
+    font-size: 7.3pt;
+    line-height: 1.32;
+  }
+
+  #sec7-2-heading,
+  #sec7-3-heading {
+    margin-top: 0;
+    margin-bottom: 4px;
+  }
+
+  #sec7-4-heading {
+    margin-top: 5px;
+    margin-bottom: 3px;
+  }
+
+  #seccion-7 .section-intro {
+    font-size: 7.5pt;
+    line-height: 1.28;
+    margin-bottom: 4px;
+  }
+
+  #seccion-7 .bench-table th,
+  #seccion-7 .bench-table td {
+    padding: 3.8px 6.5px;
+    line-height: 1.24;
+    font-size: 6.85pt;
+  }
+
+  #seccion-7 .sec-grid-2 {
+    gap: 8px;
+    margin: 5px 0 6px 0;
+  }
+
+  #seccion-7 .ux-info-card-bar {
+    padding: 4px 8px;
+    font-size: 7.1pt;
+  }
+
+  #seccion-7 .ux-info-card-body {
+    padding: 5.5px 8px;
+    font-size: 6.95pt;
+    line-height: 1.27;
+  }
+
+  #seccion-7 .sec-kv-list {
+    gap: 2.5px;
+  }
+
+  #seccion-7 .sec-kv-list li {
+    font-size: 6.75pt;
+    line-height: 1.23;
+    padding-bottom: 2px;
+  }
+
+  #seccion-7 .local-qa-stack {
+    gap: 6px;
+    margin: 4px 0 6px 0;
+  }
+
+  #seccion-7 .local-qa-bar {
+    padding: 4.5px 8px;
+    font-size: 7.45pt;
+  }
+
+  #seccion-7 .local-qa-num {
+    font-size: 6.3pt;
+    padding: 1px 5px;
+  }
+
+  #seccion-7 .local-qa-body {
+    padding: 5.5px 8.5px;
+    font-size: 7.2pt;
+    line-height: 1.32;
+  }
+
+  #seccion-7 .local-qa-body p {
+    margin-bottom: 3.5px;
+  }
+
+  #seccion-7 .terminal-card {
+    margin: 3px 0 5px 0;
+  }
+
+  #seccion-7 .terminal-bar {
+    padding: 3.5px 8px;
+    font-size: 6.45pt;
+  }
+
+  #seccion-7 .terminal-body {
+    padding: 4.5px 8px;
+    font-size: 6.15pt;
+    line-height: 1.2;
+  }
+
+  #seccion-7 .table-wrapper {
+    margin: 3px 0 5px 0;
+  }
+
+  #seccion-7 .hybrid-table th,
+  #seccion-7 .hybrid-table td {
+    padding: 3px 6px;
+    line-height: 1.2;
+    font-size: 6.65pt;
+  }
+
+  #seccion-7 .callout {
+    padding: 5px 8.5px;
+    font-size: 7.05pt;
+    line-height: 1.26;
+    margin-top: 2px;
   }
 
   .kpi-strip {
