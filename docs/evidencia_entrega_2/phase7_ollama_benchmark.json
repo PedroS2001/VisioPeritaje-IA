@@ -183,7 +183,7 @@
     {
       "label": "Gemini Cloud (Structured Outputs)",
       "backend": "gemini",
-      "model": "gemini-3.5-flash",
+      "model": "gemini-3-flash-preview",
       "structured_outputs": true,
       "status": "OK",
       "latency_ms": 2970,
@@ -239,7 +239,7 @@
     },
     {
       "backend": "gemini",
-      "model": "gemini-3.5-flash",
+      "model": "gemini-3-flash-preview",
       "status": "OK",
       "latency_ms": 2660,
       "items_count": 2,
