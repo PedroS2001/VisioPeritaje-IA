@@ -15,7 +15,7 @@ Relevamiento real del host Windows donde corre el entorno local:
 | Rol en el Benchmark | Modelo | Tamaño disco / RAM aprox. | Justificación técnica para este PC |
 | :--- | :--- | :---: | :--- |
 | **VLM Principal (adaptado y disponible offline)** | **`qwen2.5vl:7b`** (`8.3B`, `Q4_K_M`) | 5.97 GB disco / ~5.17 GiB RAM (`num_ctx=4096`) | Ya descargado en caché local de Ollama (`OLLAMA_MODEL=qwen2.5vl:7b` en `.env`), soporta visión + bounding boxes + español + JSON. Se eligió inicialmente evaluar `qwen2.5vl:3b` (~3.2 GB), pero `ollama pull qwen2.5vl:3b` quedó bloqueado por verificación TLS (`x509: certificate signed by unknown authority`), por lo que el benchmark se ejecuta 100% en vivo sobre `qwen2.5vl:7b` acotando `num_ctx=4096` en CPU (`size_vram=0`) para medir también la presión real de memoria. |
-| **Referencia Cloud** | **`gemini-3-flash-preview`** | Cloud API | Baseline productivo actual vía `GeminiVLMProvider`. |
+| **Referencia Cloud** | **`gemini-3.5-flash`** | Cloud API | Baseline productivo actual vía `GeminiVLMProvider`. |
 
 ---
 
@@ -45,7 +45,7 @@ Relevamiento real del host Windows donde corre el entorno local:
   2. Barrera Forense CPU (USD 0) sobre `docs/images_test/208_1/izquierda.webp`, `docs/images_test/208_1/frente.webp` y `docs/images_test/cronos_1/frente.jpg`.
   3. Construcción de `SanitizedPromptBundle` (`OWASP LLM01`, incluyendo directiva maliciosa neutralizada en `<untrusted_document_text>`).
   4. Benchmark VLM Local (`OllamaLocalVLMProvider` con `qwen2.5vl:7b` y `num_ctx=4096` sobre `izquierda.webp` para no desbordar la RAM en CPU): corrida en modo `"format": "json"` y corrida en modo Structured Outputs JSON Schema, capturando latencia total (`ms`), `load_duration_ms`, `prompt_eval_duration_ms`, `eval_duration_ms`, `tokens/s`, RAM/VRAM en `/api/ps`, cumplimiento SLA `6.000 ms`, validez Pydantic `VlmPerceptionOutput` (0 campos monetarios) y costo `USD 0.000000`.
-  5. Benchmark VLM Cloud (`GeminiVLMProvider` con `gemini-3-flash-preview`) sobre exactamente el mismo `VLMAnalysisRequest`, midiendo latencia, tokens, costo USD en `Decimal` y proyección FinOps mensual (1.000 y 10.000 siniestros).
+  5. Benchmark VLM Cloud (`GeminiVLMProvider` con `gemini-3.5-flash`) sobre exactamente el mismo `VLMAnalysisRequest`, midiendo latencia, tokens, costo USD en `Decimal` y proyección FinOps mensual (1.000 y 10.000 siniestros).
   6. Prueba de desacople Local-Ready pasando las detecciones válidas al motor determinístico puro `compute_deterministic_settlement()` (`Decimal`, Baremo CESVI + OEM VIN Peugeot 208).
   7. Benchmark OCR de presupuestos (`parse_budget_document()` sobre PDF generado en memoria con `fpdf2` + prompt injection LLM01) comparando `local_ollama` (`qwen2.5vl:7b` ya caliente en RAM) vs. `gemini`.
 - **Salidas generadas (sin maquillar ningún resultado):**

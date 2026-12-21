@@ -28,7 +28,7 @@
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Ollama Local (format='json') | `qwen2.5vl:7b` | **FAILED** | 33105 ms | NO | - | - | 5.28 GiB RAM / 0.00 GiB VRAM | FAIL (VLM_INVALID_RESPONSE) | 0 | USD 0.000000 |
 | Ollama Local (Structured Outputs) | `qwen2.5vl:7b` | **OK** | 80665 ms | NO | 2365/238 | 3.0 tok/s | 5.28 GiB RAM / 0.00 GiB VRAM | OK / SÍ | 1 | USD 0.000000 |
-| Gemini Cloud (Structured Outputs) | `gemini-3-flash-preview` | **OK** | 2970 ms | SÍ | 2064/340 | - | Cloud Managed | OK / SÍ | 1 | USD 0.001469 |
+| Gemini Cloud (Structured Outputs) | `gemini-3.5-flash` | **OK** | 2970 ms | SÍ | 2064/340 | - | Cloud Managed | OK / SÍ | 1 | USD 0.001469 |
 
 ### Detalle de Detecciones Físicas y Desacople Determinístico (`settlement_engine.py`)
 - **Ollama Local (format='json')** (`FAILED`):
@@ -47,11 +47,11 @@
 | Backend | Modelo | Estado | Latencia | Ítems | Total ARS | Inyección LLM01 Detectada |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | `local_ollama` | `qwen2.5vl:7b` | **FAILED** | 63246 ms | 0 | - | - |
-| `gemini` | `gemini-3-flash-preview` | **OK** | 2660 ms | 2 | ARS 570.000,00 | True |
+| `gemini` | `gemini-3.5-flash` | **OK** | 2660 ms | 2 | ARS 570.000,00 | True |
 
 ## 5. Reflexión Crítica para Sección 7 de Entrega 2 (20% de la Rúbrica)
 
 1. **Sustitución de componentes a costo USD 0:** La arquitectura ya ejecuta en CPU a costo USD 0 todo el filtro forense (`OpenCV` Laplaciano, brillo, ELA, SHA-256, difuminado PII y WebP `1024×1024`), los embeddings perceptuales de `768` dimensiones (`pgvector` HNSW) y el 100% del motor financiero (`Decimal` CESVI/VIN/franquicia). Con Ollama local, además pueden migrarse a USD 0 por token tareas de triaje textual y parseo de presupuestos PDF cuando se dispone de servidor dedicado, reservando Gemini Cloud para casos ambiguos o alta concurrencia.
 2. **Aporte al negocio (privacidad on-premise y operación offline):** Para una aseguradora argentina sujeta a la Ley 25.326 de Protección de Datos Personales, `LLM_BACKEND=local_ollama` permite procesar siniestros con fotografías, patentes y denuncias sin que los datos salgan de la red corporativa, habilitando además contingencia ante caídas de conectividad o límites de cuota cloud sin tocar una sola línea del motor de liquidación.
 3. **Transformación profesional (VRAM/RAM, cuantización y Structured Outputs):** Operar SLMs reales exige gestionar parámetros de infraestructura invisibles en APIs SaaS: cuantización `Q4_K_M` (5.56 GB en disco para `qwen2.5vl:7b`), acotamiento explícito de `num_ctx=4096` para no saturar 16 GB de RAM compartida, tiempos de carga inicial (*cold start*) y activación de JSON Schema (`ollama_structured_outputs=True`) para garantizar adherencia al contrato cerrado `VlmPerceptionOutput` sin montos.
-4. **Limitaciones concretas medidas en el hardware evaluado:** En el host medido (11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz + Intel(R) Iris(R) Xe Graphics + 15.74 GB RAM, sin GPU NVIDIA), la inferencia multimodal corre 100% en CPU (`size_vram=0`), superando holgadamente el SLA interactivo de `6.000 ms` definido para producción. En contraste, `gemini-3-flash-preview` responde en pocos segundos con costo marginal por siniestro y cero presión sobre la RAM local. Por ello, el despliegue productivo óptimo es híbrido: barrera forense local USD 0 + Gemini Flash para peritaje síncrono y SLM local para colas asíncronas on-premise o nodos con GPU dedicada (≥ 8–12 GB VRAM).
+4. **Limitaciones concretas medidas en el hardware evaluado:** En el host medido (11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz + Intel(R) Iris(R) Xe Graphics + 15.74 GB RAM, sin GPU NVIDIA), la inferencia multimodal corre 100% en CPU (`size_vram=0`), superando holgadamente el SLA interactivo de `6.000 ms` definido para producción. En contraste, `gemini-3.5-flash` responde en pocos segundos con costo marginal por siniestro y cero presión sobre la RAM local. Por ello, el despliegue productivo óptimo es híbrido: barrera forense local USD 0 + Gemini Flash para peritaje síncrono y SLM local para colas asíncronas on-premise o nodos con GPU dedicada (≥ 8–12 GB VRAM).

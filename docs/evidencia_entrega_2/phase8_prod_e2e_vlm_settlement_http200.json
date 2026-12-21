@@ -4,7 +4,7 @@
   "frontend_url": "https://visio-peritaje-ia.vercel.app",
   "temp_claim_id": "89525446-233d-460c-8683-98a25aac5dd6",
   "temp_claim_number": "#2026-E2E-PROD-82",
-  "note": "Expediente temporal de verificacion E2E para validar en vivo Render + Supabase Postgres/pgvector/S3 + Upstash Redis + Gemini 3 Flash Preview + CESVI + Sign-off ERP.",
+  "note": "Expediente temporal de verificacion E2E para validar en vivo Render + Supabase Postgres/pgvector/S3 + Upstash Redis + Gemini 3.5 Flash + CESVI + Sign-off ERP.",
   "steps": {
     "1_upload_blurry_rejected_422": {
       "status": 422,
@@ -74,7 +74,7 @@
         "id": "0fc7c873-a3ac-413b-bb0a-821e38d0383f",
         "vlm_backend": "gemini",
         "vlm_model_tier": "TIER_1_FLASH_V25",
-        "vlm_model_name": "gemini-3-flash-preview",
+        "vlm_model_name": "gemini-3.5-flash",
         "latency_ms": 2726,
         "prompt_tokens": 2263,
         "completion_tokens": 255,

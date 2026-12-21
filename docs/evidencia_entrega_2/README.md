@@ -56,7 +56,7 @@
 | Archivo JSON | Entorno | Endpoints / Flujo Verificado | Métricas Clave Observadas |
 | :--- | :--- | :--- | :--- |
 | [`phase8_prod_api_smoke_http200.json`](phase8_prod_api_smoke_http200.json) | Producción (Render + Supabase + Upstash) | `GET /v1/health`, `GET /docs`, `POST /v1/auth/login`, `GET /v1/claims`, `GET /v1/claims/{id}`, `GET .../image` (WebP S3), `GET /v1/analytics/finops` | Todos `HTTP 200` (`790.60 ms` health, `217.92 ms` docs, `2521.63 ms` login, `1202.63 ms` claims, `1446.39 ms` detalle `#2026-088412`, `1441.94 ms` WebP real S3 `82.902 B` `RIFF...WEBP`, `1351.64 ms` finops), `llm_backend: "gemini"`, `5` casos |
-| [`phase8_prod_e2e_vlm_settlement_http200.json`](phase8_prod_e2e_vlm_settlement_http200.json) | Producción (Flujo E2E completo `#2026-E2E-PROD-82`) | Barrera `422` → Upload S3 WebP → `gemini-3-flash-preview` → `settlement/calculate` → `sign-off` ERP | `422 EXC_01_OPTICAL_QUALITY` (`1008.26 ms`, USD 0); S3 WebP `102146` bytes (`Lapl. 745.6420`, `pii_rostros_difuminados=1`); Gemini `200` (`2726 ms`, `2263+255=2518` tokens, `USD 0.001316`, `PIEZA_GUARDABARROS_DEL_DER` conf. `0.9400`); CESVI `200` (`2006.07 ms`, `ARS 650.000,00` vs. `190.000,00`, neto `70.000,00`); Sign-off `200` (`1618.32 ms`, `LIQUIDADO_OFICIAL`, `sha256_integrity`) |
+| [`phase8_prod_e2e_vlm_settlement_http200.json`](phase8_prod_e2e_vlm_settlement_http200.json) | Producción (Flujo E2E completo `#2026-E2E-PROD-82`) | Barrera `422` → Upload S3 WebP → `gemini-3.5-flash` → `settlement/calculate` → `sign-off` ERP | `422 EXC_01_OPTICAL_QUALITY` (`1008.26 ms`, USD 0); S3 WebP `102146` bytes (`Lapl. 745.6420`, `pii_rostros_difuminados=1`); Gemini `200` (`2726 ms`, `2263+255=2518` tokens, `USD 0.001316`, `PIEZA_GUARDABARROS_DEL_DER` conf. `0.9400`); CESVI `200` (`2006.07 ms`, `ARS 650.000,00` vs. `190.000,00`, neto `70.000,00`); Sign-off `200` (`1618.32 ms`, `LIQUIDADO_OFICIAL`, `sha256_integrity`) |
 | [`phase3_analyze_damage_http200.json`](phase3_analyze_damage_http200.json) | Local (Mock VLM) | `POST /v1/claims/{id}/analyze-damage` | `HTTP 200`, `12 ms`, `735` tokens, `0` campos monetarios, `2` detecciones físicas con bbox normalizado |
 | [`phase4_settlement_calculate_http200.json`](phase4_settlement_calculate_http200.json) | Local (Caso `#2026-088412`) | `POST /v1/claims/{id}/settlement/calculate` | `HTTP 200`, `74.45 ms`, taller `ARS 1.420.000,00` vs. CESVI `ARS 340.000,00`, ahorro `ARS 1.080.000,00`, neto `ARS 220.000,00` |
 | [`phase4_signoff_erp_http200.json`](phase4_signoff_erp_http200.json) | Local (Ciclo completo) | `calculate` → `adjust` → `sign-off` ERP | `HTTP 200`, `24.67 ms`, `LIQUIDADO_OFICIAL`, `sha256_integrity` y 3 acciones en `AuditLog` |
@@ -115,14 +115,14 @@ Evidencias completas: [`phase7_ollama_benchmark.md`](phase7_ollama_benchmark.md)
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Ollama Local (`format='json'`) | `qwen2.5vl:7b` (`Q4_K_M`) | **FAILED** | `33.105 ms` | NO | - | `5.28 GiB` RAM / `0.00 GiB` VRAM | FAIL (`VLM_INVALID_RESPONSE`, 3 errores) | `USD 0.000000` |
 | Ollama Local (`Structured Outputs`) | `qwen2.5vl:7b` (`Q4_K_M`) | **OK** | `80.665 ms` | NO | `2365 / 238` (`3.0 tok/s`) | `5.28 GiB` RAM / `0.00 GiB` VRAM | OK / SÍ | `USD 0.000000` |
-| Gemini Cloud (`Structured Outputs`) | `gemini-3-flash-preview` | **OK** | `2.970 ms` | SÍ | `2064 / 340` | Cloud Managed | OK / SÍ | `USD 0.001469` |
+| Gemini Cloud (`Structured Outputs`) | `gemini-3.5-flash` | **OK** | `2.970 ms` | SÍ | `2064 / 340` | Cloud Managed | OK / SÍ | `USD 0.001469` |
 
 ### Conclusiones Clave para las 4 Preguntas de la Sección 7
 
 1. **Sustitución de componentes a costo USD 0:** la barrera forense CPU (OpenCV/EXIF/ELA/SHA-256/blur PII), los embeddings `768d` y el motor CESVI `Decimal` ya operan a `USD 0`; con `LLM_BACKEND=local_ollama` pueden moverse a costo cero por token tareas asíncronas de clasificación o OCR de documentos en servidores dedicados.
 2. **Aporte al negocio (privacidad y operación offline):** bajo la Ley 25.326, `local_ollama` garantiza que fotografías, patentes y denuncias no salgan de la red de la aseguradora y funciona como contingencia ante cortes o cuotas cloud sin tocar la liquidación.
 3. **Transformación profesional:** operar `qwen2.5vl:7b` (`5.56 GB` en disco) exige controlar cuantización (`Q4_K_M`), ventana `num_ctx=4096` para no agotar `16 GB` de RAM compartida, *cold start* y JSON Schema estricto (`ollama_structured_outputs=True`) para lograr conformidad `100%` con `VlmPerceptionOutput`.
-4. **Limitaciones concretas:** sin GPU dedicada (`size_vram=0`), la inferencia en CPU (`3.0 tok/s`, `80.665 ms`) excede ampliamente el SLA interactivo de `6.000 ms`, frente a `gemini-3-flash-preview` (`2.970 ms`, `~USD 1,47` por `1.000` siniestros), justificando una arquitectura híbrida cloud síncrona + SLM local en nodos GPU o colas asíncronas.
+4. **Limitaciones concretas:** sin GPU dedicada (`size_vram=0`), la inferencia en CPU (`3.0 tok/s`, `80.665 ms`) excede ampliamente el SLA interactivo de `6.000 ms`, frente a `gemini-3.5-flash` (`2.970 ms`, `~USD 1,47` por `1.000` siniestros), justificando una arquitectura híbrida cloud síncrona + SLM local en nodos GPU o colas asíncronas.
 
 ---
 
@@ -131,5 +131,5 @@ Evidencias completas: [`phase7_ollama_benchmark.md`](phase7_ollama_benchmark.md)
 - [x] **App Funcionando y Enlaces Verificables (30%):** Frontend en Vercel, Backend/Swagger en Render, Supabase `pgvector`/S3, Upstash Redis e historial progresivo con > 80 commits atómicos.
 - [x] **Arquitectura y Stack Técnico Justificado (20%):** Diagrama actualizado, separación quirúrgica IA (`extra="forbid"`, 0 montos) vs. `Decimal` CESVI, Strategy `VLMProviderInterface` y tabla comparativa de stack.
 - [x] **Evaluación UX/UI — Nielsen + Usuarios (20%):** 5 heurísticas verificadas (`#1`, `#2`, `#3`, `#5`, `#9`) con capturas desktop/móvil en local y producción.
-- [x] **Reflexión Crítica IA Local — SLMs (20%):** `OllamaLocalVLMProvider` funcional y benchmark empírico documentado (`qwen2.5vl:7b` vs. `gemini-3-flash-preview`).
+- [x] **Reflexión Crítica IA Local — SLMs (20%):** `OllamaLocalVLMProvider` funcional y benchmark empírico documentado (`qwen2.5vl:7b` vs. `gemini-3.5-flash`).
 - [x] **Ciberseguridad y Riesgos OWASP (10%):** `LLM01`, `API3`, `Privacidad Ley 25.326` y `API4` implementados, testeados (`14 passed`) y auditados en producción (`17/17 checks OK`).

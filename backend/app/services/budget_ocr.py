@@ -618,7 +618,7 @@ def _normalize_raw_json_numbers(obj: Any) -> Any:
 
 
 def _build_gemini_generation_config(model_name: str) -> dict[str, Any]:
-    """Construye generationConfig compatible con Gemini 2.5 y 3.x sin parámetros inválidos."""
+    """Construye generationConfig compatible con Gemini 2.5 y 3.5+ sin parámetros inválidos."""
     config: dict[str, Any] = {
         "temperature": 0,
         "maxOutputTokens": 2048,

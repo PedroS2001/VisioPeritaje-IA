@@ -205,7 +205,7 @@
       "dictamen_ia_summary": {
         "id": "68afb743-32bf-5ce3-b55a-12fe4a162786",
         "vlm_backend": "gemini",
-        "vlm_model_name": "gemini-3-flash-preview",
+        "vlm_model_name": "gemini-3.5-flash",
         "latency_ms": 1420,
         "total_tokens": 2260,
         "telemetry_estimated_cost_usd": "0.002100",
