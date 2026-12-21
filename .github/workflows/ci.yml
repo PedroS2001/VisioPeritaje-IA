@@ -77,6 +77,10 @@ jobs:
           REDIS_URL: redis://127.0.0.1:6379/0
         run: pytest -v
 
+      - name: Run OWASP static security audit
+        working-directory: .
+        run: python scripts/security_audit_check.py --skip-live
+
   frontend:
     name: Frontend (TypeScript + Vite Build)
     runs-on: ubuntu-latest

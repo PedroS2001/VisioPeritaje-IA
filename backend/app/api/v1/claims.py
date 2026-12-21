@@ -1049,6 +1049,8 @@ async def upload_evidence_pack(
         )
         try:
             await redis_client.rpush("queue:evidence_analysis", job_payload)
+            if hasattr(redis_client, "ltrim"):
+                await redis_client.ltrim("queue:evidence_analysis", -500, -1)
             await redis_client.set(
                 f"job:{job_id}",
                 json.dumps(

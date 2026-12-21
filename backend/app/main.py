@@ -209,6 +209,8 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         expose_headers=[
             "X-Request-ID",
             "X-Evidence-SHA256",
+            "X-Document-SHA256",
+            "X-Document-Kind",
             "Retry-After",
             "X-RateLimit-Limit",
             "X-RateLimit-Remaining",
