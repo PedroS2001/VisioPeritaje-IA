@@ -1369,76 +1369,51 @@ classDiagram
       </h2>
 
       <p class="section-intro">
-        La calidad de experiencia de usuario de <strong>VisioPeritaje IA</strong> fue evaluada mediante dos ejes complementarios sobre el despliegue en producción (<code>https://visio-peritaje-ia.vercel.app</code>, en escritorio <code>1440&times;900</code> y móvil <code>390&times;844</code> con <code>0</code> errores de consola, <code>0</code> fallos CORS y <code>0</code> desborde horizontal): (1) auditoría sistemática contra las <strong>5 heurísticas de Nielsen</strong> exigidas en la rúbrica, y (2) pruebas exploratorias del propio desarrollador operando los tres perfiles RBAC (<code>TALLER</code>, <code>PERITO_AUDITOR</code> y <code>GERENTE_ANTIFRAUDE</code>) sobre fotos y casos reales, cuyos hallazgos originaron iteraciones de rediseño documentadas en la bitácora de Co-Work.
+        La usabilidad de <strong>VisioPeritaje IA</strong> se evaluó sobre la aplicación en producción (escritorio y móvil) combinando dos criterios: la revisión de las <strong>5 heurísticas de Nielsen</strong> pedidas en la rúbrica y un recorrido práctico completo operando los tres perfiles de uso (<code>TALLER</code>, <code>PERITO_AUDITOR</code> y <code>GERENTE_ANTIFRAUDE</code>).
       </p>
 
       <h3 id="sec4-1-heading">4.1 Matriz Obligatoria de Evaluación — 5 Heurísticas de Nielsen</h3>
       <div tabindex="0" role="region" aria-labelledby="sec4-1-heading" class="table-wrapper">
-        <table class="data-table nielsen-table" style="--label-1: 'Heurística de Nielsen'; --label-2: '¿Cumple?'; --label-3: 'Evidencia en el Sistema (Código y Producción)';">
+        <table class="data-table nielsen-table" style="--label-1: 'Heurística de Nielsen'; --label-2: '¿Cumple?'; --label-3: 'Evidencia en el Sistema';">
           <thead>
             <tr>
               <th scope="col">Heurística de Nielsen</th>
               <th scope="col">¿Cumple?</th>
-              <th scope="col">Evidencia en el Sistema (Código y Producción)</th>
+              <th scope="col">Evidencia en el Sistema</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <th scope="row">1. Visibilidad del estado del sistema</th>
               <td><span class="badge badge-success">Sí</span></td>
-              <td>Indicador en vivo (<code>En línea</code> / <code>Degradado</code> / <code>Sin conexión</code>) en <code>AppShell.tsx</code> conectado a <code>GET /v1/health</code>; asistente wizard de 3 etapas (<code>1. Expediente</code> &rarr; <code>2. Fotos</code> &rarr; <code>3. Envío</code>) en <code>MobileCapturePage.tsx</code>; barra de progreso <code>Paso 1/5 &middot; Frente y ópticas</code> (<code>0/5</code> &rarr; <code>1/5 listas</code>) en <code>GuidedCamera.tsx</code>; spinners contextuales durante compresión WebP, OCR y análisis VLM; y estado en tiempo real <code>Circuit Breaker: CLOSED</code> / <code>DLQ: 0</code> en <code>FinOpsDashboardPage.tsx</code>.</td>
+              <td>Muestra <em>spinners</em>, <em>loaders</em> y mensajes de estado claros mientras se procesan fotos, se lee un presupuesto en PDF o la IA analiza los daños. La carga del siniestro guía al usuario paso a paso (<code>1. Expediente</code> &rarr; <code>2. Fotos</code> &rarr; <code>3. Envío</code>) con contador visible de fotos cargadas (<code>1/5</code>, <code>2/5</code>...), y la barra superior indica siempre si el sistema está disponible o sin conexión.</td>
             </tr>
             <tr>
               <th scope="row">2. Coincidencia con el mundo real</th>
               <td><span class="badge badge-success">Sí</span></td>
-              <td>Vocabulario asegurador argentino centralizado en <code>src/types/domain.ts</code> (<em>franquicia fija/porcentual</em>, <em>baremo CESVI</em>, <em>paños de pintura</em>, <em>destrucción total &ge; 80%</em>, <em>plazo Art. 56 Ley 17.418</em>, <em>alta de póliza</em>) con importes <code>Decimal</code> formateados en ARS (<code>$ 1.420.000</code>, <code>$ 220.000,00</code>). Separación estricta entre vistas operativas (libres de <code>SHA-256</code>, <code>Lapl.</code>, tokens o códigos internos <code>EXC-xx</code>) y vistas técnicas (<code>FinOps</code> / <code>Sistema</code>); vista neutra <em>&ldquo;En revisión técnica&rdquo;</em> para <code>TALLER</code> y <strong>0 tracebacks crudos</strong> de Python en pantalla.</td>
+              <td>Emplea el vocabulario habitual del seguro automotor argentino (<em>franquicia</em>, <em>baremo CESVI</em>, <em>paños de pintura</em>, <em>destrucción total &ge; 80%</em>, <em>plazo Art. 56</em>, <em>alta de póliza</em>) con montos claros en pesos argentinos (<code>$</code>). Las vistas diarias del taller y del perito están libres de jerga técnica y nunca muestran errores crudos del servidor; las métricas técnicas quedan separadas en <em>FinOps</em> y <em>Sistema</em>.</td>
             </tr>
             <tr>
               <th scope="row">3. Control y libertad del usuario</th>
               <td><span class="badge badge-success">Sí</span></td>
-              <td>Cancelación efectiva de peticiones HTTP en vuelo mediante <code>AbortController</code> + <code>buildCombinedSignal()</code> (<code>src/api/client.ts</code>) y botón visible <code>Cancelar</code> en <code>MobileCapturePage.tsx</code> y <code>CesviAuditPanel.tsx</code>. Controles inmediatos <code>Reemplazar</code>, <code>Quitar</code> y <code>Cambiar</code> expediente en <code>GuidedCamera.tsx</code>; 5 modales nativos <code>&lt;dialog&gt;</code> (<code>showModal()</code>, tecla <code>Esc</code> y foco inicial en la acción segura <code>Cancelar</code>) para ajustes auditados CESVI, decisión antifraude y sign-off ERP; y <em>drawer</em> lateral móvil deslizable con cierre por botón <code>X</code>, toque exterior o <code>Esc</code>.</td>
+              <td>El usuario puede frenar en cualquier momento una acción en curso mediante el botón visible <code>Cancelar</code> (al subir fotos, importar un PDF o correr el análisis IA), conservando lo ya completado en el formulario. Antes de enviar permite <code>Reemplazar</code> o <code>Quitar</code> cualquier foto o <code>Cambiar</code> de expediente; las acciones críticas piden confirmación con <code>Cancelar</code> por defecto (y tecla <code>Esc</code>), y el menú móvil se cierra deslizando, tocando afuera o con <code>X</code>.</td>
             </tr>
             <tr>
               <th scope="row">5. Prevención de errores</th>
               <td><span class="badge badge-success">Sí</span></td>
-              <td>Pre-validación óptica y compresión WebP <code>1024&times;1024</code> en navegador (<code>compressAndValidateImage()</code> en <code>imageCompressor.ts</code>: Laplaciano <code>&gt; 100</code>, brillo <code>&gt; 30</code>, <code>&le; 15 MB</code>) antes de transmitir o consumir tokens VLM: bloquea localmente fotos borrosas (Fig. 4.1) y comprime capturas reales <code>474.8 KB &rarr; 55.8 KB</code> (<code>-88%</code>, Fig. 3.4; <code>2.09 MB &rarr; 30.9 KB</code>, <code>-99%</code> en demo 4K). Además: bloqueo de ajustes sobre piezas <code>RECHAZADO_PIEZA_INTACTA</code> / <code>EXCLUIDO_PREEXISTENCIA</code>, bloqueo de sign-off ante alerta <code>EXC-03</code>, combobox de talleres reales (<code>GET /v1/claims/workshops</code>) sin texto libre y confirmación humana previa al importar OCR.</td>
+              <td>Aplica dos filtros antes de gastar tokens IA: primero en el navegador, validando formato, tamaño, nitidez y brillo de cada foto para frenar de inmediato tomas borrosas u oscuras (Fig. 4.1); y luego en el backend, revalidando el archivo y su calidad antes de invocar a la IA. Además evita errores de carga con selector de talleres (en lugar de texto libre), confirmación previa al importar presupuestos PDF y bloqueo de ediciones o aprobaciones inválidas.</td>
             </tr>
             <tr>
               <th scope="row">9. Ayuda para reconocer y recuperarse de errores</th>
               <td><span class="badge badge-success">Sí</span></td>
-              <td>Componente centralizado <code>ErrorAlert.tsx</code> (<code>translateApiError()</code>, <code>role="alert"</code>) que traduce respuestas HTTP (<code>422</code> forense a costo USD 0 con detalle de nitidez/brillo, <code>429</code> límite API4, <code>503</code>/<code>502</code> caída VLM con resguardo de SLA Art. 56 y derivación a auditoría manual, <code>409</code> conflicto de negocio, <code>401</code>/<code>403</code> sesión/RBAC y <code>REQUEST_ABORTED</code>) en mensajes claros con acción correctiva sugerida, botón <code>Reintentar</code>, cierre seguro y referencia discreta <code>X-Request-ID</code> para soporte.</td>
+              <td>Ante situaciones de falla —foto borrosa u oscura, límite temporal de envíos, demora o caída del proveedor IA, sesión vencida o intento de editar un caso ya cerrado— muestra una alerta destacada en pantalla con texto amigable en español, sin códigos técnicos ni trazas del servidor. Cada aviso explica qué pasó, indica cómo resolverlo (por ejemplo, reenfocar con mejor luz o esperar unos segundos) y ofrece <code>Reintentar</code> o continuar por revisión manual, con una referencia discreta para soporte.</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <div class="kpi-strip avoid-break" aria-label="Resumen Cuantitativo de Auditoría UX/UI">
-        <div class="kpi-card">
-          <div class="kpi-label">Heurísticas Nielsen</div>
-          <div class="kpi-value">5 / 5 (Sí)</div>
-          <div class="kpi-sub">#1, #2, #3, #5 y #9 verificadas</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Viewports Auditados</div>
-          <div class="kpi-value">1440&times;900 &middot; 390&times;844</div>
-          <div class="kpi-sub"><code>scrollWidth = 390 px</code> (0 desborde)</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Estabilidad Frontend</div>
-          <div class="kpi-value">0 errores</div>
-          <div class="kpi-sub">Consola &middot; CORS &middot; HTTP &ge; 400</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Ahorro en Borde</div>
-          <div class="kpi-value">-88% a -99%</div>
-          <div class="kpi-sub">WebP 1024px antes de subir</div>
-        </div>
-      </div>
-
-      <div class="page-break"></div>
-
-      <h3 id="sec4-2-heading">4.2 Evidencia Visual de Prevención en Borde (#5), Control (#3) y Recuperación (#9)</h3>
-      <div class="ux-split-grid">
+      <h3 id="sec4-2-heading">4.2 Evidencia Visual y Prueba de Uso Real</h3>
+      <div class="ux-split-grid avoid-break">
         <figure class="evidence-card">
           <div class="evidence-card-bar">
             <span class="evidence-card-title">
@@ -1456,99 +1431,27 @@ classDiagram
             decoding="sync"
           >
           <figcaption class="evidence-caption">
-            <strong>Figura 4.1:</strong> Prevención local (#5) ante foto borrosa en producción: bloqueo inmediato antes de subir (costo IA <code>USD 0.00</code>) y controles de libertad (#3): <code>Reemplazar</code>, <code>Quitar</code> y <code>Cambiar</code>.
+            <strong>Figura 4.1:</strong> Prevención local ante foto borrosa en producción: frena la subida antes de gastar tokens IA (<code>USD 0.00</code>) y ofrece <code>Reemplazar</code> o <code>Quitar</code> al instante.
           </figcaption>
         </figure>
 
-        <div class="evidence-stack-col">
-          <article class="ux-info-card">
-            <div class="ux-info-card-bar">
-              <span>Fidelidad a Wireframes 1/2 y Adaptación Estricta por Rol RBAC</span>
-              <span class="badge badge-primary">Coherencia Operativa</span>
-            </div>
-            <div class="ux-info-card-body">
-              <ul class="ux-check-list">
-                <li><strong>Wireframe 1 (Captura Móvil):</strong> <code>GuidedCamera</code> combina 6 guías AR HUD realistas (<code>VehicleSilhouetteOverlay.tsx</code>) en visor negro puro <code>4:3</code>, telemetría de progreso <code>1/5</code> y compresión WebP <code>1024&times;1024</code> en navegador antes de enviar al servidor.</li>
-                <li><strong>Wireframe 2 (Consola Perito):</strong> <code>DamageCanvas</code> sincroniza BBoxes SVG interactivos por <code>foto_siniestro_id</code> sobre la toma S3; <code>OnboardingCompare</code> coteja contra alta de póliza (similitud <code>pgvector</code> <code>0.88</code>); y <code>CesviAuditPanel</code> refleja 1:1 el caso <code>#2026-088412</code> (<code>$1.420.000 &rarr; $340.000</code>, neto <code>$220.000</code>, barra DT <code>80%</code>).</li>
-                <li><strong>Adaptación RBAC:</strong> <code>TALLER</code> accede a captura, OCR y seguimiento neutro sin alertas internas ni botones de liquidación; <code>PERITO_AUDITOR</code> ejecuta análisis IA, ajustes CESVI, sign-off y FinOps; <code>GERENTE_ANTIFRAUDE</code> resuelve bloqueos binarios <code>EXC-03</code> y gestiona Excel CESVI.</li>
-              </ul>
-            </div>
-          </article>
-
-          <article class="ux-info-card">
-            <div class="ux-info-card-bar">
-              <span>Recuperación Accionable de Errores (<code>ErrorAlert.tsx</code> &middot; Heurística #9)</span>
-              <span class="badge badge-success">Cero Stack Traces</span>
-            </div>
-            <div class="ux-info-card-body">
-              <p style="margin-bottom: 4px;">
-                Cada falla de red, validación forense o caída de proveedor se traduce en un bloque <code>role="alert"</code> con instrucción correctiva, acción <code>Reintentar</code> y <code>X-Request-ID</code> trazable:
-              </p>
-              <div class="ux-error-map">
-                <div class="ux-error-item ux-error-item--warn">
-                  <strong>HTTP 422 · Forense (USD 0):</strong> informa varianza Laplaciana / brillo medido frente al mínimo (<code>&gt; 100</code> / <code>&gt; 30</code>) y guía al usuario a reenfocar con mejor luz.
-                </div>
-                <div class="ux-error-item ux-error-item--warn">
-                  <strong>HTTP 429 · Cuota API4:</strong> comunica límite temporal de frecuencia por IP/usuario e indica aguardar unos segundos antes de reintentar.
-                </div>
-                <div class="ux-error-item ux-error-item--danger">
-                  <strong>HTTP 503/502 · Proveedor IA:</strong> aclara indisponibilidad temporal del VLM, garantiza resguardo del plazo legal Art. 56 y habilita derivación a auditoría manual.
-                </div>
-                <div class="ux-error-item ux-error-item--info">
-                  <strong>HTTP 409 / Abortado:</strong> explica bloqueo por liquidación firmada o <code>EXC-03</code>, o confirma cancelación por usuario preservando el formulario cargado.
-                </div>
-              </div>
-            </div>
-          </article>
-        </div>
-      </div>
-
-      <h3 id="sec4-3-heading">4.3 Pruebas Exploratorias del Desarrollador e Iteraciones Correctivas</h3>
-      <p class="section-intro">
-        El desarrollador recorrió el flujo completo con los tres perfiles (captura de campo en móvil <code>390&times;844</code> como <code>TALLER</code> y auditoría/resolución antifraude en escritorio <code>1440&times;900</code> como <code>PERITO_AUDITOR</code> y <code>GERENTE_ANTIFRAUDE</code>), poniéndose en el lugar de cada rol. <strong>Limitación declarada:</strong> no se hicieron sesiones con usuarios externos (peritos o talleres reales); los hallazgos surgen de esa auto-evaluación. Los cuatro hallazgos críticos derivaron en mejoras concretas verificadas en producción:
-      </p>
-
-      <div tabindex="0" role="region" aria-labelledby="sec4-3-heading" class="table-wrapper">
-        <table class="data-table ux-usertest-table" style="--label-1: 'Hallazgo en Prueba'; --label-2: 'Perfil / Iteración'; --label-3: 'Rediseño Aplicado en UI/Código'; --label-4: 'Resultado Verificado';">
-          <thead>
-            <tr>
-              <th scope="col">Hallazgo en Prueba</th>
-              <th scope="col">Perfil / Iteración</th>
-              <th scope="col">Rediseño Aplicado en UI/Código</th>
-              <th scope="col">Resultado Verificado</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row">Sobrecarga informativa y jerga técnica en operación</th>
-              <td>Perito / Taller<br><code>Iter. #24</code></td>
-              <td>Header compacto (<code>52 px</code>), sidebar colapsable (<code>w-16 &harr; w-56</code>), <em>Stat-Tabs</em> en Bandeja, Wizard de 3 pasos en Captura y aislamiento de métricas técnicas en <code>FinOps</code> / <code>Sistema</code>.</td>
-              <td>Lectura inmediata del SLA y liquidación sin ruido cognitivo ni términos internos en pantallas operativas.</td>
-            </tr>
-            <tr>
-              <th scope="row">Siluetas SVG geométricas poco intuitivas al encuadrar</th>
-              <td>Taller móvil<br><code>Iter. #23</code></td>
-              <td>Reemplazo de trazados SVG programáticos por 6 guías AR HUD realistas (<code>VehicleSilhouetteOverlay.tsx</code>) sobre visor negro puro <code>4:3</code>.</td>
-              <td>Encuadre inequívoco por ángulo y distancia (<code>~2,5 m</code> / <code>~0,5 m</code>) en capturas de campo.</td>
-            </tr>
-            <tr>
-              <th scope="row">BBoxes multifoto desalineados y cierre de menú móvil</th>
-              <td>Perito / Móvil<br><code>Iter. #22, #25</code></td>
-              <td>Filtrado estricto por <code>foto_siniestro_id</code> en <code>DamageCanvas.tsx</code>, reinicio de <code>Nueva auditoría</code> en Paso 1 y drawer lateral <code>&lt;dialog&gt;</code> con cierre por gesto, botón <code>X</code> y <code>Esc</code>.</td>
-              <td>Correspondencia exacta 1:1 entre daño y fotografía; navegación móvil fluida con <code>0</code> desborde.</td>
-            </tr>
-            <tr>
-              <th scope="row">Exposición de alertas de fraude al taller y texto libre</th>
-              <td>Taller / Gerencia<br><code>Iter. #34&ndash;#36</code></td>
-              <td>Vista neutra <em>&ldquo;En revisión técnica&rdquo;</em> para <code>TALLER</code> hasta <code>LIQUIDADO_OFICIAL</code>, decisión binaria <code>&lt;dialog&gt;</code> para <code>GERENTE_ANTIFRAUDE</code> y combobox <code>GET /v1/claims/workshops</code>.</td>
-              <td>Confidencialidad antifraude preservada y eliminación de errores por carga manual de talleres.</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="callout callout-success avoid-break" style="margin-bottom: 0;">
-        <strong>Estándares Modernos de Accesibilidad y Resiliencia UI:</strong> La interfaz incorpora modales nativos <code>&lt;dialog&gt;</code> con <code>showModal()</code> y foco inicial en la acción segura (<code>Cancelar</code>), pestañas accesibles <code>role="tablist"</code>, bloques nativos <code>&lt;details&gt;</code>/<code>&lt;summary&gt;</code>, tablas adaptativas por <code>@container</code>, atributos <code>autocomplete</code> en autenticación y alertas semánticas <code>role="alert"</code>.
+        <article class="ux-info-card">
+          <div class="ux-info-card-bar">
+            <span>Recorrido por Roles y Mejoras de Usabilidad</span>
+            <span class="badge badge-primary">Auto-evaluación</span>
+          </div>
+          <div class="ux-info-card-body">
+            <p style="margin: 0 0 8px 0;">
+              Se probó la aplicación en producción recorriendo los tres perfiles (<code>TALLER</code> en móvil, <code>PERITO_AUDITOR</code> y <code>GERENTE_ANTIFRAUDE</code> en escritorio) con fotos y casos reales. <strong>Limitación declarada:</strong> la prueba fue realizada por el propio desarrollador, sin sesiones externas con talleres ni peritos reales.
+            </p>
+            <ul class="ux-check-list">
+              <li><strong>Pantallas operativas más limpias:</strong> se sacó la jerga técnica de las vistas diarias y se dejó lo técnico agrupado en <em>FinOps</em> y <em>Sistema</em>.</li>
+              <li><strong>Guías de captura más claras en el celular:</strong> se reemplazaron las siluetas geométricas iniciales por guías visuales más intuitivas para encuadrar cada ángulo del vehículo.</li>
+              <li><strong>Menú móvil y fotos sin confusión:</strong> se corrigió el cierre del menú lateral en celular y se aseguró que cada daño marcado aparezca únicamente sobre su fotografía correspondiente.</li>
+              <li><strong>Flujo acorde al rol del taller:</strong> se ocultaron las alertas internas de fraude al taller (mostrando un estado neutro hasta la resolución oficial) y se cambió el nombre libre del taller por una lista seleccionable.</li>
+            </ul>
+          </div>
+        </article>
       </div>
     </section>
 
