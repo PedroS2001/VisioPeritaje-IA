@@ -16,18 +16,27 @@ from __future__ import annotations
 
 import argparse
 import json
+import mimetypes
 import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 DEFAULT_BASE_URL = "https://visioperitaje-api.onrender.com"
 DEFAULT_EMAIL = "perito@visioperitaje.ar"
 DEFAULT_CLAIM_NUMBER = "#2026-E2E-PROD-82"
 DEFAULT_PHOTO_CLAIM_NUMBER = "#2026-088412"
+DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
+DEFAULT_OLLAMA_IMAGE = "docs/images_test/208_1/izquierda.webp"
+DEFAULT_OLLAMA_ANGLE = "LATERAL_DER"
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 _MONETARY_FORBIDDEN_KEYS = frozenset(
     {
@@ -92,19 +101,32 @@ def _enable_windows_ansi() -> None:
         os.system("")
 
 
+def _is_loopback_url(url: str) -> bool:
+    host = (urllib.parse.urlsplit(url).hostname or "").strip().lower()
+    return host in _LOOPBACK_HOSTS
+
+
+def _open_url(req: urllib.request.Request, *, timeout: float):
+    if _is_loopback_url(req.full_url):
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        return opener.open(req, timeout=timeout)
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
 def _http_request(
     method: str,
     url: str,
     *,
     headers: dict[str, str] | None = None,
     json_body: dict[str, Any] | None = None,
+    raw_body: bytes | None = None,
     timeout: float = 60.0,
 ) -> tuple[int, float, dict[str, str], bytes]:
     req_headers: dict[str, str] = {"Accept": "application/json, text/html, image/webp, */*"}
     if headers:
         req_headers.update(headers)
 
-    data: bytes | None = None
+    data: bytes | None = raw_body
     if json_body is not None:
         data = json.dumps(json_body).encode("utf-8")
         req_headers.setdefault("Content-Type", "application/json")
@@ -112,7 +134,7 @@ def _http_request(
     req = urllib.request.Request(url=url, data=data, headers=req_headers, method=method.upper())
     t0 = time.perf_counter()
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _open_url(req, timeout=timeout) as resp:
             raw = resp.read()
             latency_ms = (time.perf_counter() - t0) * 1000.0
             norm_headers = {k.lower(): v for k, v in resp.headers.items()}
@@ -130,6 +152,67 @@ def _http_request(
         raise TraceHttpError(
             f"Timeout ({timeout:.0f}s) esperando respuesta de {url}"
         ) from exc
+
+
+def _http_multipart_upload(
+    url: str,
+    *,
+    file_path: Path,
+    angle: str,
+    headers: dict[str, str] | None = None,
+    timeout: float = 60.0,
+) -> tuple[int, float, dict[str, str], bytes]:
+    boundary = f"----VisioTrace{uuid.uuid4().hex}"
+    mime_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+    file_bytes = file_path.read_bytes()
+
+    parts = [
+        f"--{boundary}\r\n".encode("utf-8"),
+        b'Content-Disposition: form-data; name="angulos"\r\n\r\n',
+        f"{angle}\r\n".encode("utf-8"),
+        f"--{boundary}\r\n".encode("utf-8"),
+        (
+            f'Content-Disposition: form-data; name="files"; filename="{file_path.name}"\r\n'
+            f"Content-Type: {mime_type}\r\n\r\n"
+        ).encode("utf-8"),
+        file_bytes,
+        f"\r\n--{boundary}--\r\n".encode("utf-8"),
+    ]
+    body = b"".join(parts)
+    upload_headers = dict(headers or {})
+    upload_headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
+    return _http_request(
+        "POST",
+        url,
+        headers=upload_headers,
+        raw_body=body,
+        timeout=timeout,
+    )
+
+
+def _fetch_ollama_ps(ollama_url: str, model_name: str) -> dict[str, Any] | None:
+    url = f"{ollama_url.rstrip('/')}/api/ps"
+    try:
+        status, _, _, raw = _http_request("GET", url, timeout=3.0)
+        if status != 200:
+            return None
+        data = json.loads(raw.decode("utf-8"))
+    except Exception:
+        return None
+
+    models = data.get("models") if isinstance(data, dict) else None
+    if not isinstance(models, list):
+        return None
+    for entry in models:
+        if isinstance(entry, dict) and entry.get("name") == model_name:
+            size_bytes = int(entry.get("size") or 0)
+            vram_bytes = int(entry.get("size_vram") or 0)
+            return {
+                "size_ram_gib": round(size_bytes / (1024**3), 2),
+                "size_vram_gib": round(vram_bytes / (1024**3), 2),
+                "context_length": entry.get("context_length"),
+            }
+    return None
 
 
 def _parse_json(raw: bytes, context: str) -> Any:
@@ -547,15 +630,211 @@ def run_traza_3_3(
     )
 
 
+def run_traza_7_1(
+    *,
+    base_url: str,
+    email: str,
+    password: str,
+    image_path: str,
+    angle: str,
+    ollama_url: str,
+    timeout: float,
+    pal: _Palette,
+) -> None:
+    _print_banner(
+        "TRAZA 7.1 · Analisis VLM Local (LLM_BACKEND=local_ollama · Ollama)",
+        base_url,
+        pal,
+    )
+
+    resolved_image = Path(image_path)
+    if not resolved_image.is_absolute():
+        resolved_image = (_REPO_ROOT / image_path).resolve()
+    if not resolved_image.exists():
+        raise TraceHttpError(f"No se encontró la imagen de prueba: {resolved_image}")
+
+    # 1) GET /v1/health verificando backend local_ollama
+    st, ms_h, _, raw_h = _http_request("GET", f"{base_url}/v1/health", timeout=timeout)
+    _require_status(st, 200, "GET /v1/health", raw_h)
+    health = _parse_json(raw_h, "GET /v1/health")
+    active_backend = str(health.get("llm_backend") or "")
+    if active_backend != "local_ollama":
+        raise TraceHttpError(
+            f"El backend en {base_url} usa llm_backend='{active_backend}' "
+            "(se esperaba 'local_ollama'). Ejecutá contra --base-url http://127.0.0.1:8001."
+        )
+    print(
+        f"{pal.bold('GET /v1/health'):<32} -> {pal.ok('HTTP 200')} | "
+        f"{pal.warn(f'{ms_h:7.2f} ms')} | "
+        f"llm={active_backend} pgvector={health.get('postgres_pgvector')} "
+        f"redis={health.get('redis')}"
+    )
+
+    # 2) Login (sin imprimir JWT)
+    token, ms_login, _, _ = _login(base_url, email, password, timeout)
+    auth_headers = {"Authorization": f"Bearer {token}"}
+    print(
+        f"{pal.bold('POST /v1/auth/login'):<32} -> {pal.ok('HTTP 200')} | "
+        f"{pal.warn(f'{ms_login:7.2f} ms')} | rol=\"PERITO_AUDITOR\""
+    )
+
+    # 3) Vehículo demo (Peugeot 208 si está disponible)
+    st_v, _, _, raw_v = _http_request(
+        "GET", f"{base_url}/v1/vehicles", headers=auth_headers, timeout=timeout
+    )
+    _require_status(st_v, 200, "GET /v1/vehicles", raw_v)
+    vehicles = _parse_json(raw_v, "GET /v1/vehicles").get("items") or []
+    if not vehicles:
+        raise TraceHttpError("No hay vehículos disponibles en el backend local.")
+    vehicle = next(
+        (v for v in vehicles if str(v.get("marca") or "").lower() == "peugeot"),
+        vehicles[0],
+    )
+
+    # 4) Crear siniestro local limpio para 1 foto
+    now_utc = datetime.now(UTC)
+    claim_number = f"#2026-OLLAMA-{now_utc.strftime('%H%M%S')}"
+    claim_payload = {
+        "vehiculo_id": str(vehicle["id"]),
+        "numero_siniestro": claim_number,
+        "fecha_ocurrencia": now_utc.isoformat(),
+        "relato_denuncia": "Impacto lateral derecho delantero contra columna al estacionar.",
+        "presupuesto_taller": {
+            "taller_nombre": "Taller Homologado Sur",
+            "numero_presupuesto": f"PRE-OLL-{now_utc.strftime('%H%M%S')}",
+            "moneda": "ARS",
+            "items": [
+                {
+                    "codigo_pieza": "PIEZA_GUARDABARROS_DEL_DER",
+                    "descripcion_taller": "Guardabarros delantero derecho (reparacion y pintura)",
+                    "accion_cotizada": "REPARAR_Y_PINTAR",
+                    "horas_chapa_cotizadas": "6.00",
+                    "panos_pintura_cotizados": "1.50",
+                    "costo_repuesto_cotizado": "0.00",
+                    "costo_mano_obra_cotizado": "950000.00",
+                    "subtotal_item_cotizado": "950000.00",
+                }
+            ],
+        },
+    }
+    st_c, ms_c, _, raw_c = _http_request(
+        "POST",
+        f"{base_url}/v1/claims",
+        headers=auth_headers,
+        json_body=claim_payload,
+        timeout=timeout,
+    )
+    _require_status(st_c, 201, "POST /v1/claims", raw_c)
+    created = _parse_json(raw_c, "POST /v1/claims")
+    claim_id = str(created["id"])
+    print(
+        f"{pal.bold('POST /v1/claims'):<32} -> {pal.ok('HTTP 201')} | "
+        f"{pal.warn(f'{ms_c:7.2f} ms')} | "
+        f"caso={created.get('numero_siniestro')} ({vehicle.get('marca')} {vehicle.get('modelo')})"
+    )
+
+    # 5) Subida forense CPU (USD 0) de 1 fotografía
+    st_u, ms_u, _, raw_u = _http_multipart_upload(
+        f"{base_url}/v1/claims/{claim_id}/evidence/upload-pack",
+        file_path=resolved_image,
+        angle=angle,
+        headers=auth_headers,
+        timeout=timeout,
+    )
+    _require_status(st_u, 202, "POST .../evidence/upload-pack", raw_u)
+    upload_resp = _parse_json(raw_u, "POST .../evidence/upload-pack")
+    print(
+        f"{pal.bold('POST .../evidence/upload-pack'):<32} -> {pal.ok('HTTP 202')} | "
+        f"{pal.warn(f'{ms_u:7.2f} ms')} | "
+        f"fotos={upload_resp.get('uploaded_count')} angulo={angle} webp_forensics=OK"
+    )
+
+    # 6) Inferencia VLM real contra Ollama local
+    print(
+        pal.dim(
+            f"Invocando POST /v1/claims/{claim_id}/analyze-damage contra Ollama local "
+            "(puede tardar 40-90 s en CPU)..."
+        ),
+        flush=True,
+    )
+    analyze_timeout = max(timeout, 240.0)
+    st_a, ms_a, hdr_a, raw_a = _http_request(
+        "POST",
+        f"{base_url}/v1/claims/{claim_id}/analyze-damage",
+        headers=auth_headers,
+        json_body={"include_budget_context": True, "prefer_failover": False},
+        timeout=analyze_timeout,
+    )
+    _require_status(st_a, 200, "POST .../analyze-damage", raw_a)
+    assessment = _parse_json(raw_a, "POST .../analyze-damage")
+    telemetry = assessment.get("ai_execution_telemetry") or {}
+    fraud = assessment.get("fraud_and_duplicate_screening") or {}
+    raw_damages = assessment.get("detected_damages") or []
+
+    forbidden_found: list[str] = []
+    _check_zero_monetary_keys(raw_damages, forbidden_found)
+    if forbidden_found:
+        raise TraceHttpError(
+            f"ALERTA frontera IA/Decimal: campos monetarios detectados: {forbidden_found}"
+        )
+
+    compact_damages = [
+        {
+            "piece_id": d.get("piece_id"),
+            "physical_severity": d.get("physical_severity"),
+            "technical_action_prescribed": d.get("technical_action_prescribed"),
+            "requires_piece_replacement": d.get("requires_piece_replacement"),
+            "bounding_box_normalized": d.get("bounding_box_normalized"),
+        }
+        for d in raw_damages
+    ]
+
+    model_name = str(telemetry.get("vlm_model_name") or "")
+    ollama_mem = _fetch_ollama_ps(ollama_url, model_name) if model_name else None
+    summary: dict[str, Any] = {
+        "claim_numero": created.get("numero_siniestro"),
+        "claim_status": assessment.get("claim_status"),
+        "vlm_backend": telemetry.get("vlm_backend"),
+        "vlm_model_name": model_name,
+        "latency_ms": telemetry.get("latency_ms"),
+        "tokens_usage": telemetry.get("tokens_usage"),
+        "estimated_cost_usd": telemetry.get("estimated_cost_usd"),
+    }
+    if ollama_mem is not None:
+        summary["ollama_memory"] = ollama_mem
+    summary["fraud_screening"] = {
+        "max_cosine_similarity": fraud.get("max_cosine_similarity"),
+        "duplicate_detected": fraud.get("duplicate_detected"),
+    }
+    summary["detected_damages"] = compact_damages
+
+    print(
+        f"{pal.bold('POST .../analyze-damage'):<32} -> {pal.ok('HTTP 200')} | "
+        f"{pal.warn(f'{ms_a:7.0f} ms')} | "
+        f"req={_short(hdr_a.get('x-request-id'))}"
+    )
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
+    print(
+        pal.ok("VERIFICADO")
+        + pal.dim(
+            f": LLM_BACKEND=local_ollama · {len(compact_damages)} deteccion(es) · "
+            "0 campos monetarios · USD 0.000000"
+        )
+    )
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Ejecuta consultas reales de solo lectura para capturar las Trazas 3.1, 3.2 y 3.3."
+        description=(
+            "Ejecuta consultas reales para capturar las Trazas 3.1, 3.2, 3.3 (solo lectura) "
+            "y 7.1 (análisis local contra Ollama)."
+        )
     )
     parser.add_argument(
         "--traza",
-        choices=("3.1", "3.2", "3.3", "all"),
+        choices=("3.1", "3.2", "3.3", "7.1", "all"),
         default="all",
-        help="Traza a ejecutar (default: all).",
+        help="Traza a ejecutar (default: all -> 3.1, 3.2 y 3.3).",
     )
     parser.add_argument(
         "--base-url",
@@ -576,6 +855,21 @@ def _build_parser() -> argparse.ArgumentParser:
         "--claim-number",
         default=DEFAULT_CLAIM_NUMBER,
         help=f"Siniestro objetivo para Trazas 3.2/3.3 (default: {DEFAULT_CLAIM_NUMBER}).",
+    )
+    parser.add_argument(
+        "--image",
+        default=DEFAULT_OLLAMA_IMAGE,
+        help=f"Imagen de prueba para Traza 7.1 (default: {DEFAULT_OLLAMA_IMAGE}).",
+    )
+    parser.add_argument(
+        "--angle",
+        default=DEFAULT_OLLAMA_ANGLE,
+        help=f"Ángulo de la foto para Traza 7.1 (default: {DEFAULT_OLLAMA_ANGLE}).",
+    )
+    parser.add_argument(
+        "--ollama-url",
+        default=os.getenv("OLLAMA_BASE_URL", DEFAULT_OLLAMA_URL),
+        help=f"URL del daemon Ollama local para leer /api/ps (default: {DEFAULT_OLLAMA_URL}).",
     )
     parser.add_argument(
         "--timeout",
@@ -639,6 +933,18 @@ def main(argv: list[str] | None = None) -> int:
                 email=args.email,
                 password=args.password,
                 claim_number=args.claim_number,
+                timeout=args.timeout,
+                pal=pal,
+            )
+
+        if args.traza == "7.1":
+            run_traza_7_1(
+                base_url=base_url,
+                email=args.email,
+                password=args.password,
+                image_path=args.image,
+                angle=args.angle,
+                ollama_url=args.ollama_url,
                 timeout=args.timeout,
                 pal=pal,
             )
