@@ -345,33 +345,36 @@
         <span class="section-tag">Sistema en Producción</span>
       </h2>
 
-      <h3 id="sec1-1-heading">1.1 Lógica de Negocio, Frontera IA/Determinismo y Consolidación Productiva</h3>
+      <h3 id="sec1-1-heading">1.1 Flujo General y Separación entre IA y Cálculo Determinístico</h3>
       <p class="section-intro">
-        La solución desplegada en producción (<code>Vercel</code> + <code>Render</code> + <code>Supabase PostgreSQL 16/pgvector/Storage S3</code> + <code>Upstash Redis</code> + <code>VLM Strategy</code>) implementa un flujo de auditoría en cuatro etapas estrictamente desacopladas. Cada fotografía atraviesa primero validaciones físicas en el navegador y en CPU a costo nulo antes de habilitar el razonamiento multimodal y la liquidación financiera determinística.
+        Cada siniestro recorre cuatro etapas separadas: <strong>(1)</strong> el celular del taller valida y comprime las fotos; <strong>(2)</strong> el backend las valida en CPU, sin llamar a la IA; <strong>(3)</strong> el modelo de visión (VLM) describe los daños; y <strong>(4)</strong> un motor determinístico en Python calcula la liquidación. El criterio de diseño principal es que <strong>el VLM no devuelve ningún monto</strong>: todos los importes se calculan en código. En producción corre sobre Vercel (frontend), Render (API), Supabase (PostgreSQL + <code>pgvector</code> + Storage) y Upstash (Redis).
       </p>
 
       <div class="arch-pillars-grid avoid-break">
         <article class="arch-pillar-card">
-          <h4 class="arch-pillar-title">Entradas y Borde (Edge)</h4>
+          <h4 class="arch-pillar-title">&#9312; Validación previa al VLM</h4>
           <p class="arch-pillar-body">
-            Flujo guiado de <strong>5 pasos en cliente</strong> (hasta <strong>10 fotos</strong> por ingesta en <code>upload-pack</code> y hasta <strong>6</strong> enviadas al VLM; <code>JPEG</code>/<code>PNG</code>/<code>WebP</code>, <code>&le; 15 MB</code>), pre-comprimidas a WebP <code>1024&times;1024</code> y pre-validadas (<code>compressAndValidateImage</code> en <code>imageCompressor.ts</code>, incorporando la devolución docente), junto al relato de denuncia y el presupuesto de taller (manual u OCR vía <code>POST /v1/claims/budgets/parse-document</code>).
+            <strong>Las fotos inválidas se rechazan en CPU, sin costo de tokens.</strong> El taller sigue un asistente de 5 pasos y sube hasta 10 fotos (JPEG, PNG o WebP, máx. 15 MB). El navegador las comprime a WebP 1024&times;1024 antes del upload (pedido de la devolución docente) y el backend rechaza las borrosas u oscuras con OpenCV. Al VLM se envían como máximo 6. Con las fotos viajan el relato de la denuncia y el presupuesto del taller, cargado a mano o leído por OCR desde un PDF.
           </p>
         </article>
         <article class="arch-pillar-card">
-          <h4 class="arch-pillar-title">Frontera Quirúrgica IA vs. Determinismo</h4>
+          <h4 class="arch-pillar-title">&#9313; Percepción (IA) vs. cálculo (Python)</h4>
           <p class="arch-pillar-body">
-            El VLM razona únicamente sobre evidencia física (<code>PieceCode</code>, <code>PhysicalSeverity</code>, <code>TechnicalAction</code>, BBoxes normalizados <code>[ymin, xmin, ymax, xmax]</code> y preexistencias) bajo <code>VlmPerceptionOutput</code> (<code>ConfigDict(extra="forbid")</code>, <strong>0 campos monetarios</strong>). El 100% del cálculo financiero (Baremo CESVI, repuestos OEM por VIN, franquicia <code>FIJA</code> / <code>PORCENTUAL_SUMA</code> / <code>PORCENTUAL_DANO</code>, Destrucción Total <code>&ge; 80.00%</code> y SLA 30 días Art. 56 Ley 17.418) corre en Python con <code>decimal.Decimal</code> (<code>ROUND_HALF_UP</code>) y columnas SQL <code>NUMERIC(14,2)</code>.
+            <strong>El VLM solo devuelve datos de percepción:</strong> pieza, severidad, acción sugerida, <em>bounding box</em> del daño y preexistencia. La respuesta se valida con un esquema Pydantic cerrado (<code>extra="forbid"</code>) que no tiene campos monetarios: si llega un campo extra, como un precio, la validación falla. Baremo CESVI, repuestos OEM por VIN, franquicia, Destrucción Total (&ge; 80%) y plazo de 30 días (Art. 56, Ley 17.418) se calculan en Python con <code>Decimal</code> y se guardan como <code>NUMERIC(14,2)</code>.
           </p>
         </article>
         <article class="arch-pillar-card">
-          <h4 class="arch-pillar-title">Consolidación Entrega 1 &rarr; Producción</h4>
+          <h4 class="arch-pillar-title">&#9314; Cambios respecto de la Entrega 1</h4>
           <p class="arch-pillar-body">
-            (1) Compresión WebP y filtro óptico en cliente previo a la red; (2) Orquestador resiliente asíncrono en FastAPI (<code>VLMOrchestrator</code> + <code>tenacity</code> 1+3 reintentos + <code>RedisCircuitBreaker</code> + <code>dlq:vlm_failed</code>) evitando sobrecosto de workers Celery separados en nube gratuita; (3) Embeddings <code>768d</code> normalizados L2 (<code>Perceptual768EmbeddingProvider</code> / <code>SigLipLocalEmbeddingProvider</code>) indexados en <code>pgvector</code> HNSW con <code>statement_timeout</code> de <code>500 ms</code>.
+            <strong>Se simplificó la arquitectura para desplegarla en planes gratuitos.</strong> (1) La compresión y el filtro óptico pasaron al cliente, antes del upload. (2) Los workers Celery se reemplazaron por un orquestador asíncrono dentro de FastAPI, con 3 reintentos, <em>circuit breaker</em> y una DLQ en Redis, para no depender de un servicio de workers aparte. (3) Cada foto genera un <em>embedding</em> de 768 dimensiones que se compara en <code>pgvector</code> (timeout de 500 ms) para detectar fotos reutilizadas de otros siniestros.
           </p>
         </article>
       </div>
 
-      <h3 id="sec1-2-heading">1.2 Diagrama de Arquitectura Definitiva en Producción</h3>
+      <h3 id="sec1-2-heading">1.2 Diagrama de Arquitectura en Producción</h3>
+      <p class="section-intro">
+        <strong>Cómo leerlo:</strong> de arriba hacia abajo, en seis capas numeradas. El color indica la responsabilidad de cada componente: azul, cliente y perímetro (auth, middlewares); verde agua, validación forense en CPU (rojo, rechazo); ámbar, IA; verde, cálculo determinístico; gris, persistencia. Las flechas punteadas son accesos secundarios (rate limiting, encolado y lecturas).
+      </p>
       <figure class="diagram-card diagram-card--tall avoid-break">
         <div class="mermaid" role="img" aria-labelledby="fig-1-1-caption">
 flowchart TB
@@ -449,14 +452,14 @@ flowchart TB
     PDFEXP -.->|Lee dictamen| PG
         </div>
         <figcaption class="diagram-caption" id="fig-1-1-caption">
-          Figura 1.1: Arquitectura Técnica Definitiva de VisioPeritaje IA en Producción — Cliente Edge, Perímetro OWASP/RLS, Barrera Forense USD 0, Plano IA Local-Ready (VLM, Embeddings y Budget OCR), Motor Determinístico + Export PDF y Persistencia Híbrida.
+          Figura 1.1: Arquitectura en producción — cliente web, perímetro de seguridad, validación forense en CPU, proveedores de IA intercambiables (nube o local), motor de liquidación y persistencia.
         </figcaption>
       </figure>
 
       <div class="page-break"></div>
-      <h3 id="sec1-3-heading">1.3 Diagrama UML de Secuencia: Interacción de Métodos, Contratos y Excepciones</h3>
+      <h3 id="sec1-3-heading">1.3 Diagrama de Secuencia: Flujo End-to-End de un Siniestro</h3>
       <p class="section-intro">
-        La traza secuencial end-to-end respeta UML 2.5 (retornos siempre a través del invocador <code>API</code>, barras de activación y fragmentos <code>loop</code>/<code>alt</code>/<code>opt</code>): documenta la separación real entre ingesta forense CPU, cola Redis <code>queue:evidence_analysis</code>, bloqueo pesimista anti-TOCTOU (<code>SELECT ... FOR UPDATE</code>) dentro de <code>VLMOrchestrator</code> y <code>SettlementEngine</code>, verificación previa del Circuit Breaker y liquidación ACID con sign-off ERP.
+        Recorre un siniestro en tres fases: <strong>Fase 1</strong>, upload de fotos y validación forense; <strong>Fase 2</strong>, búsqueda de duplicados en <code>pgvector</code>, control de presupuesto de tokens y, si corresponde, llamada al VLM; <strong>Fase 3</strong>, liquidación en Python y <em>sign-off</em> del perito. Los fragmentos <code>alt</code> modelan los casos de error: en la Fase 1 una foto inválida devuelve 422/413; en la Fase 2 (timeout, cuota excedida, circuit breaker abierto) el expediente pasa a estado degradado o a revisión manual en lugar de devolver un error 500. Cada expediente se bloquea con <code>SELECT ... FOR UPDATE</code> mientras se procesa, para evitar liquidaciones concurrentes.
       </p>
 
       <figure class="diagram-card diagram-card--tall avoid-break">
@@ -590,14 +593,14 @@ sequenceDiagram
     deactivate API
         </div>
         <figcaption class="diagram-caption" id="fig-1-2-caption">
-          Figura 1.2: Diagrama UML 2.5 de Secuencia End-to-End — Ingesta Forense CPU + Cola Redis, Screening Antifraude pgvector (&ge; 0.88), Circuit Breaker previo al VLM y Liquidación Determinística con Sign-Off ERP.
+          Figura 1.2: Secuencia UML 2.5 de un siniestro — filtro forense, búsqueda de fotos recicladas (similitud &ge; 0,88), consulta a la IA protegida por circuit breaker y liquidación con firma del perito.
         </figcaption>
       </figure>
 
       <div class="page-break"></div>
-      <h3 id="sec1-4-heading">1.4 Diagramas UML de Clases: Patrón Strategy, Contratos Cerrados y Excepciones</h3>
+      <h3 id="sec1-4-heading">1.4 Diagramas de Clases: Patrón Strategy, Contratos y Excepciones</h3>
       <p class="section-intro">
-        El modelo orientado a objetos se presenta en dos vistas UML 2.5 complementarias: la <strong>Figura 1.3a</strong> documenta la portabilidad <em>Local-Ready</em> con todas sus interfaces abstractas e implementaciones concretas (<code>VLM</code>, <code>Embeddings</code> y <code>Storage</code>), mientras que la <strong>Figura 1.3b</strong> detalla los contratos Pydantic v2 cerrados (<code>extra="forbid"</code>, cero campos monetarios) y las tres jerarquías completas de excepciones tipadas.
+        La <strong>Figura 1.3a</strong> muestra cómo se desacopla el proveedor de IA: el orquestador depende solo de interfaces (<code>VLMProviderInterface</code>, <code>EmbeddingProviderInterface</code>, <code>StorageAdapter</code>) y cada proveedor &mdash;Gemini, Ollama, Mock, S3 o disco local&mdash; es una implementación que se selecciona por variable de entorno (patrón <em>Strategy</em>). La <strong>Figura 1.3b</strong> muestra los contratos de respuesta del VLM (esquemas cerrados, sin montos) y las tres jerarquías de excepciones: IA, forense y liquidación.
       </p>
 
       <figure class="diagram-card diagram-card--compact avoid-break">
@@ -700,7 +703,7 @@ classDiagram
     StorageAdapter &lt;|.. LocalStorageAdapter
         </div>
         <figcaption class="diagram-caption" id="fig-1-3a-caption">
-          Figura 1.3a: Diagrama UML 2.5 de Clases — Orquestador Resiliente y Patrón Strategy Local-Ready (VLM, Embeddings 768d y StorageAdapter) con todas sus implementaciones concretas.
+          Figura 1.3a: Clases UML 2.5 — el orquestador depende de interfaces; cada proveedor de IA, embeddings y almacenamiento es una implementación intercambiable (patrón Strategy).
         </figcaption>
       </figure>
 
@@ -847,65 +850,68 @@ classDiagram
           </div>
         </div>
         <figcaption class="diagram-caption" id="fig-1-3b-caption">
-          Figura 1.3b: Diagrama UML 2.5 de Clases — Contratos Pydantic v2 Cerrados (arriba, <code>ConfigDict(extra="forbid")</code>, 0 montos) y Jerarquías Completas de Excepciones Tipadas (abajo: VLM, Forense y Liquidación).
+          Figura 1.3b: Clases UML 2.5 — arriba, lo que la IA puede devolver (<code>extra="forbid"</code>, sin montos); abajo, los errores tipados de IA, forense y liquidación.
         </figcaption>
       </figure>
 
       <div class="page-break"></div>
-      <h3 id="sec1-5-heading">1.5 Contratos de Serialización y Matriz de Control de Excepciones</h3>
+      <h3 id="sec1-5-heading">1.5 Manejo de Errores y Excepciones</h3>
+      <p class="section-intro">
+        Cada falla prevista tiene una excepción tipada y una respuesta HTTP definida. Criterio general: las entradas inválidas se rechazan antes de llamar al VLM, y si el VLM falla, el expediente se deriva a revisión manual.
+      </p>
       <div tabindex="0" role="region" aria-labelledby="sec1-5-heading" class="table-wrapper">
-        <table class="data-table" style="--label-1: 'Excepción / Control'; --label-2: 'HTTP / Código'; --label-3: 'Mecanismo Determinístico Implementado'; --label-4: 'Impacto Operativo / FinOps';">
+        <table class="data-table" style="--label-1: 'Error / Control'; --label-2: 'Respuesta HTTP'; --label-3: 'Qué hace el sistema'; --label-4: 'Para qué sirve';">
           <thead>
             <tr>
-              <th scope="col">Excepción / Control</th>
-              <th scope="col">HTTP / Código</th>
-              <th scope="col">Mecanismo Determinístico Implementado</th>
-              <th scope="col">Impacto Operativo / FinOps</th>
+              <th scope="col">Error / Control</th>
+              <th scope="col">Respuesta HTTP</th>
+              <th scope="col">Qué hace el sistema</th>
+              <th scope="col">Para qué sirve</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <th scope="row"><code>OpticalQualityError</code> (<code>forensics.py</code>)</th>
               <td><span class="badge badge-danger">422</span><br><code>EXC_01_OPTICAL_QUALITY</code></td>
-              <td>OpenCV rechaza fotos con varianza Laplaciana <code>&le; 100</code> o brillo medio <code>&le; 30</code> antes de persistir en S3 o invocar IA.</td>
-              <td>Costo VLM <code>USD 0.00</code>; elimina alucinaciones por capturas borrosas u oscuras.</td>
+              <td>OpenCV mide nitidez (varianza Laplaciana <code>&le; 100</code>) y brillo (<code>&le; 30</code>) y rechaza la foto antes de guardarla o mandarla a la IA.</td>
+              <td>Costo de IA <code>USD 0.00</code> para esa foto; reduce alucinaciones sobre imágenes borrosas u oscuras.</td>
             </tr>
             <tr>
               <th scope="row"><code>PayloadTooLargeError</code> / <code>UnsupportedMediaTypeError</code></th>
               <td><span class="badge badge-warning">413</span> / <span class="badge badge-danger">422</span></td>
-              <td>Valida magic bytes (<code>JPEG</code>/<code>PNG</code>/<code>WebP</code>) y límite físico duro de <code>15 MB</code> en gateway y pipeline forense (junto a <code>EmptyPayloadError</code>, <code>CorruptImageError</code> y <code>ForensicsTimeoutError</code>).</td>
-              <td>Bloquea payloads malformados o saturación de memoria en el contenedor Render.</td>
+              <td>Valida los <em>magic bytes</em> del archivo (no solo la extensión) y rechaza todo lo que supere <code>15 MB</code>. También cubre archivos vacíos, corruptos o que tardan demasiado en procesarse.</td>
+              <td>Protege la memoria del contenedor frente a archivos malformados o demasiado grandes.</td>
             </tr>
             <tr>
               <th scope="row"><code>FraudScreeningResult</code> (dataclass <code>EXC-03</code>) / <code>ScreeningTimeoutError</code></th>
               <td><span class="badge badge-success">200</span><br><code>BLOQUEADO_ANTIFRAUDE</code></td>
-              <td><code>pgvector</code> HNSW evalúa similitud coseno <code>&ge; 0.88</code> contra histórico con <code>statement_timeout 500 ms</code> (<code>FraudScreeningMatch</code> es dataclass, no excepción).</td>
-              <td>Frena fotos recicladas; ante <code>ScreeningTimeoutError</code> encola en <code>dlq:vlm_failed</code> y degrada a <code>DERIVADO_PERITAJE_MANUAL</code> (<code>PGVECTOR_SCREENING_TIMEOUT</code>).</td>
+              <td>Compara el <em>embedding</em> de cada foto con el histórico en <code>pgvector</code> (HNSW); con similitud coseno <code>&ge; 0.88</code> marca sospecha de fraude. Timeout de la consulta: <code>500 ms</code>.</td>
+              <td>Detecta fotos reutilizadas. Si la consulta excede el timeout, el caso pasa a <code>DERIVADO_PERITAJE_MANUAL</code>.</td>
             </tr>
             <tr>
               <th scope="row"><code>VLMTransientError</code> (<code>429</code>, <code>5xx</code>, Timeout) &amp; <code>RedisCircuitBreaker</code></th>
               <td><span class="badge badge-success">200</span> degradado<br><code>DLQ</code></td>
-              <td><code>tenacity</code> (1+3 intentos con backoff exponencial + full jitter), verificación previa del Circuit Breaker, failover opcional y encolado en <code>dlq:vlm_failed</code>.</td>
-              <td>Alta disponibilidad: nunca devuelve HTTP 500 ni pierde expedientes dentro del SLA Art. 56.</td>
+              <td>Hasta 3 reintentos con <em>backoff</em> exponencial y <em>jitter</em> (<code>tenacity</code>). Ante fallas repetidas, el <em>circuit breaker</em> se abre y los casos se encolan en la DLQ <code>dlq:vlm_failed</code>.</td>
+              <td>La API responde 200 con estado degradado en lugar de 500, y el expediente queda en cola para procesarse dentro del plazo de 30 días (Art. 56).</td>
             </tr>
             <tr>
               <th scope="row"><code>VLMInvalidResponseError</code> (<code>VLMPermanentError</code>)</th>
               <td><span class="badge badge-success">200</span> degradado<br><code>VLM_UNAVAILABLE_DLQ</code></td>
-              <td><code>parse_vlm_perception()</code> valida JSON contra <code>VlmPerceptionOutput</code> (<code>extra="forbid"</code>) y rechaza cualquier campo monetario o malformado. Sin reintentos; registra <code>error_code="VLM_INVALID_RESPONSE"</code> en <code>dlq:vlm_failed</code>.</td>
-              <td>Garantiza la frontera quirúrgica IA vs. finanzas antes de escribir en PostgreSQL (o <code>CIRCUIT_BREAKER_OPEN</code> si abre el breaker).</td>
+              <td>Valida la respuesta contra el esquema cerrado <code>VlmPerceptionOutput</code>: si trae un campo extra (por ejemplo, un precio) o JSON malformado, se descarta sin reintentar y se registra en <code>dlq:vlm_failed</code>.</td>
+              <td>Impide que valores generados por el VLM lleguen a la base de datos o a la liquidación.</td>
             </tr>
             <tr>
               <th scope="row"><code>SettlementConflictError</code> / <code>SettlementForbiddenError</code> / <code>RateLimitExceededError</code></th>
               <td><span class="badge badge-warning">409</span> / <span class="badge badge-danger">403</span> / <span class="badge badge-warning">429</span></td>
-              <td>Impide doble liquidación o bloqueo anti-TOCTOU, exige rol <code>GERENTE_ANTIFRAUDE</code> para destrabar fraude y aplica rate-limit Redis Fixed Window Lua por IP/usuario.</td>
-              <td>Integridad contable ACID, trazabilidad inmutable en <code>AuditLog</code> y defensa OWASP API4.</td>
+              <td>Evita la doble liquidación con bloqueo de fila, exige el rol <code>GERENTE_ANTIFRAUDE</code> para desbloquear un caso marcado como fraude y aplica <em>rate limiting</em> por IP y usuario en Redis.</td>
+              <td>Integridad transaccional (ACID), registro de cada acción en <code>AuditLog</code> y mitigación de OWASP API4.</td>
             </tr>
           </tbody>
         </table>
       </div>
 
       <div class="callout callout-info avoid-break">
-        <strong>Política OWASP API3 · Cero Stack Traces en Cliente:</strong> Toda excepción controlada o inesperada atraviesa <code>_build_error_response()</code> en <code>backend/app/main.py</code>, devolviendo un sobre uniforme <code>{ error: { code, message, request_id } }</code> con cabeceras de seguridad (<code>X-Content-Type-Options: nosniff</code>, <code>X-Frame-Options: DENY</code>, <code>HSTS</code>, <code>CSP</code>) y trazabilidad en logs JSON con PII enmascarada (<code>mask_pii</code>).
+        <strong>Sin stack traces en las respuestas (OWASP API3):</strong> toda excepción, prevista o no, pasa por <code>_build_error_response()</code> en <code>backend/app/main.py</code>, que devuelve siempre el mismo formato <code>{ error: { code, message, request_id } }</code> con cabeceras de seguridad (<code>X-Content-Type-Options: nosniff</code>, <code>X-Frame-Options: DENY</code>, <code>HSTS</code>, <code>CSP</code>) y trazabilidad en logs JSON con PII enmascarada (<code>mask_pii</code>).
       </div>
     </section>
 
@@ -923,10 +929,10 @@ classDiagram
       </h2>
 
       <p class="section-intro">
-        La selección tecnológica de <strong>VisioPeritaje IA</strong> responde a cuatro criterios de ingeniería verificables: (1) rendimiento asíncrono en I/O hacia modelos multimodales; (2) persistencia relacional <strong>ACID</strong> unificada con búsqueda vectorial <code>pgvector</code> y aislamiento multi-tenant <strong>RLS</strong>; (3) economía operativa con costo <code>USD 0</code> en la barrera forense y despliegue cloud MVP; y (4) portabilidad 12-Factor <em>Local-Ready</em> sin <em>vendor lock-in</em>.
+        El stack se eligió con cuatro criterios: <strong>(1)</strong> I/O asíncrono para manejar llamadas lentas al VLM sin bloquear el servidor; <strong>(2)</strong> una sola base relacional con transacciones ACID, búsqueda vectorial y aislamiento por aseguradora (RLS); <strong>(3)</strong> costo de infraestructura <code>USD 0</code> en la etapa MVP; y <strong>(4)</strong> poder cambiar de proveedor por configuración, sin reescribir código. Para cada componente se indica qué se eligió y qué alternativa se descartó.
       </p>
 
-      <h3 id="sec2-1-heading">2.1 Matriz Obligatoria de Stack Tecnológico y Alternativas Descartadas</h3>
+      <h3 id="sec2-1-heading">2.1 Matriz de Stack Tecnológico y Alternativas Descartadas</h3>
       <div tabindex="0" role="region" aria-labelledby="sec2-1-heading" class="table-wrapper">
         <table class="data-table stack-table" style="--label-1: 'Componente'; --label-2: 'Tecnología Seleccionada'; --label-3: 'Justificación Técnica (Por qué esta y no otra)';">
           <thead>
@@ -940,74 +946,78 @@ classDiagram
             <tr>
               <th scope="row">Frontend</th>
               <td><code>React 19</code> + <code>TypeScript 5.7</code> + <code>Vite 6</code> + <code>Tailwind CSS 4</code> + <code>Lucide</code> (+ Canvas API en <code>imageCompressor.ts</code>)</td>
-              <td>Frente a <strong>Streamlit</strong>, <strong>Next.js (SSR)</strong> y <strong>Flutter</strong>: permite interactividad de precisión en la consola de peritos (bounding boxes SVG sobre evidencia, comparador visual contra fotos de alta de póliza y ajuste auditado de baremos CESVI) y captura móvil guiada con siluetas y compresión WebP <code>1024&times;1024</code> en navegador antes del upload; ofrece compilación SPA rápida vía CDN sin costo de servidor SSR ni fricción de instalación nativa en talleres.</td>
+              <td><strong>Por qué:</strong> la consola del perito necesita una UI interactiva (<em>bounding boxes</em> SVG sobre la evidencia, comparador con las fotos de alta de póliza, ajuste de baremos) y el cliente móvil comprime las fotos con Canvas antes del upload. Al ser una SPA estática, se sirve desde CDN sin servidor propio y no requiere instalación en el taller.<br><strong>Descartado:</strong> <strong>Streamlit</strong> (limitado para UI interactiva a medida), <strong>Next.js SSR</strong> (agrega un servidor que este caso no necesita) y <strong>Flutter</strong> (requiere instalar una app nativa).</td>
             </tr>
             <tr>
               <th scope="row">Backend</th>
               <td><code>Python 3.12</code> + <code>FastAPI 0.115</code> + <code>Uvicorn</code> + <code>Pydantic v2</code> + <code>SQLAlchemy 2 Async</code> (<code>asyncpg</code>)</td>
-              <td>Frente a <strong>Node.js/Express</strong> y <strong>Go</strong>: provee I/O asíncrono no bloqueante ideal para concurrencia de peticiones HTTP y latencias hacia APIs VLM (<code>httpx.AsyncClient</code>), validación de esquemas cerrados en Rust mediante Pydantic v2 (<code>extra="forbid"</code>), aritmética monetaria exacta nativa con <code>decimal.Decimal</code> (<code>ROUND_HALF_UP</code>) e integración directa en el mismo proceso con el ecosistema científico de visión en CPU (<code>OpenCV</code>, <code>Pillow</code>, <code>NumPy</code>, <code>ExifRead</code>) sin microservicios puente.</td>
+              <td><strong>Por qué:</strong> la carga es mayormente I/O (esperar respuestas del VLM y de la base), y FastAPI con <code>async</code> atiende muchas requests concurrentes sin bloquear. Python aporta además <code>decimal.Decimal</code> para aritmética monetaria exacta, Pydantic v2 para validar esquemas cerrados y OpenCV/Pillow para el pipeline forense, todo en el mismo proceso.<br><strong>Descartado:</strong> <strong>Node.js/Express</strong> y <strong>Go</strong>: habrían requerido un microservicio aparte en Python para el procesamiento de imágenes.</td>
             </tr>
             <tr>
               <th scope="row">Base de Datos</th>
               <td><code>Supabase PostgreSQL 16</code> + <code>pgvector</code> (índice HNSW) + <code>Alembic</code> + <code>RLS</code></td>
-              <td>Frente a <strong>SQLite</strong>, <strong>ChromaDB/Pinecone</strong> externos y <strong>MongoDB</strong>: unifica garantías <strong>ACID</strong> con bloqueos pesimistas (<code>SELECT ... FOR UPDATE</code>), columnas contables <code>NUMERIC(14,2)</code>, aislamiento multi-tenant nativo a nivel de motor (<strong>Row-Level Security</strong> vía <code>SET LOCAL app.tenant_id</code>) y búsqueda por similitud coseno <code>vector(768)</code> en una única transacción SQL; elimina la doble escritura y desincronización de una base vectorial separada y supera las limitaciones de concurrencia de SQLite.</td>
+              <td><strong>Por qué:</strong> una sola base cubre, dentro de la misma transacción, montos exactos (<code>NUMERIC(14,2)</code>), bloqueo pesimista de expedientes (<code>SELECT ... FOR UPDATE</code>), aislamiento multi-tenant (<strong>Row-Level Security</strong>) y búsqueda por similitud (<code>vector(768)</code> con índice HNSW).<br><strong>Descartado:</strong> <strong>SQLite</strong> (escrituras concurrentes limitadas), <strong>ChromaDB/Pinecone</strong> (una segunda base a mantener sincronizada) y <strong>MongoDB</strong> (sin Row-Level Security ni claves foráneas para la parte contable).</td>
             </tr>
             <tr>
               <th scope="row">Modelo de IA</th>
               <td><code>Google Gemini</code> (<code>gemini-3.5-flash</code> configurado como Tier 1; mediciones con <code>gemini-3-flash-preview</code>) + <code>Ollama Local</code> (<code>qwen2.5vl:7b</code>) vía <code>VLMProviderInterface</code></td>
-              <td>Se eligió <strong>Gemini</strong> porque ya se contaba con suscripción/API activa y por su bajo costo por token frente a <strong>GPT-4o</strong> o <strong>Claude 3.7 Sonnet</strong>. En las mediciones reales de producción (16&ndash;17/12, con <code>gemini-3-flash-preview</code>, el Tier 1 vigente en esas fechas) arrojó un costo de apenas <code>USD 0,0013&ndash;0,0015</code> por siniestro (~<code>2.404&ndash;2.518</code> tokens totales; tarifa base Tier 1 de <code>USD 0,30/1M</code> entrada y <code>USD 2,50/1M</code> salida), latencias rápidas de <code>2,7&ndash;3,0 s</code> (muy por debajo del límite de <code>6 s</code>) y soporte nativo de salida JSON estricta para evitar campos monetarios. Además, el diseño permite cambiar a <strong>Ollama local</strong> (<code>USD 0</code>/token) solo tocando la variable <code>LLM_BACKEND</code>. <strong>Cambio de modelo durante el desarrollo:</strong> todas las mediciones de este informe (16&ndash;17/12) se hicieron con <code>gemini-3-flash-preview</code>. El 17/12 se actualizó el modelo por defecto a <code>gemini-3.5-flash</code>, una versión más reciente que ya no es <em>preview</em> (commit <code>814a76c</code>). Solo cambió una variable de configuración (<code>GEMINI_MODEL_TIER1</code>), sin tocar contratos ni lógica. Por eso el informe muestra el modelo medido junto a las cifras y el modelo configurado en la arquitectura.</td>
+              <td><strong>Por qué:</strong> ya había una API key activa y su costo por token es menor que el de las alternativas evaluadas. Medido en producción: <code>USD 0,0013&ndash;0,0015</code> por siniestro (~2.400&ndash;2.500 tokens a <code>USD 0,30/1M</code> de entrada y <code>USD 2,50/1M</code> de salida), en <code>2,7&ndash;3,0 s</code> (el límite es <code>6 s</code>), con salida JSON estricta. Como el acceso pasa por <code>VLMProviderInterface</code>, cambiar a <strong>Ollama local</strong> (<code>USD 0</code> por token) se hace con la variable <code>LLM_BACKEND</code>.<br><strong>Descartado:</strong> <strong>GPT-4o</strong> y <strong>Claude 3.7 Sonnet</strong>, por costo por token.</td>
             </tr>
             <tr>
               <th scope="row">Orquestación</th>
               <td><strong>Código Propio en Python</strong> (<code>VLMOrchestrator</code> + <code>httpx</code> + <code>tenacity</code>)</td>
-              <td>En lugar de usar frameworks pesados como <strong>LangChain</strong> o herramientas externas como <strong>n8n</strong>, el flujo se programó directamente en Python para tener control total, menos dependencias y un código fácil de entender y auditar. El orquestador ejecuta los pasos en orden claro (valida fotos &rarr; busca fraude &rarr; consulta a la IA &rarr; guarda el dictamen) y resuelve los errores sin romper la app: si la API externa demora (límite de <code>25 s</code>) o falla, reintenta automáticamente hasta 3 veces; si el proveedor cae de forma repetida, pausa los envíos temporalmente y deriva el siniestro a una lista de pendientes manuales sin perder el caso, controlando además que ningún siniestro gaste más de <code>USD 0,025</code>.</td>
+              <td><strong>Por qué:</strong> el flujo es corto y fijo (validar fotos &rarr; buscar duplicados &rarr; llamar al VLM &rarr; guardar el dictamen), así que implementarlo directamente en Python deja un código explícito y fácil de auditar. El orquestador aplica timeout de <code>25 s</code>, hasta 3 reintentos, <em>circuit breaker</em>, derivación a revisión manual y un tope de gasto de <code>USD 0,025</code> por siniestro.<br><strong>Descartado:</strong> <strong>LangChain</strong> y <strong>n8n</strong>: agregan dependencias y capas de abstracción que un flujo lineal no necesita.</td>
             </tr>
             <tr>
               <th scope="row">Despliegue / Hosting</th>
               <td><code>Vercel</code> (Frontend) + <code>Render</code> Docker (API) + <code>Supabase</code> (PG/S3) + <code>Upstash</code> (Redis) + <code>Docker Compose</code> local</td>
-              <td>Se eligieron los planes gratuitos (<em>free tier</em>) por tratarse de una muestra funcional (<strong>MVP</strong>) con costo mensual de <code>USD 0</code>, y porque su integración directa con GitHub es muy sencilla: cada <em>push</em> compila y despliega automáticamente con HTTPS listo, evitando la configuración compleja de redes, permisos y costos fijos de <strong>AWS</strong> o <strong>GCP</strong> en esta etapa. Al estar el backend dockerizado, migrar luego a infraestructura paga no requiere reescribir código.</td>
+              <td><strong>Por qué:</strong> para un MVP, los planes gratuitos dejan la infraestructura en <code>USD 0</code> por mes, y cada <em>push</em> a GitHub dispara build y deploy automáticos con HTTPS. Como el backend está en Docker, pasar a infraestructura paga no requiere reescribir código.<br><strong>Descartado:</strong> <strong>AWS</strong> y <strong>GCP</strong> en esta etapa, por la configuración de red, IAM y costos fijos que implican.</td>
             </tr>
           </tbody>
         </table>
       </div>
 
+      <div class="callout callout-info avoid-break">
+        <strong>Cambio de modelo durante el desarrollo:</strong> todas las mediciones de este informe (16&ndash;17/12) se hicieron con <code>gemini-3-flash-preview</code>, el Tier 1 vigente en esas fechas. El 17/12 el modelo por defecto pasó a <code>gemini-3.5-flash</code>, que ya no es <em>preview</em> (commit <code>814a76c</code>). Solo cambió una variable (<code>GEMINI_MODEL_TIER1</code>), sin tocar contratos ni lógica; por eso el informe muestra el modelo medido junto a cada cifra.
+      </div>
+
       <div class="page-break"></div>
-      <h3 id="sec2-2-heading">2.2 Componentes Especializados de Soporte (Caché, Storage WORM, Forense y Seguridad)</h3>
+      <h3 id="sec2-2-heading">2.2 Componentes de Soporte: caché, almacenamiento, forense y seguridad</h3>
       <div tabindex="0" role="region" aria-labelledby="sec2-2-heading" class="table-wrapper">
-        <table class="data-table stack-table" style="--label-1: 'Capa de Soporte'; --label-2: 'Tecnología Implementada'; --label-3: 'Decisión de Ingeniería y Alternativa Descartada';">
+        <table class="data-table stack-table" style="--label-1: 'Capa de Soporte'; --label-2: 'Tecnología Implementada'; --label-3: 'Para qué se usa y qué se descartó';">
           <thead>
             <tr>
               <th scope="col">Capa de Soporte</th>
               <th scope="col">Tecnología Implementada</th>
-              <th scope="col">Decisión de Ingeniería y Alternativa Descartada</th>
+              <th scope="col">Para qué se usa y qué se descartó</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <th scope="row">Caché, Cuotas y DLQ</th>
               <td><code>Upstash Redis 7</code> (<code>redis-py</code> async + fallback seguro en memoria)</td>
-              <td>Soporta rate limiting distribuido por IP/usuario (OWASP API4), estado del <code>RedisCircuitBreaker</code>, contadores FinOps en microdólares y cola <code>dlq:vlm_failed</code>; evita la complejidad operativa de RabbitMQ/Kafka o la pérdida de estado ante reinicios del contenedor.</td>
+              <td>Centraliza el <em>rate limiting</em> por IP y usuario (OWASP API4), el estado del <em>circuit breaker</em>, los contadores FinOps y la DLQ <code>dlq:vlm_failed</code>, de modo que ese estado persiste entre reinicios del contenedor. <strong>Descartado:</strong> RabbitMQ/Kafka, por la complejidad operativa frente al volumen esperado.</td>
             </tr>
             <tr>
               <th scope="row">Storage Inmutable (WORM)</th>
               <td><code>Supabase Storage</code> (S3 Compatible vía <code>boto3</code> + <code>StorageAdapter</code>; <code>MinIO</code> local)</td>
-              <td>Separa el bucket inmutable <code>evidence-raw</code> (original + <code>SHA-256</code>) de <code>evidence-webp</code> (<code>1024&times;1024</code> anonimizado); descarta guardar binarios en PostgreSQL (<em>bloat</em> de backups) o en el disco efímero de Render.</td>
+              <td>Dos buckets: <code>evidence-raw</code> guarda el original con su hash <code>SHA-256</code> (evidencia inmutable, WORM) y <code>evidence-webp</code> la versión 1024&times;1024 anonimizada que se muestra y se envía al VLM. <strong>Descartado:</strong> guardar binarios en PostgreSQL (backups pesados) o en el disco de Render (efímero, se pierde en cada deploy).</td>
             </tr>
             <tr>
               <th scope="row">Pipeline Forense CPU y Documentos</th>
               <td><code>OpenCV headless 4.10</code> + <code>Pillow 11</code> + <code>ExifRead 3.0</code> + <code>NumPy</code> + <code>fpdf2</code> / <code>openpyxl</code> / <code>pypdf</code></td>
-              <td>Resuelve nitidez (Laplaciano <code>&gt; 100</code>), brillo (<code>&gt; 30</code>), ELA, difuminado facial Haar (Ley 25.326), carga de Excel CESVI y exportación de PDF pericial en <code>183&ndash;502 ms</code> de CPU a <strong>USD 0</strong>, evitando desperdiciar tokens VLM en calidad fotográfica.</td>
+              <td>Resuelve en CPU todo lo que no requiere IA: nitidez (Laplaciano <code>&gt; 100</code>), brillo (<code>&gt; 30</code>), detección de retoques (ELA), difuminado de rostros (Ley 25.326), carga del Excel CESVI y PDF pericial, en <code>183&ndash;502 ms</code> de CPU y a <strong>USD 0</strong>. Así no se consumen tokens del VLM en evaluar la calidad de la foto.</td>
             </tr>
             <tr>
               <th scope="row">Identidad y Configuración Segura</th>
               <td><code>PyJWT</code> (HS256) + <code>argon2-cffi</code> + <code>pydantic-settings</code></td>
-              <td>Hashing de claves resistente a GPU (<code>Argon2id</code> frente a <code>bcrypt</code>/SHA-256), validación en arranque de secretos <code>&ge; 32</code> caracteres y bloqueo de <code>CORS *</code> cuando <code>APP_ENV=production</code>.</td>
+              <td>Hash de contraseñas con <code>Argon2id</code>, más resistente a ataques por GPU que <code>bcrypt</code> o SHA-256. Al arrancar en producción, la app se niega a iniciar si el secreto JWT es débil o tiene menos de <code>32</code> caracteres o si CORS está abierto a cualquier origen (<code>*</code>).</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <h3 id="sec2-3-heading">2.3 Proyección FinOps y Paridad 12-Factor (Docker Local vs. Producción Cloud)</h3>
+      <h3 id="sec2-3-heading">2.3 Costos (FinOps) y Paridad Local / Producción</h3>
       <div class="kpi-strip avoid-break" aria-label="Indicadores FinOps en Producción">
         <div class="kpi-card">
           <div class="kpi-label">Infraestructura MVP</div>
@@ -1071,7 +1081,7 @@ classDiagram
       </div>
 
       <div class="callout callout-success avoid-break">
-        <strong>Independencia de Proveedor (Zero Vendor Lock-In):</strong> Conmutar entre nube gestionada, despliegue on-premise corporativo o proveedor VLM exige únicamente modificar variables de entorno 12-Factor (<code>LLM_BACKEND</code>, <code>STORAGE_BACKEND</code>, <code>DATABASE_URL</code>, <code>REDIS_URL</code>), preservando intactos el esquema ACID/RLS y el motor determinístico de liquidación CESVI.
+        <strong>Independencia de proveedor:</strong> pasar de la nube a un despliegue on-premise, o de Gemini a un modelo local, requiere cambiar variables de entorno (<code>LLM_BACKEND</code>, <code>STORAGE_BACKEND</code>, <code>DATABASE_URL</code>, <code>REDIS_URL</code>). El esquema de base de datos, las políticas RLS y el motor de liquidación CESVI no cambian.
       </div>
     </section>
 
