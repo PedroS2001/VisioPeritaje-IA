@@ -44,6 +44,7 @@ import {
   type BudgetItemCreateRequest,
   type ClaimDetailResponse,
   type ItemAuditStatus,
+  type LiquidacionEstado,
   type PieceCode,
   type SettlementAdjustRequest,
   type SettlementAuditLineItem,
@@ -404,6 +405,21 @@ export function CesviAuditPanel({
     claim.estado === "RECHAZADO";
   const isBlockedByFraud =
     Boolean(liq?.bloqueada_por_fraude) || claim.flag_sospecha_fraude;
+  const isLiqBlockedView = isBlockedByFraud && !isFinalized;
+  const effectiveLiqStatus: LiquidacionEstado | null = isLiqBlockedView
+    ? "BLOQUEADA_ANTIFRAUDE"
+    : liqStatus;
+  const liqStatusBadgeClass =
+    effectiveLiqStatus === "BLOQUEADA_ANTIFRAUDE" ||
+    effectiveLiqStatus === "RECHAZADA"
+      ? "border border-rose-500/40 bg-rose-500/20 text-rose-200"
+      : effectiveLiqStatus === "DESTRUCCION_TOTAL"
+        ? "border border-orange-500/40 bg-orange-500/20 text-orange-200"
+        : effectiveLiqStatus === "PENDIENTE_SIGN_OFF"
+          ? "border border-amber-500/30 bg-amber-500/15 text-amber-200"
+          : effectiveLiqStatus === "APROBADA_OFICIAL"
+            ? "border border-emerald-500/30 bg-emerald-500/15 text-emerald-300"
+            : "border border-slate-700 bg-slate-800 text-slate-300";
 
   const canClearFraud =
     userRole === "GERENTE_ANTIFRAUDE" &&
@@ -1250,13 +1266,27 @@ export function CesviAuditPanel({
 
       {/* Liquidación Final compacta */}
       {liq ? (
-        <div className="rounded-xl border border-sky-500/40 bg-sky-950/20 p-3.5 space-y-2.5">
+        <div
+          className={`rounded-xl border p-3.5 space-y-2.5 ${
+            isLiqBlockedView
+              ? "border-rose-500/40 bg-rose-950/15"
+              : "border-sky-500/40 bg-sky-950/20"
+          }`}
+        >
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-sky-300">
+            <h3
+              className={`text-xs font-bold uppercase tracking-wider ${
+                isLiqBlockedView ? "text-rose-300" : "text-sky-300"
+              }`}
+            >
               Liquidación final
             </h3>
-            <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-              {liqStatus ? LIQUIDATION_STATUS_LABELS[liqStatus] : "—"}
+            <span
+              className={`rounded px-2 py-0.5 text-[10px] font-bold ${liqStatusBadgeClass}`}
+            >
+              {effectiveLiqStatus
+                ? LIQUIDATION_STATUS_LABELS[effectiveLiqStatus]
+                : "—"}
             </span>
           </div>
 

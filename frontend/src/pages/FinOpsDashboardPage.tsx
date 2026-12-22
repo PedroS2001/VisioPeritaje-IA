@@ -438,7 +438,10 @@ export function FinOpsDashboardPage({
                           decimals: 0,
                         })}{" "}
                         · Neto:{" "}
-                        <span className="text-sky-300">
+                        <span
+                          className="text-sky-300"
+                          title="Incluye indemnización por suma asegurada en casos de Destrucción Total (≥ 80%)"
+                        >
                           {formatArs(data.total_indemnizacion_neta_ars, {
                             decimals: 0,
                           })}
@@ -498,6 +501,11 @@ export function FinOpsDashboardPage({
                               <th
                                 scope="row"
                                 className="px-3 py-2.5 font-medium text-slate-100"
+                                title={
+                                  tier.vlm_model_tier === "TIER_2_PRO_V25"
+                                    ? "Agrupa escalamientos de alta complejidad (modelo actual: gemini-3.5-flash-lite; registros históricos pueden reflejar tarifas previas del tier)."
+                                    : undefined
+                                }
                               >
                                 {VLM_TIER_LABELS[tier.vlm_model_tier] ??
                                   tier.vlm_model_tier}

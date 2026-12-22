@@ -296,7 +296,7 @@ export function VehiclesPage({
               className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>+ Nuevo vehículo</span>
+              <span>Nuevo vehículo</span>
             </button>
           ) : (
             <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/90 px-3 text-xs font-medium text-slate-400">

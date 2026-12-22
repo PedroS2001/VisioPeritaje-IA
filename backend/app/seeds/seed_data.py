@@ -1442,7 +1442,7 @@ async def _seed_4_demo_cases(
                 prompt_tokens=2100,
                 completion_tokens=690,
                 total_tokens=2790,
-                telemetry_estimated_cost_usd=Decimal("0.011400"),
+                telemetry_estimated_cost_usd=Decimal("0.000486"),
                 max_cosine_similarity=Decimal("0.0300"),
                 duplicate_detected=False,
                 raw_structured_response_json={

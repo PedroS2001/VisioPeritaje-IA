@@ -817,7 +817,7 @@ export function MobileCapturePage({
                         className="inline-flex items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-300 transition-colors hover:bg-sky-500/20"
                       >
                         <Plus className="h-3 w-3" aria-hidden="true" />
-                        <span>+ Nuevo vehículo</span>
+                        <span>Nuevo vehículo</span>
                       </button>
                     ) : null}
                   </div>
@@ -844,7 +844,7 @@ export function MobileCapturePage({
                       ) : canCreateVehicleRole ? (
                         <span>
                           No hay vehículos con póliza vigente. Usá{" "}
-                          <strong>+ Nuevo vehículo</strong> para dar de alta uno.
+                          <strong>Nuevo vehículo</strong> para dar de alta uno.
                         </span>
                       ) : (
                         <span>
