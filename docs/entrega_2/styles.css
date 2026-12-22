@@ -139,13 +139,13 @@ a:hover {
   width: 210mm;
   min-height: 297mm;
   margin: 24px auto;
-  padding: 16mm 18mm 14mm 18mm;
+  padding: 11mm 14mm 10mm 14mm;
   background: #ffffff;
   position: relative;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 10px;
+  gap: 7px;
   box-shadow: 0 10px 30px rgba(15, 23, 42, 0.1);
   border: 1px solid var(--border-light);
 }
@@ -165,7 +165,7 @@ a:hover {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding-bottom: 12px;
+  padding-bottom: 8px;
   border-bottom: 2px solid var(--border-light);
 }
 
@@ -176,7 +176,7 @@ a:hover {
 }
 
 .inst-university {
-  font-size: 13pt;
+  font-size: 12pt;
   font-weight: 900;
   letter-spacing: 0.8px;
   color: var(--primary);
@@ -255,19 +255,20 @@ a:hover {
 }
 
 .main-title {
-  font-size: 25pt;
+  font-size: 22pt;
   font-weight: 900;
-  letter-spacing: -0.9px;
+  letter-spacing: -0.35px;
   line-height: 1.08;
   color: var(--primary-dark);
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
 }
 
 .main-title .brand-accent {
   color: var(--primary);
+  margin-right: 0.14em;
 }
 
 .codename-badge {
@@ -282,11 +283,11 @@ a:hover {
 }
 
 .subtitle {
-  font-size: 10pt;
+  font-size: 9pt;
   font-weight: 600;
   color: var(--text-body);
-  line-height: 1.4;
-  margin-top: 6px;
+  line-height: 1.35;
+  margin-top: 4px;
 }
 
 /* Hero Cover Image Card */
@@ -301,18 +302,18 @@ a:hover {
 
 .cover-hero-img {
   width: 100%;
-  height: 92mm;
+  height: 60mm;
   object-fit: cover;
-  object-position: center 20%;
+  object-position: center 22%;
   display: block;
 }
 
 .cover-caption-bar {
   background: #0f172a;
   color: #cbd5e1;
-  font-size: 7.2pt;
-  line-height: 1.35;
-  padding: 7px 13px;
+  font-size: 6.9pt;
+  line-height: 1.32;
+  padding: 5px 11px;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
   display: flex;
   justify-content: space-between;
@@ -336,14 +337,14 @@ a:hover {
 .meta-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
+  gap: 6px;
 }
 
 .meta-box {
   background: var(--bg-subtle);
   border: 1px solid var(--border-light);
   border-radius: 8px;
-  padding: 9px 12px;
+  padding: 6px 10px;
   border-left: 3.5px solid var(--primary);
 }
 
@@ -369,29 +370,71 @@ a:hover {
 }
 
 .meta-value {
-  font-size: 8.6pt;
+  font-size: 8.2pt;
   font-weight: 700;
   color: var(--primary-dark);
-  line-height: 1.3;
+  line-height: 1.28;
 }
 
 .meta-sub {
-  font-size: 7.2pt;
+  font-size: 6.9pt;
   font-weight: 500;
   color: #475569;
-  margin-top: 2px;
-  line-height: 1.3;
+  margin-top: 1.5px;
+  line-height: 1.28;
+}
+
+/* Compact Quick-Access Block when inside Cover Page (Page 1) */
+.cover-page .quick-access-block {
+  margin: 0;
+  border-width: 1.2px;
+}
+
+.cover-page .quick-access-header {
+  padding: 5px 10px;
+}
+
+.cover-page .quick-access-title {
+  font-size: 7.8pt;
+}
+
+.cover-page .quick-access-sub {
+  font-size: 6.6pt;
+}
+
+.cover-page .quick-access-table {
+  font-size: 7.3pt;
+}
+
+.cover-page .quick-access-table thead th {
+  font-size: 6.6pt;
+  padding: 4.5px 8px;
+}
+
+.cover-page .quick-access-table tbody th,
+.cover-page .quick-access-table tbody td {
+  padding: 4.5px 8px;
+  line-height: 1.28;
+}
+
+.cover-page .quick-link {
+  font-size: 6.9pt;
+  line-height: 1.28;
+}
+
+.cover-page .quick-link-list {
+  gap: 2px;
 }
 
 /* Cover Footer */
 .cover-footer {
   border-top: 1.5px solid var(--border-light);
-  padding-top: 10px;
+  padding-top: 7px;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  font-size: 7.5pt;
+  font-size: 7pt;
   color: var(--text-muted);
 }
 
@@ -1739,6 +1782,14 @@ pre code {
     margin-bottom: 8px;
   }
 
+  h2,
+  h3,
+  h4,
+  .section-header {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
   h3 {
     font-size: 9.8pt;
     margin-top: 10px;
@@ -1755,6 +1806,12 @@ pre code {
 
   .data-table {
     font-size: 8pt;
+  }
+
+  .data-table code {
+    padding: 0.5px 3.5px;
+    font-size: 0.88em;
+    line-height: 1.2;
   }
 
   .data-table thead th {
@@ -1817,7 +1874,7 @@ pre code {
   }
 
   .diagram-card--tall .mermaid svg {
-    max-height: 205mm !important;
+    max-height: 214mm !important;
     width: auto !important;
     max-width: 100% !important;
   }
@@ -1896,13 +1953,18 @@ pre code {
     margin-bottom: 5px;
   }
 
+  #sec1-3-heading {
+    margin-top: 0;
+    margin-bottom: 4px;
+  }
+
   #sec1-4-heading {
     margin-top: 0;
   }
 
   #sec1-5-heading {
-    margin-top: 6px;
-    margin-bottom: 4px;
+    margin-top: 0;
+    margin-bottom: 6px;
   }
 
   #seccion-1 .table-wrapper {
@@ -1954,8 +2016,8 @@ pre code {
 
   #seccion-3 .data-table th,
   #seccion-3 .data-table td {
-    padding: 3.8px 7px;
-    line-height: 1.26;
+    padding: 3.6px 7px;
+    line-height: 1.38;
     font-size: 7.2pt;
   }
 
@@ -1981,8 +2043,8 @@ pre code {
   }
 
   #sec4-2-heading {
-    margin-top: 10px;
-    margin-bottom: 5px;
+    margin-top: 0;
+    margin-bottom: 6px;
   }
 
   #sec4-3-heading {
@@ -1998,8 +2060,8 @@ pre code {
   }
 
   #seccion-4 .ux-split-grid {
-    grid-template-columns: 0.30fr 1fr;
-    gap: 12px;
+    grid-template-columns: 0.34fr 1fr;
+    gap: 14px;
     margin: 4px 0 0 0;
   }
 

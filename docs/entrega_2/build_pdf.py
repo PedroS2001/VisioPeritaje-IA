@@ -39,6 +39,21 @@ def generate_pdf() -> pathlib.Path:
         page_cover.goto(HTML_FILE.as_uri(), wait_until="networkidle")
         page_cover.evaluate("() => document.fonts && document.fonts.ready")
         page_cover.wait_for_timeout(800)
+        cover_overflow = page_cover.evaluate(
+            """() => {
+                const el = document.querySelector('.cover-page');
+                if (!el) return null;
+                return { scrollHeight: el.scrollHeight, clientHeight: el.clientHeight };
+            }"""
+        )
+        if cover_overflow and cover_overflow["scrollHeight"] > cover_overflow["clientHeight"] + 2:
+            raise RuntimeError(
+                f"La portada (Pagina 1) desborda verticalmente: {cover_overflow}"
+            )
+        if cover_overflow:
+            print(
+                f"      Portada OK: scrollHeight={cover_overflow['scrollHeight']}px / clientHeight={cover_overflow['clientHeight']}px"
+            )
         page_cover.pdf(
             path=str(temp_cover_pdf),
             format="A4",
@@ -120,9 +135,9 @@ def generate_pdf() -> pathlib.Path:
 
         footer_html = """
         <div style="font-family: 'Inter', -apple-system, sans-serif; font-size: 7.5pt; color: #64748b; width: 100%; padding: 3px 14mm 0 14mm; display: flex; justify-content: space-between; border-top: 1px solid #cbd5e1;">
-            <span>Trabajo de Fin de Ciclo · Aplicacion Real y Auditoria de Silicio</span>
+            <span>Trabajo de Fin de Ciclo · Aplicación Real y Auditoría de Silicio</span>
             <span>Autor: Pedro Seneriz</span>
-            <span>Pagina <span class="pageNumber"></span> de <span class="totalPages"></span></span>
+            <span>Página <span class="pageNumber"></span> de <span class="totalPages"></span></span>
         </div>
         """
 
