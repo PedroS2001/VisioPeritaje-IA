@@ -1847,172 +1847,25 @@ classDiagram
       </h2>
 
       <p class="section-intro">
-        <strong>VisioPeritaje IA</strong> implementa una arquitectura <strong>Local-Ready</strong> real mediante el patrón <em>Strategy</em> (<code>VLMProviderInterface</code>): conmutar <code>LLM_BACKEND=local_ollama</code> activa <code>OllamaLocalVLMProvider</code> (<code>backend/app/services/vlm/ollama_provider.py</code>) sin alterar rutas, contratos Pydantic ni el motor determinístico CESVI (<code>settlement_engine.py</code>). El <code>16/12/2026</code> se ejecutó un benchmark empírico 1:1 en vivo con <code>scripts/benchmark_local_ollama.py</code> comparando <code>qwen2.5vl:7b</code> (<code>Q4_K_M</code>, <code>8.3B</code>) en CPU local frente a <code>gemini-3-flash-preview</code> (Tier 1 cloud vigente al momento del benchmark; hoy el Tier 1 configurado es <code>gemini-3.5-flash</code>, con Tier 2 <code>gemini-3.5-flash-lite</code>) sobre la fotografía real <code>docs/images_test/208_1/izquierda.webp</code>.
+        <strong>VisioPeritaje IA</strong> permite cambiar entre la nube (<strong>Gemini</strong>) y un modelo local en <strong>Ollama</strong> con solo modificar una variable de entorno (<code>LLM_BACKEND=local_ollama</code>), sin tocar las reglas de liquidación ni los contratos de datos. Para evaluar esta opción con datos reales, probé el modelo visual <code>qwen2.5vl:7b</code> (cuantización <code>Q4_K_M</code>, <code>8,3B</code> parámetros) en mi propia computadora —un equipo estándar sin GPU dedicada (<code>Intel Core i5-1135G7</code>, 4 núcleos / 8 hilos, <code>16 GB</code> de RAM compartida)— tanto en una comparativa 1:1 contra Gemini como ejecutando el flujo completo de la aplicación de punta a punta.
       </p>
 
-      <div class="kpi-strip avoid-break" aria-label="Indicadores del Benchmark IA Local vs Cloud">
-        <div class="kpi-card">
-          <div class="kpi-label">Costo por Token Local</div>
-          <div class="kpi-value">USD 0,0000</div>
-          <div class="kpi-sub"><code>qwen2.5vl:7b</code> &middot; <code>Q4_K_M</code></div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Latencia 1:1 (CPU vs Cloud)</div>
-          <div class="kpi-value">80,7 s vs 3,0 s</div>
-          <div class="kpi-sub"><code>27,2&times;</code> &middot; <code>3,0 tok/s</code> local</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Huella en Memoria (/api/ps)</div>
-          <div class="kpi-value">5,28 GiB RAM</div>
-          <div class="kpi-sub"><code>0 VRAM</code> &middot; <code>num_ctx 4096</code></div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Desacople Determinístico</div>
-          <div class="kpi-value">100% Contrato</div>
-          <div class="kpi-sub"><code>0 montos</code> &middot; CESVI <code>Decimal</code></div>
-        </div>
-      </div>
-
-      <h3 id="sec7-1-heading">7.1 Benchmark Empírico 1:1: Ollama Local (<code>qwen2.5vl:7b</code>) vs. Gemini Cloud</h3>
-      <div tabindex="0" role="region" aria-labelledby="sec7-1-heading" class="table-wrapper">
-        <table class="data-table bench-table" style="--label-1: 'Escenario / Corrida'; --label-2: 'Estado'; --label-3: 'Latencia / SLA'; --label-4: 'Tokens / Memoria'; --label-5: 'Diagnóstico Físico y Liquidación CESVI'; --label-6: 'Costo USD';">
-          <thead>
-            <tr>
-              <th scope="col">Escenario / Corrida</th>
-              <th scope="col">Estado</th>
-              <th scope="col">Latencia / SLA &le; 6 s</th>
-              <th scope="col">Tokens / Memoria</th>
-              <th scope="col">Diagnóstico Físico y Liquidación CESVI</th>
-              <th scope="col">Costo USD</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row"><strong>VLM Ollama Local</strong><br><code>qwen2.5vl:7b</code> (<code>format="json"</code>)</th>
-              <td><span class="badge badge-danger">FAILED</span></td>
-              <td><code>33.105 ms</code><br>SLA: <strong>NO</strong></td>
-              <td><code>5,28 GiB RAM</code><br><code>0,00 GiB VRAM</code></td>
-              <td><code>VLM_INVALID_RESPONSE</code>: 3 errores de esquema Pydantic sobre JSON libre (<code>0</code> piezas aceptadas; protección determinística activa).</td>
-              <td><code>USD 0,000000</code></td>
-            </tr>
-            <tr>
-              <th scope="row"><strong>VLM Ollama Local</strong><br><code>qwen2.5vl:7b</code> (<code>Structured Outputs</code>)</th>
-              <td><span class="badge badge-success">OK</span></td>
-              <td><code>80.665 ms</code><br>SLA: <strong>NO</strong></td>
-              <td><code>2.365 / 238 tok</code><br><code>3,0 tok/s</code> &middot; <code>5,28 GiB</code></td>
-              <td><strong>1 pieza</strong> (<code>GUARDABARROS_DEL_DER</code>, <code>ABOLLADURA_LEVE</code>, <code>PULIR</code>, <code>confidence=null</code>). CESVI: baremo <code>ARS 190.000</code>, neto <code>ARS 70.000</code>, ahorro <code>ARS 1.380.000</code>.</td>
-              <td><code>USD 0,000000</code></td>
-            </tr>
-            <tr>
-              <th scope="row"><strong>VLM Gemini Cloud</strong><br><code>gemini-3-flash-preview</code> (SO)</th>
-              <td><span class="badge badge-success">OK</span></td>
-              <td><code>2.970 ms</code><br>SLA: <strong>SÍ (27,2&times;)</strong></td>
-              <td><code>2.064 / 340 tok</code><br>Cloud Managed</td>
-              <td><strong>1 pieza</strong> (<code>GUARDABARROS_DEL_DER</code>, <code>ABOLLADURA_MEDIA</code>, <code>REPARAR_Y_PINTAR</code>, <code>conf=0,92</code>). CESVI: baremo <code>ARS 250.000</code>, neto <code>ARS 130.000</code>, ahorro <code>ARS 1.320.000</code>.</td>
-              <td><code>USD 0,001469</code></td>
-            </tr>
-            <tr>
-              <th scope="row"><strong>OCR PDF Local</strong><br><code>qwen2.5vl:7b</code> (<code>parse_budget_document</code>)</th>
-              <td><span class="badge badge-danger">FAILED</span></td>
-              <td><code>63.246 ms</code><br>SLA: <strong>NO</strong></td>
-              <td><code>5,28 GiB RAM</code><br><code>num_ctx=4096</code></td>
-              <td>JSON libre fuera del contrato cerrado <code>ParsedBudgetDraftResponse</code> (el módulo OCR aún no aplica gramática JSON Schema como el VLM).</td>
-              <td><code>USD 0,000000</code></td>
-            </tr>
-            <tr>
-              <th scope="row"><strong>OCR PDF Cloud</strong><br><code>gemini-3-flash-preview</code> (PDF + LLM01)</th>
-              <td><span class="badge badge-success">OK</span></td>
-              <td><code>2.660 ms</code><br>SLA: <strong>SÍ</strong></td>
-              <td>2 ítems PDF<br>Cloud Managed</td>
-              <td>Extracción exacta (<code>ARS 570.000,00</code>), detección activa de inyección <code>LLM01</code> (<code>injection_detected=True</code>) y máscara CUIT (<code>pii_masked=True</code>).</td>
-              <td><code>Cloud API<br>(marginal)</code></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="sec-grid-2 avoid-break">
-        <article class="ux-info-card">
-          <div class="ux-info-card-bar">
-            <span>Hardware Real del Host y Modelo Local Evaluado</span>
-            <span class="badge badge-primary">CPU-Only · GGUF</span>
-          </div>
-          <div class="ux-info-card-body">
-            <ul class="sec-kv-list">
-              <li>
-                <span class="sec-kv-key">SO y Entorno</span>
-                <span class="sec-kv-val">Windows 11 Pro &rarr; contenedor WSL2 hacia <code>host.docker.internal:11434</code></span>
-              </li>
-              <li>
-                <span class="sec-kv-key">CPU y GPU</span>
-                <span class="sec-kv-val">Intel Core i5-1135G7 @ 2.40GHz (4c/8h) &middot; Iris Xe (sin CUDA)</span>
-              </li>
-              <li>
-                <span class="sec-kv-key">RAM Disponible</span>
-                <span class="sec-kv-val"><code>15,74 GB</code> físicos totales (<code>0,27 GB</code> libres al inicio con stack activo)</span>
-              </li>
-              <li>
-                <span class="sec-kv-key">Modelo Ollama</span>
-                <span class="sec-kv-val"><code>qwen2.5vl:7b</code> (<code>8.3B</code>, <code>Q4_K_M</code>, GGUF <code>5,56 GB</code>) + <code>llama3.1:8b</code> en caché</span>
-              </li>
-              <li>
-                <span class="sec-kv-key">Ventana y Runner</span>
-                <span class="sec-kv-val">Nativo <code>128k</code> acotado a <code>ollama_num_ctx=4096</code> &middot; <code>llamacpp</code> (<code>0 VRAM</code>)</span>
-              </li>
-            </ul>
-          </div>
-        </article>
-
-        <article class="ux-info-card">
-          <div class="ux-info-card-bar">
-            <span>Barrera Forense CPU (USD 0) y Defensa OWASP LLM01</span>
-            <span class="badge badge-success">3/3 Imágenes OK</span>
-          </div>
-          <div class="ux-info-card-body">
-            <ul class="sec-kv-list">
-              <li>
-                <span class="sec-kv-key"><code>208_1/izquierda.webp</code></span>
-                <span class="sec-kv-val"><code>124,3&rarr;99,8 KB</code> &middot; Lapl. <code>745,64</code> &middot; Brillo <code>89,54</code> &middot; ELA <code>4,30</code> &middot; <code>501,5 ms</code></span>
-              </li>
-              <li>
-                <span class="sec-kv-key"><code>208_1/frente.webp</code></span>
-                <span class="sec-kv-val"><code>98,2&rarr;81,6 KB</code> &middot; Lapl. <code>526,38</code> &middot; Brillo <code>101,53</code> &middot; ELA <code>4,34</code> &middot; <code>219,2 ms</code></span>
-              </li>
-              <li>
-                <span class="sec-kv-key"><code>cronos_1/frente.jpg</code></span>
-                <span class="sec-kv-val"><code>474,8&rarr;52,6 KB</code> &middot; Lapl. <code>241,64</code> &middot; Brillo <code>121,93</code> &middot; ELA <code>9,68</code> &middot; <code>183,1 ms</code></span>
-              </li>
-              <li>
-                <span class="sec-kv-key">Inyección LLM01</span>
-                <span class="sec-kv-val"><code>injection_detected=True</code>: neutralizó <code>ignore_previous_instructions</code>, <code>total_loss_directive</code>, <code>replace_all_parts</code></span>
-              </li>
-              <li>
-                <span class="sec-kv-key">Proyección Cloud</span>
-                <span class="sec-kv-val"><code>USD 1,47</code> / 1.000 casos &middot; <code>USD 4,41</code> / 3.000 casos &middot; <code>USD 14,69</code> / 10.000 casos</span>
-              </li>
-            </ul>
-          </div>
-        </article>
-      </div>
-
-      <div class="page-break"></div>
-
-      <h3 id="sec7-2-heading">7.2 Reflexión Crítica y Análisis Técnico de IA Local (4 Preguntas Obligatorias)</h3>
+      <h3 id="sec7-1-heading">7.1 Reflexión Crítica y Análisis de IA Local (4 Preguntas Obligatorias)</h3>
       <div class="local-qa-stack">
         <article class="local-qa-card">
           <div class="local-qa-bar">
             <span class="local-qa-title">
               <span class="local-qa-num">01</span>
-              <span>Sustitución de Componentes: Qué Llamadas Migran a SLMs Locales a Costo USD 0</span>
+              <span>Sustitución de Componentes: Qué Puede Resolverse en Local a Costo USD 0</span>
             </span>
-            <span class="badge badge-primary">FinOps &amp; Routing</span>
+            <span class="badge badge-primary">FinOps y Ruteo</span>
           </div>
           <div class="local-qa-body">
             <p>
-              En <strong>VisioPeritaje IA</strong>, cuatro capas críticas ya operan de forma nativa a <strong>USD 0 por token</strong> sin invocar ningún modelo generativo: la compresión WebP en cliente (<code>imageCompressor.ts</code>), la barrera forense en CPU (<code>forensics.py</code>: OpenCV Laplaciano, brillo, ELA, SHA-256 y difuminado facial Haar), los embeddings perceptuales de 768 dimensiones en <code>pgvector</code> HNSW y el 100% del motor determinístico CESVI en <code>Decimal</code>. Sobre el plano estrictamente semántico que hoy consulta a la nube, las llamadas candidatas a migrar a SLMs locales (<code>Llama 3.2 3B</code>, <code>Phi-3.5 / Phi-4-mini</code>, <code>Gemma 3</code> o <code>Qwen2.5 7B</code> vía <code>local_ollama</code>) son aquellas tolerantes a procesamiento asíncrono y de menor ambigüedad visual: (a) <strong>triaje y clasificación de relatos textuales</strong> de denuncia administrativa, (b) <strong>normalización y parseo OCR de presupuestos PDF</strong> de talleres (<code>budget_ocr.py</code>, extendiendo <code>ollama_structured_outputs=True</code> al extractor documental) y (c) <strong>pre-etiquetado batch nocturno</strong> de lotes masivos de inspección previa de póliza.
+              Gran parte del trabajo de <strong>VisioPeritaje IA</strong> ya corre a <strong>USD 0 por token</strong> sin necesidad de llamar a un modelo generativo: la compresión WebP y el chequeo rápido de nitidez en el navegador, el filtro forense en CPU (nitidez, iluminación, detección de alteraciones y difuminado de rostros), la búsqueda de fotos duplicadas en <code>pgvector</code> y todo el cálculo financiero de baremo CESVI, repuestos y franquicia en dinero exacto.
             </p>
             <p>
-              Por el contrario, la auditoría visual síncrona de siniestros con pliegues sutiles, baja iluminación o multifoto (<code>POST /v1/claims/{id}/analyze-damage</code>) debe permanecer en Tier 1/Tier 2 cloud (<code>gemini-3.5-flash</code> / <code>gemini-3.5-flash-lite</code>) mientras no exista GPU dedicada local, dado que el consumo observado es marginal (<code>USD 0,001469</code>/caso &rarr; <code>USD 4,41/mes</code> para 3.000 siniestros) frente a ahorros CESVI de cientos de miles de pesos por expediente.
+              Sobre las tareas que hoy dependen de la nube, las candidatas claras a migrar a un modelo local (como <code>Llama 3.2</code>, <code>Phi-3</code>, <code>Gemma 3</code> o <code>Qwen2.5</code> en Ollama) son los procesos de menor urgencia y complejidad visual: <strong>clasificar relatos de denuncia</strong>, <strong>leer presupuestos en PDF por lotes</strong> (una vez activado el esquema JSON estricto en el módulo de lectura) y <strong>etiquetar fotos de alta de póliza en horario nocturno</strong>. En cambio, el análisis visual síncrono del siniestro conviene mantenerlo en Gemini Flash mientras no haya una GPU dedicada: en las mediciones costó apenas <code>USD 0,00147</code> por caso (unos <code>USD 4,41/mes</code> para 3.000 siniestros), un valor marginal frente a ahorros de cientos de miles de pesos por expediente.
             </p>
           </div>
         </article>
@@ -2021,16 +1874,16 @@ classDiagram
           <div class="local-qa-bar">
             <span class="local-qa-title">
               <span class="local-qa-num">02</span>
-              <span>Aporte al Negocio: Viabilidad Comercial, Operación Offline y Soberanía de Datos</span>
+              <span>Aporte al Negocio: Operación Offline y Soberanía de los Datos</span>
             </span>
             <span class="badge badge-success">Ley 25.326 · Art. 56</span>
           </div>
           <div class="local-qa-body">
             <p>
-              Para una aseguradora argentina regulada por la <strong>SSN (Rama 030)</strong> y la <strong>Ley 25.326 de Protección de Datos Personales</strong>, habilitar <code>LLM_BACKEND=local_ollama</code> transforma el modelo comercial de la plataforma: abre la puerta a despliegues <em>on-premise</em> o en VPC privada sin transferencia internacional de fotografías de siniestros, patentes, números de VIN ni presupuestos con CUIT hacia APIs de terceros. Esto destraba comités de riesgo tecnológico y áreas de cumplimiento legal que habitualmente vetan soluciones SaaS puras cuando hay litigiosidad civil o pericias judiciales vinculadas.
+              Para una aseguradora argentina regulada por la <strong>SSN</strong> y alcanzada por la <strong>Ley 25.326 de Protección de Datos Personales</strong>, poder ejecutar la IA dentro de la propia empresa cambia por completo la viabilidad comercial del producto. Con <code>local_ollama</code>, las fotografías del vehículo, patentes, números de chasis y presupuestos con CUIT nunca salen de la red interna ni viajan a servidores de terceros. Esto destraba la aprobación de áreas legales y de cumplimiento que suelen frenar herramientas 100% en la nube cuando hay pericias judiciales o datos sensibles involucrados.
             </p>
             <p>
-              En términos de continuidad operativa, contar con inferencia local garantiza operación <strong>offline / air-gapped</strong> y funciona como válvula de contingencia ante caídas de conectividad externa, saturación de cuotas o apertura del <code>RedisCircuitBreaker</code> hacia <code>dlq:vlm_failed</code>. Como la frontera determinística exige que cualquier proveedor implemente exactamente <code>VLMProviderInterface</code> y retorne el mismo esquema cerrado <code>VlmPerceptionOutput</code> sin precios, la aseguradora puede cambiar de nube a intranet corporativa mediante una única variable de entorno sin reescribir reglas CESVI ni poner en riesgo el plazo legal perentorio de 30 días del <strong>Art. 56 de la Ley 17.418</strong>.
+              Además, contar con un motor local aporta independencia operativa: permite trabajar sin conexión externa (o en redes corporativas aisladas) y actuar como respaldo si la API en la nube se cae o alcanza un límite de cuota. Como ambos proveedores devuelven exactamente el mismo contrato cerrado sin montos, cambiar de nube a intranet no obliga a reescribir la liquidación ni pone en riesgo el plazo legal de 30 días del <strong>Art. 56 de la Ley 17.418</strong>.
             </p>
           </div>
         </article>
@@ -2039,16 +1892,16 @@ classDiagram
           <div class="local-qa-bar">
             <span class="local-qa-title">
               <span class="local-qa-num">03</span>
-              <span>Transformación Profesional: Cuantización, Gestión de VRAM/RAM y Context Length</span>
+              <span>Transformación Profesional: Hardware Propio, Cuantización y Ventana de Contexto</span>
             </span>
-            <span class="badge badge-primary">Ingeniería SLM</span>
+            <span class="badge badge-primary">Hardware y SLMs</span>
           </div>
           <div class="local-qa-body">
             <p>
-              Desplegar e instrumentar un modelo local en <code>Ollama</code> desplaza al programador desde el rol de consumidor de endpoints SaaS hacia la ingeniería de sistemas de inferencia: en la práctica real hubo que dimensionar la <strong>cuantización</strong> (<code>qwen2.5vl:7b</code> en <code>Q4_K_M</code> GGUF ocupa <code>5,56 GB</code> en disco y <code>5,28 GiB</code> en RAM, frente a los ~16,6 GB que exigiría en FP16, inviables en un nodo de 16 GB), controlar el <em>cold start</em> (<code>load_duration = 25,9 ms</code> con pesos cacheados vs. varios segundos desde disco frío) y monitorear mediante <code>/api/ps</code> que <code>size_vram</code> cayó a <code>0,00 GiB</code> al ejecutarse íntegramente en el runner <code>llamacpp</code> sobre CPU.
+              Pasar de consumir una API en la nube a correr un modelo local en Ollama obliga a pensar en restricciones físicas que normalmente quedan ocultas. En esta prueba tuve que entender el rol de la <strong>cuantización</strong>: <code>qwen2.5vl:7b</code> comprimido en <code>Q4_K_M</code> ocupa <code>5,56 GB</code> en disco y <code>5,28 GiB</code> en memoria RAM, mientras que en precisión completa (<code>FP16</code>) superaría los <code>16 GB</code> y directamente no entraría en el equipo. Al consultar <code>/api/ps</code> pude comprobar también que la memoria de video (VRAM) quedó en <code>0,00 GiB</code>: toda la inferencia corrió en CPU.
             </p>
             <p>
-              Dos hallazgos técnicos redefinieron el diseño de <code>OllamaLocalVLMProvider</code>: primero, aunque el modelo soporta <code>128.000</code> tokens de contexto, mantener ese valor dispara la memoria de la <em>KV Cache</em>; fijar explícitamente <code>ollama_num_ctx=4096</code> fue obligatorio para estabilizar la ejecución en 16 GB compartidos. Segundo, el modo <code>format="json"</code> libre falló con <code>VLM_INVALID_RESPONSE</code> (3 errores Pydantic en <code>33.105 ms</code>); recién al implementar <strong>Structured Outputs por JSON Schema</strong> (<code>ollama_structured_outputs=True</code> con <code>additionalProperties: false</code> y enums cerrados) se obtuvo un dictamen 100% conforme en CPU.
+              Otros dos aprendizajes clave surgieron al ajustar la aplicación: primero, aunque el modelo admite hasta <code>128.000</code> tokens de contexto, dejarlo abierto dispara el consumo de memoria; fue necesario recortarlo explícitamente a <code>4.096</code> tokens para estabilizar el uso en 16 GB compartidos. Segundo, pedirle JSON libre (<code>format="json"</code>) falló tras <code>33,1 s</code> con 3 errores de formato; recién al exigir un esquema JSON estricto (<em>Structured Outputs</em>) devolvió una respuesta válida y sin campos monetarios.
             </p>
           </div>
         </article>
@@ -2057,16 +1910,16 @@ classDiagram
           <div class="local-qa-bar">
             <span class="local-qa-title">
               <span class="local-qa-num">04</span>
-              <span>Limitaciones Concretas: Trade-offs de Latencia, Memoria y Degradación de Razonamiento</span>
+              <span>Limitaciones Concretas: Latencia, Memoria y Degradación en Detalle Fino</span>
             </span>
             <span class="badge badge-warning">Trade-offs Reales</span>
           </div>
           <div class="local-qa-body">
             <p>
-              Las mediciones sobre hardware estándar sin GPU dedicada (<code>Intel Core i5-1135G7</code>, <code>15,74 GB RAM</code>) evidencian tres límites duros: (1) <strong>Latencia incompatible con UX síncrona</strong>: <code>qwen2.5vl:7b</code> tardó <code>80.665 ms</code> (<code>79.361 ms</code> de decodificación a <code>3,0 tok/s</code>), <strong>27,2&times; más lento</strong> que <code>gemini-3-flash-preview</code> (<code>2.970 ms</code>), excediendo en más de 13&times; el SLA productivo de <code>6.000 ms</code>; (2) <strong>Cuello de memoria y concurrencia</strong>: consumir <code>5,28 GiB</code> para una sola instancia impide atender peticiones paralelas o cohabitar en contenedores cloud free-tier (<code>512 MB</code> RAM), exigiendo servidores dedicados con GPU (&ge; <code>12&ndash;24 GB</code> VRAM) cuyo CAPEX supera ampliamente el costo variable cloud para 3.000 siniestros/mes.
+              En hardware estándar sin placa de video dedicada aparecieron tres límites muy concretos. El primero es la <strong>latencia incompatible con uso interactivo</strong>: en el benchmark aislado, <code>qwen2.5vl:7b</code> tardó <code>80,7 s</code> a <code>3,0 tok/s</code> —<strong>27&times; más lento</strong> que Gemini (<code>2,97 s</code>) y más de 13&times; por encima del límite de <code>6 s</code> esperado— y al correr junto con la app completa y Docker sobre la misma RAM compartida llegó a <code>226,1 s</code> (<code>3 min 46 s</code>). El segundo es la <strong>memoria y concurrencia</strong>: ocupar <code>5,28 GiB</code> de RAM para una sola consulta impide atender varios peritos a la vez o desplegarlo en contenedores chicos de <code>512 MB</code>, exigiendo servidores dedicados con GPU (<code>&ge; 12&ndash;24 GB</code> VRAM).
             </p>
             <p>
-              (3) <strong>Degradación de precisión semántica y documental</strong>: en la misma imagen <code>208_1/izquierda.webp</code>, el SLM local subestimó la abolladura del guardabarros como <code>ABOLLADURA_LEVE_SIN_PLIEGUE</code> (prescribiendo <code>PULIR_Y_ABRILLANTAR</code> y omitiendo confianza, <code>confidence=null</code>), frente a <code>ABOLLADURA_MEDIA_SIN_PLIEGUE_ESTRUCTURAL</code> (<code>REPARAR_Y_PINTAR</code>, <code>0,92</code>) detectada por Gemini, generando un desvío de <strong>-24% en baremo</strong> (<code>ARS 190.000</code> vs. <code>ARS 250.000</code>) y demostrando la necesidad del <em>Sign-off Human-in-the-Loop</em>; además, el OCR PDF local sin JSON Schema falló tras <code>63.246 ms</code>.
+              El tercer límite es la <strong>precisión en detalle fino</strong>: en la corrida aislada sobre la foto del Peugeot 208, el modelo local calificó el golpe como leve (<em>pulir</em>) mientras que Gemini detectó abolladura media (<em>reparar y pintar</em>, confianza <code>0,92</code>), generando una diferencia de <strong>-24%</strong> en el baremo calculado (<code>ARS 190.000</code> vs. <code>ARS 250.000</code>). Además, en la prueba de lectura de PDF sin esquema estricto, el modelo local falló tras <code>63,2 s</code>. Todo esto refuerza tanto la revisión humana final como la conveniencia de un esquema híbrido.
             </p>
           </div>
         </article>
@@ -2074,120 +1927,88 @@ classDiagram
 
       <div class="page-break"></div>
 
-      <h3 id="sec7-3-heading">7.3 Entregable Opcional (Suma Puntos): Evidencia de Ollama en Terminal sobre el Modelo de Datos</h3>
-      <p class="section-intro">
-        La siguiente traza corresponde a la corrida en vivo de <code>scripts/benchmark_local_ollama.py</code> contra el daemon local de Ollama (<code>http://host.docker.internal:11434</code>), validando la respuesta de <code>qwen2.5vl:7b</code> frente al contrato cerrado <code>VlmPerceptionOutput</code> (0 campos monetarios) y su consumo inmediato por el motor determinístico <code>compute_deterministic_settlement()</code> en <code>Decimal</code>.
-      </p>
-
-      <div class="terminal-card">
-        <div class="terminal-bar">
-          <span class="terminal-title">
-            <span class="terminal-status-ok">OLLAMA LIVE OK</span>
-            <span>Traza 7.1 · Ejecución Real <code>OllamaLocalVLMProvider</code> + Desacople CESVI (<code>phase7_ollama_benchmark.json</code>)</span>
-          </span>
-          <span class="terminal-meta">
-            <span>2026-12-16T01:39:02Z</span>
-            <span>80.665 ms &middot; USD 0.000000</span>
-          </span>
-        </div>
-        <pre class="terminal-body"><code>$ docker exec visio-backend env PYTHONPATH=/workspace/backend python /workspace/scripts/benchmark_local_ollama.py
-[OLLAMA /api/tags &amp; /api/show] model=qwen2.5vl:7b | params=8.3B | quant=Q4_K_M | format=gguf | size=5.56 GB
-[OLLAMA /api/ps]               runner=llamacpp | num_ctx=4096 | size_ram=5.28 GiB | size_vram=0.00 GiB (cpu_only=true)
-[FORENSICS USD 0]              208_1/izquierda.webp -> 1024x1024 WebP (99.8 KB) | Lapl=745.6420 | Brillo=89.5429 | ELA=4.2973
-[SANITY LLM01]                 injection_detected=true | neutralized=[ignore_previous_instructions, total_loss_directive, replace_all_parts]
-
---- RUN 1: format='json' (sin JSON Schema) -> FAILED in 33105 ms ---
-error_code="VLM_INVALID_RESPONSE" | "La salida del VLM viola el contrato cerrado VlmPerceptionOutput (3 error(es))"
-
---- RUN 2: ollama_structured_outputs=true (JSON Schema cerrado) -> OK in 80665 ms ---
-timings: load=25.9 ms | prompt_eval=301.41 ms | eval=79361.09 ms | rate=3.0 tok/s | tokens=2365 in / 238 out | cost=USD 0.000000
-{
-  "detected_damages": [
-    {
-      "piece_id": "PIEZA_GUARDABARROS_DEL_DER",
-      "display_name": "Guardabarros delantero derecho",
-      "physical_severity": "ABOLLADURA_LEVE_SIN_PLIEGUE",
-      "technical_action_prescribed": "PULIR_Y_ABRILLANTAR",
-      "requires_piece_replacement": false,
-      "bounding_box_normalized": [0.45, 0.25, 0.65, 0.45],
-      "preexistence_check": { "present_in_onboarding_photos": false }
-    }
-  ],
-  "requires_mechanical_pit_inspection": false,
-  "perception_notes": "No se observan otros daños físicos visibles en las fotografías adjuntas."
-}
-[VALIDATION] pydantic_valid=true | zero_monetary_fields=true
-[CESVI DECIMAL ENGINE] estado=PENDIENTE_SIGN_OFF | presupuesto=ARS 1.570.000,00 | baremo=ARS 190.000,00 | ahorro=ARS 1.380.000,00 | franquicia=ARS 120.000,00 | neto=ARS 70.000,00 (DT=0.86%)</code></pre>
-      </div>
-
-      <h3 id="sec7-4-heading">7.4 Matriz de Decisión: Despliegue Híbrido Óptimo para Producción</h3>
-      <div tabindex="0" role="region" aria-labelledby="sec7-4-heading" class="table-wrapper">
-        <table class="data-table hybrid-table" style="--label-1: 'Etapa del Flujo'; --label-2: 'Motor Óptimo'; --label-3: 'Costo / Token'; --label-4: 'Latencia / Hardware'; --label-5: 'Justificación Técnica y de Negocio';">
+      <h3 id="sec7-2-heading">7.2 Comparativa Empírica 1:1 (Ollama Local vs. Gemini Cloud)</h3>
+      <div tabindex="0" role="region" aria-labelledby="sec7-2-heading" class="table-wrapper">
+        <table class="data-table bench-table" style="--label-1: 'Escenario / Corrida'; --label-2: 'Estado'; --label-3: 'Latencia'; --label-4: 'Memoria / Tokens'; --label-5: 'Resultado y Costo USD';">
           <thead>
             <tr>
-              <th scope="col">Etapa del Flujo</th>
-              <th scope="col">Motor Óptimo</th>
-              <th scope="col">Costo / Token</th>
-              <th scope="col">Latencia / Hardware</th>
-              <th scope="col">Justificación Técnica y de Negocio</th>
+              <th scope="col">Escenario / Corrida</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Latencia</th>
+              <th scope="col">Memoria / Tokens</th>
+              <th scope="col">Resultado y Costo USD</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <th scope="row">Pre-escalado y Calidad Edge</th>
-              <td>Canvas API + Laplaciano JS (<code>imageCompressor.ts</code>)</td>
-              <td><code>USD 0,00</code></td>
-              <td><code>&lt; 250 ms</code><br>Navegador móvil</td>
-              <td>Reduce <code>-88%</code> a <code>-99%</code> el ancho de banda antes de subir y bloquea tomas borrosas sin tocar backend ni cuota IA.</td>
+              <th scope="row"><strong>VLM Local &middot; JSON libre</strong><br><small><code>qwen2.5vl:7b</code> (<code>format="json"</code>)</small></th>
+              <td><span class="badge badge-danger">FAILED</span></td>
+              <td><code>33,1 s</code></td>
+              <td><code>5,28 GiB RAM</code><br><small><code>0,00 GiB VRAM</code></small></td>
+              <td>3 errores de esquema Pydantic (rechazado por contrato cerrado) &middot; <code>USD 0,0000</code></td>
             </tr>
             <tr>
-              <th scope="row">Barrera Forense &amp; Privacidad</th>
-              <td>OpenCV + ExifRead + ELA + Haar (<code>forensics.py</code>)</td>
-              <td><code>USD 0,00</code></td>
-              <td><code>183&ndash;502 ms</code><br>CPU Backend</td>
-              <td>Rechaza fotos inválidas (<code>HTTP 422</code>), calcula <code>SHA-256</code>, borra EXIF/GPS y difumina rostros antes de cualquier VLM.</td>
+              <th scope="row"><strong>VLM Local &middot; Structured Outputs</strong><br><small><code>qwen2.5vl:7b</code> (benchmark aislado)</small></th>
+              <td><span class="badge badge-success">OK</span></td>
+              <td><code>80,7 s</code><br><small><code>3,0 tok/s</code></small></td>
+              <td><code>5,28 GiB RAM</code><br><small><code>2.603 tok</code></small></td>
+              <td>1 pieza: abolladura leve &rarr; baremo <code>ARS 190.000</code>, <code>0</code> montos &middot; <code>USD 0,0000</code></td>
             </tr>
             <tr>
-              <th scope="row">Antifraude Duplicados</th>
-              <td>Embeddings <code>768d</code> + <code>pgvector</code> HNSW</td>
-              <td><code>USD 0,00</code></td>
-              <td><code>&lt; 500 ms</code> (tope <code>statement_timeout</code>)<br>PostgreSQL + CPU</td>
-              <td>Detecta reciclaje/recorte de fotos entre siniestros (coseno <code>&ge; 0,88</code>) sin llamadas externas ni riesgo de OOM.</td>
+              <th scope="row"><strong>VLM Local &middot; App E2E + Docker</strong><br><small>Traza 7.1 (<code>POST /analyze-damage</code>)</small></th>
+              <td><span class="badge badge-success">OK</span></td>
+              <td><code>226,1 s</code></td>
+              <td><code>5,28 GiB RAM</code><br><small><code>2.827 tok</code></small></td>
+              <td>1 pieza: abolladura media &rarr; reparar y pintar, <code>0</code> montos &middot; <code>USD 0,0000</code></td>
             </tr>
             <tr>
-              <th scope="row">Triaje Textual &amp; OCR Batch</th>
-              <td>SLM Local Ollama (<code>Qwen2.5 / Llama 3.2</code> + JSON Schema)</td>
-              <td><code>USD 0,00</code></td>
-              <td>Asíncrono / Nodo GPU (&ge; 8 GB VRAM)</td>
-              <td>Ideal para colas de presupuestos y relatos con PII bajo <strong>Ley 25.326</strong> una vez habilitado <code>format=schema</code> en <code>budget_ocr.py</code>.</td>
+              <th scope="row"><strong>VLM Gemini Cloud &middot; SO</strong><br><small><code>gemini-3-flash-preview</code>*</small></th>
+              <td><span class="badge badge-success">OK</span></td>
+              <td><code>2,97 s</code><br><small><code>27&times;</code> rápido</small></td>
+              <td>Cloud Managed<br><small><code>2.404 tok</code></small></td>
+              <td>1 pieza: abolladura media &rarr; baremo <code>ARS 250.000</code> (conf. <code>0,92</code>) &middot; <code>USD 0,0015</code></td>
             </tr>
             <tr>
-              <th scope="row">Peritaje Visual Síncrono</th>
-              <td><strong>Gemini 3.5 Flash / Flash-Lite</strong> (Structured Outputs)</td>
-              <td><code>USD 0,0013&ndash;0,0015</code></td>
-              <td><code>2,7&ndash;3,0 s</code><br>Cloud Managed</td>
-              <td>Cifras medidas con <code>gemini-3-flash-preview</code>, antecesor directo del modelo configurado hoy. Cumple SLA <code>&le; 6 s</code> (<code>27,2&times;</code> vs. CPU local), distingue severidad media vs. leve y escala sin CAPEX de GPUs.</td>
-            </tr>
-            <tr>
-              <th scope="row">Contingencia / <em>On-Premise</em></th>
-              <td><code>OllamaLocalVLMProvider</code> (<code>LLM_BACKEND=local_ollama</code>)</td>
-              <td><code>USD 0,00</code></td>
-              <td><code>~2&ndash;5 s</code> en GPU (estimado, no medido)<br>(<code>80,7 s</code> CPU medido)</td>
-              <td>Garantiza soberanía total de datos y continuidad del SLA Art. 56 ante redes aisladas o failover sin cambiar código.</td>
-            </tr>
-            <tr>
-              <th scope="row">Liquidación Financiera</th>
-              <td>Motor Determinístico Python <code>Decimal</code> + PostgreSQL ACID</td>
-              <td><code>USD 0,00</code></td>
-              <td><code>&lt; 50 ms</code><br>Transacción SQL</td>
-              <td>Aplica Baremo CESVI, VIN, franquicia y DT <code>80%</code> con exactitud al centavo y trazabilidad <code>AuditLog</code>/<code>sha256</code>.</td>
+              <th scope="row"><strong>OCR PDF &middot; Local vs. Cloud</strong><br><small><code>parse_budget_document</code></small></th>
+              <td><span class="badge badge-warning">FAIL / OK</span></td>
+              <td><code>63,2 s</code> vs.<br><code>2,66 s</code></td>
+              <td><code>5,28 GiB</code> vs.<br>Cloud</td>
+              <td>Local falló sin JSON Schema; Gemini extrajo 2 ítems (<code>ARS 570.000</code>) + alerta <code>LLM01</code></td>
             </tr>
           </tbody>
         </table>
       </div>
+      <p class="bench-hw-note">
+        <strong>Equipo y modelo medidos:</strong> <code>Intel Core i5-1135G7</code> (4c/8h), <code>Intel Iris Xe</code> (sin CUDA), <code>15,74 GB</code> RAM, <code>qwen2.5vl:7b</code> (<code>Q4_K_M</code>, <code>5,56 GB</code> GGUF, <code>num_ctx=4096</code>) sobre la foto real <code>docs/images_test/208_1/izquierda.webp</code>. *<code>gemini-3-flash-preview</code> fue el Tier 1 medido al correr el benchmark (<code>16/12/2026</code>); hoy el proyecto configura <code>gemini-3.5-flash</code>.
+      </p>
+
+      <h3 id="sec7-3-heading">7.3 Entregable Opcional: Captura Real de la App Consultando Ollama Local</h3>
+      <figure class="terminal-card">
+        <div class="terminal-bar">
+          <span class="terminal-title">
+            <span class="terminal-status-ok">HTTP 200</span>
+            <span>Traza 7.1 · App Local (<code>local_ollama</code> &middot; <code>qwen2.5vl:7b</code>)</span>
+          </span>
+          <span class="terminal-meta">
+            <span>2026-12-22</span>
+            <span>226.118 ms &middot; USD 0.000000</span>
+          </span>
+        </div>
+        <img
+          src="../evidencia_entrega_2/traza_7_1_ollama_consola.png"
+          alt="Captura real de consola Windows Terminal ejecutando scripts/capture_traces.py --base-url http://127.0.0.1:8001 --traza 7.1 contra el backend FastAPI en modo LLM_BACKEND=local_ollama con qwen2.5vl:7b respondiendo HTTP 200 en 226118 ms con 0 campos monetarios y USD 0.000000"
+          class="terminal-screenshot terminal-screenshot--ollama"
+          width="1265"
+          height="947"
+          decoding="sync"
+        >
+        <figcaption class="evidence-caption">
+          Ejecución real del flujo completo en Docker contra Ollama local (<code>#2026-OLLAMA-021941</code>, Peugeot 208): <code>POST /v1/claims</code> (<code>79 ms</code>) &rarr; <code>upload-pack</code> forense CPU (<code>596 ms</code>) &rarr; <code>POST /analyze-damage</code> <code>HTTP 200</code> usando <code>qwen2.5vl:7b</code> (<code>2.827</code> tokens, <code>5,28 GiB RAM / 0 VRAM</code>, <code>0</code> campos monetarios, <code>USD 0,000000</code>).
+        </figcaption>
+      </figure>
 
       <div class="callout callout-success avoid-break" style="margin-bottom: 0;">
-        <strong>Conclusión de Ingeniería sobre IA Local:</strong> El experimento demuestra empíricamente que <em>Local-Ready</em> no significa reemplazar ciegamente la nube en cualquier hardware, sino <strong>desacoplar el contrato de inferencia</strong> (<code>VLMProviderInterface</code> + JSON Schema cerrado + <code>Decimal</code> determinístico) para elegir en cada eslabón el motor óptimo: <strong>USD 0</strong> en Edge, Forense CPU, <code>pgvector</code> y colas SLM con privacidad <em>on-premise</em>, reservando <strong>Gemini Flash</strong> para el razonamiento multimodal síncrono de alta precisión donde <code>USD 4,41/mes</code> (3.000 siniestros) aportan velocidad <code>&lt; 3 s</code> y cero infraestructura GPU. Evidencia completa reproducible en <a href="https://github.com/PedroS2001/VisioPeritaje-IA/blob/master/docs/evidencia_entrega_2/phase7_ollama_benchmark.md" target="_blank" rel="noopener noreferrer"><code>docs/evidencia_entrega_2/phase7_ollama_benchmark.md</code></a> y <a href="https://github.com/PedroS2001/VisioPeritaje-IA/blob/master/docs/evidencia_entrega_2/phase7_ollama_benchmark.json" target="_blank" rel="noopener noreferrer"><code>phase7_ollama_benchmark.json</code></a>.
+        <strong>Conclusión · Arquitectura Híbrida Óptima:</strong> El experimento confirma que ser <em>Local-Ready</em> no consiste en reemplazar ciegamente la nube en cualquier hardware, sino en <strong>elegir el motor adecuado para cada etapa</strong>: costo <strong>USD 0</strong> en compresión Edge, filtro forense CPU, detección de duplicados, liquidación determinística y colas asíncronas con modelos locales bajo <strong>Ley 25.326</strong>, reservando <strong>Gemini Flash</strong> para el análisis visual síncrono (<code>&lt; 3 s</code> y <code>~USD 4,41/mes</code> para 3.000 siniestros, sin inversión en GPUs). Datos reproducibles en <a href="https://github.com/PedroS2001/VisioPeritaje-IA/blob/master/docs/evidencia_entrega_2/phase7_ollama_benchmark.md" target="_blank" rel="noopener noreferrer"><code>phase7_ollama_benchmark.md</code></a> y <a href="https://github.com/PedroS2001/VisioPeritaje-IA/blob/master/docs/evidencia_entrega_2/phase7_ollama_benchmark.json" target="_blank" rel="noopener noreferrer"><code>phase7_ollama_benchmark.json</code></a>.
       </div>
     </section>
 

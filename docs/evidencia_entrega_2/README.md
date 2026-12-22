@@ -119,12 +119,13 @@ Evidencias: [`phase7_owasp_audit.md`](phase7_owasp_audit.md), [`phase7_owasp_aud
 
 ## Sección 7 · Parte 2: IA Local (`Ollama SLMs`) vs. Gemini Cloud
 
-Evidencias completas: [`phase7_ollama_benchmark.md`](phase7_ollama_benchmark.md) y [`phase7_ollama_benchmark.json`](phase7_ollama_benchmark.json) (ejecutado sobre hardware real `Intel Core i5-1135G7` 4C/8T + `Intel Iris Xe Graphics` sin CUDA + `15.74 GB` RAM, imagen real `docs/images_test/208_1/izquierda.webp`).
+Evidencias completas: [`phase7_ollama_benchmark.md`](phase7_ollama_benchmark.md), [`phase7_ollama_benchmark.json`](phase7_ollama_benchmark.json) y captura real de consola Windows Terminal [`traza_7_1_ollama_consola.png`](traza_7_1_ollama_consola.png) (`python scripts/capture_traces.py --base-url http://127.0.0.1:8001 --traza 7.1`, flujo E2E real `#2026-OLLAMA-021941`: `HTTP 200`, `226.118 ms`, `qwen2.5vl:7b`, `5.28 GiB RAM / 0.0 GiB VRAM`, `2.827` tokens, `0` campos monetarios, `USD 0.000000`). Ejecutado sobre hardware real `Intel Core i5-1135G7` 4C/8T + `Intel Iris Xe Graphics` sin CUDA + `15.74 GB` RAM, imagen real `docs/images_test/208_1/izquierda.webp`.
 
 | Corrida | Modelo | Estado | Latencia | SLA ≤ 6s | Tokens (In/Out) | Memoria (`/api/ps`) | Pydantic / 0 Montos | Costo USD |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Ollama Local (`format='json'`) | `qwen2.5vl:7b` (`Q4_K_M`) | **FAILED** | `33.105 ms` | NO | - | `5.28 GiB` RAM / `0.00 GiB` VRAM | FAIL (`VLM_INVALID_RESPONSE`, 3 errores) | `USD 0.000000` |
-| Ollama Local (`Structured Outputs`) | `qwen2.5vl:7b` (`Q4_K_M`) | **OK** | `80.665 ms` | NO | `2365 / 238` (`3.0 tok/s`) | `5.28 GiB` RAM / `0.00 GiB` VRAM | OK / SÍ | `USD 0.000000` |
+| Ollama Local (`Structured Outputs`, aislado) | `qwen2.5vl:7b` (`Q4_K_M`) | **OK** | `80.665 ms` | NO | `2365 / 238` (`3.0 tok/s`) | `5.28 GiB` RAM / `0.00 GiB` VRAM | OK / SÍ | `USD 0.000000` |
+| Ollama Local (`App E2E + Docker`, Traza 7.1) | `qwen2.5vl:7b` (`Q4_K_M`) | **OK** | `226.118 ms` | NO | `2563 / 264` | `5.28 GiB` RAM / `0.00 GiB` VRAM | OK / SÍ | `USD 0.000000` |
 | Gemini Cloud (`Structured Outputs`) | `gemini-3-flash-preview` | **OK** | `2.970 ms` | SÍ | `2064 / 340` | Cloud Managed | OK / SÍ | `USD 0.001469` |
 
 ### Conclusiones Clave para las 4 Preguntas de la Sección 7
